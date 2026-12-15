@@ -1902,10 +1902,12 @@ class MainWindow(FramelessMainWindow):
                 height = max(height, layout.heightForWidth(max(widget.width(), widget.minimumWidth())))
             return height
         top_margin = self.preview_card.layout().contentsMargins().top()
-        target = max(needed_height(self.input_card), top_margin + needed_height(self.preview_header))
-        for widget, height in ((self.input_card, target), (self.preview_header, target - top_margin)):
-            if widget.minimumHeight() != height or widget.maximumHeight() != height:
-                widget.setFixedHeight(height)
+        input_height = needed_height(self.input_card)
+        header_height = max(input_height - top_margin, needed_height(self.preview_header))
+        if self.input_card.minimumHeight() != input_height or self.input_card.maximumHeight() != input_height:
+            self.input_card.setFixedHeight(input_height)
+        if self.preview_header.minimumHeight() != header_height or self.preview_header.maximumHeight() != header_height:
+            self.preview_header.setFixedHeight(header_height)
 
     def adjust_export_layout(self):
         def minimum_height(widget):

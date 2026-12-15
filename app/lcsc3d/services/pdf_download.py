@@ -6,9 +6,10 @@ import re
 import threading
 from urllib.parse import urljoin, urlsplit
 
-from lcsc3d.core.app_logging import log_event, record_error, safe_part
+from lcsc3d.core.app_logging import log_event, network_target, record_error, safe_part
 from lcsc3d.core.errors import Cancelled, DownloadError
 from lcsc3d.core.i18n import message
+from lcsc3d.services.network_retry import retry_call
 from lcsc3d.services.output_transaction import output_change
 
 
@@ -60,9 +61,16 @@ class DatasheetBatch:
     def product(self, part):
         from lcsc3d.services.store import StoreClient
         # A fresh memory-only client never loads a saved account/session.
-        return StoreClient().datasheet_product(part, self.cancelled)
+        return retry_call(lambda: StoreClient().datasheet_product(part, self.cancelled),
+                          self.cancelled, stage='lookup', event='download.pdf_retry',
+                          fields={'part': safe_part(part)})
 
     def fetch(self, url, on_bytes):
+        return retry_call(lambda: self._fetch(url, on_bytes), self.cancelled,
+                          stage='download', event='download.pdf_retry',
+                          fields={'host': network_target(url)})
+
+    def _fetch(self, url, on_bytes):
         from lcsc3d.services.store import MemorySession, public_url
         session = MemorySession()
         visited = set()

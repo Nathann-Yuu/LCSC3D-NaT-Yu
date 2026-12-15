@@ -243,6 +243,74 @@ class PDFTests(unittest.TestCase):
         self.assertEqual(datasheet_urls(data), ['https://atta.szlcsc.com/upload/public/pdf/a.pdf','https://vendor.example/datasheet.pdf'])
 
 
+class PDFRetryTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        folder = Path(temp.name).resolve()
+        env = patch.dict(os.environ, LOCALAPPDATA=str(folder / 'profile'))
+        env.start(); self.addCleanup(env.stop)
+        configure_logging('DEBUG', version='test'); self.addCleanup(close_logging)
+        self.stop = threading.Event()
+
+    def test_transient_pdf_fetch_failure_retries_then_succeeds(self):
+        data = pdf_bytes()
+        calls = []
+        def fetch(url, on_bytes):
+            calls.append(url)
+            if len(calls) == 1:
+                raise StoreError('商城请求失败：安全连接建立失败，请检查网络或代理。')
+            on_bytes(len(data), len(data))
+            return data
+        with patch.object(DatasheetBatch, '_fetch', side_effect=fetch), \
+                patch('lcsc3d.services.network_retry.wait_cancelled'):
+            with DatasheetBatch(self.stop) as batch:
+                result = batch.payload('https://atta.szlcsc.com/C2040.pdf', lambda *args: None)
+        self.assertEqual(result, data)
+        self.assertEqual(len(calls), 2)
+        self.assertIn('download.pdf_retry', (get_log_directory() / 'LCSC3D.log').read_text('utf-8'))
+
+    def test_incomplete_downloaded_pdf_is_retried(self):
+        data = pdf_bytes()
+        calls = []
+        def fetch(url, on_bytes):
+            calls.append(url)
+            if len(calls) == 1:
+                raise backend.DownloadError('数据手册不是完整的 PDF 文件，已停止保存')
+            return data
+        with patch.object(DatasheetBatch, '_fetch', side_effect=fetch), \
+                patch('lcsc3d.services.network_retry.wait_cancelled'):
+            with DatasheetBatch(self.stop) as batch:
+                result = batch.payload('https://atta.szlcsc.com/C2040.pdf', lambda *args: None)
+        self.assertEqual(result, data)
+        self.assertEqual(len(calls), 2)
+
+    def test_permanent_pdf_http_failure_is_not_retried(self):
+        calls = []
+        def fetch(url, on_bytes):
+            calls.append(url)
+            raise StoreError('商城请求失败：服务器返回 HTTP 404，请稍后重试。')
+        with patch.object(DatasheetBatch, '_fetch', side_effect=fetch), \
+                patch('lcsc3d.services.network_retry.wait_cancelled'):
+            with DatasheetBatch(self.stop) as batch, self.assertRaises(StoreError):
+                batch.payload('https://atta.szlcsc.com/missing.pdf', lambda *args: None)
+        self.assertEqual(len(calls), 1)
+
+    def test_pdf_lookup_retries_transient_failure(self):
+        calls = []
+        def lookup(client, part, cancelled=None):
+            calls.append(part)
+            if len(calls) == 1:
+                raise StoreError('商城请求失败：安全连接建立失败，请检查网络或代理。')
+            return {'title': 'LMX2594RHAR', 'datasheets': ['https://atta.szlcsc.com/C2862572.pdf']}
+        with patch.object(StoreClient, 'datasheet_product', autospec=True, side_effect=lookup), \
+                patch('lcsc3d.services.network_retry.wait_cancelled'):
+            with DatasheetBatch(self.stop) as batch:
+                product = batch.product('C2862572')
+        self.assertEqual(product['title'], 'LMX2594RHAR')
+        self.assertEqual(calls, ['C2862572', 'C2862572'])
+
+
 class PDFHTTPTests(unittest.TestCase):
     def test_real_http_redirect_viewer_progress_and_non_pdf_rejection(self):
         data = pdf_bytes()

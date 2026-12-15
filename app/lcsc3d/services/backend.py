@@ -323,7 +323,11 @@ class NetworkApi:
         """Read current USD price and stock when the CAD catalog has no commerce data."""
         self.check_cancelled()
         from lcsc3d.services.international_store import InternationalStoreClient
-        page = InternationalStoreClient().search_results_page(part, 1, self.cancelled)
+        from lcsc3d.services.network_retry import retry_call
+        page = retry_call(lambda: InternationalStoreClient().search_results_page(part, 1, self.cancelled),
+                          self.cancelled, stage='storefront_metadata',
+                          event='component.storefront_metadata_retry',
+                          fields={'part': safe_part(part)})
         self.check_cancelled()
         item = next((row for row in page.get('items', ()) if row.get('part') == part), None)
         if not item:

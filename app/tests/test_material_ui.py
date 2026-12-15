@@ -185,6 +185,26 @@ class MaterialUiTests(unittest.TestCase):
         self.assertGreater(clear_y, queue_y + w.queue_button.height() - 1)
         self.assertEqual(w.queue_button.width(), w.clear_button.width())
 
+    def test_switching_to_symbol_mode_does_not_stretch_the_input_card(self):
+        w = self.window
+        w.apply_preferences(Preferences(language='zh_CN', font_size=12))
+        w.resize(1380, 880)
+        QTest.qWait(120)
+        before = w.input_card.height()
+        with patch.object(w, 'show_preview'):
+            w.set_preview_mode('symbol')
+        QTest.qWait(120)
+        self.assertTrue(w.symbol_style_row.isVisible())
+        self.assertEqual(w.input_card.height(), before)
+        self.assertEqual(w.input_card.minimumHeight(), w.input_card.maximumHeight())
+        with patch.object(w, 'show_preview'):
+            w.set_preview_mode('3d')
+        QTest.qWait(120)
+        self.assertEqual(w.input_card.height(), before)
+        input_bottom = w.input_card.mapTo(w, QPoint(0, 0)).y() + w.input_card.height()
+        header_bottom = w.preview_header.mapTo(w, QPoint(0, 0)).y() + w.preview_header.height()
+        self.assertLessEqual(abs(input_bottom - header_bottom), 1)
+
     def test_settings_pages_use_compact_width_without_horizontal_overflow(self):
         w = self.window
         w.open_settings()

@@ -1,3 +1,4 @@
+import os
 import sys
 import tempfile
 import threading
@@ -7,7 +8,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from lcsc3d.core.app_logging import close_logging, configure_logging
 from lcsc3d.services.backend import Cancelled, DownloadError, NetworkApi, Options, atomic_write, download_part, get_component_metadata, parse_part_numbers, safe_filename
+from lcsc3d.services.store import StoreError
 
 STEP = b'ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;'
 OBJ = 'newmtl body\nKd 0.25 0.25 0.25\nendmtl\nv 0 0 0\nv 2.54 0 0\nv 0 2.54 0\nusemtl body\nf 1 2 3\n'
@@ -95,6 +98,44 @@ class Tests(unittest.TestCase):
             self.assertEqual((missing['stock'], missing['price']), (1933, '2.3421'))
             fallback_failed = get_component_metadata('C5220127', FallbackApi({}, {}))
             self.assertEqual((fallback_failed['stock'], fallback_failed['price']), (922, ''))
+
+    def test_storefront_metadata_retries_transient_tls_failure(self):
+        calls = []
+        class FakeStore:
+            def __init__(self, *args, **kwargs):
+                pass
+            def search_results_page(self, part, page, cancelled):
+                calls.append(part)
+                if len(calls) == 1:
+                    raise StoreError('商城请求失败：安全连接建立失败，请检查网络或代理。')
+                return {'items': [{'part': part, 'stock': 458,
+                                   'price_tiers': [{'quantity': 1, 'price': '76.7685'}]}]}
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, LOCALAPPDATA=temp):
+            configure_logging('DEBUG', version='test')
+            try:
+                api = NetworkApi(threading.Event())
+                with patch('lcsc3d.services.international_store.InternationalStoreClient', FakeStore), \
+                        patch('lcsc3d.services.network_retry.wait_cancelled'):
+                    result = api.get_storefront_metadata('C2862572')
+            finally:
+                close_logging()
+        self.assertEqual(result, {'stock': 458, 'price': '76.7685'})
+        self.assertEqual(calls, ['C2862572', 'C2862572'])
+
+    def test_storefront_metadata_does_not_retry_permanent_failure(self):
+        calls = []
+        class FakeStore:
+            def __init__(self, *args, **kwargs):
+                pass
+            def search_results_page(self, part, page, cancelled):
+                calls.append(part)
+                raise StoreError('商城请求失败：服务器返回 HTTP 404，请稍后重试。')
+        api = NetworkApi(threading.Event())
+        with patch('lcsc3d.services.international_store.InternationalStoreClient', FakeStore), \
+                patch('lcsc3d.services.network_retry.wait_cancelled'):
+            with self.assertRaises(StoreError):
+                api.get_storefront_metadata('C2862572')
+        self.assertEqual(calls, ['C2862572'])
 
     def test_component_metadata_checks_cancellation_before_querying(self):
         api = NetworkApi(threading.Event())
