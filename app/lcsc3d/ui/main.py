@@ -515,30 +515,29 @@ class MainWindow(FramelessMainWindow):
         self.input_card = input_card
         input_layout.setContentsMargins(16, 12, 16, 12)
         input_layout.setSpacing(6)
-        input_head = QHBoxLayout()
+        self.input_header = QWidget()
+        input_head = QHBoxLayout(self.input_header)
+        input_head.setContentsMargins(0, 0, 0, 0)
         input_head.addWidget(label(ui_text('添加器件'), 'section'))
         self.input_info = label('', 'muted')
         self.input_info.setWordWrap(False)
         self.input_info.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.input_info.hide()
         input_head.addWidget(self.input_info, 1)
-        sample = QPushButton(ui_text('填入示例'))
-        sample.setProperty('variant', 'text')
-        sample.clicked.connect(lambda: self.input.setPlainText('C2040\nC20197\nC163691'))
-        self.sample_button = sample
-        input_head.addWidget(sample)
-        clear = QPushButton(ui_text('清空'))
-        clear.setProperty('variant', 'text')
-        clear.clicked.connect(lambda: self.input.clear())
-        self.clear_button = clear
-        input_head.addWidget(clear)
-        input_layout.addLayout(input_head)
+        input_layout.addWidget(self.input_header)
         self.input = QPlainTextEdit()
         self.input.setPlaceholderText(ui_text('例如：C2040, C20197'))
         self.input.setFixedHeight(52)
         self.input.textChanged.connect(self.input_changed)
         input_row = QHBoxLayout()
         input_row.addWidget(self.input, 1)
+        clear = QPushButton(ui_text('清空'))
+        clear.setToolTip(ui_text('清空输入内容'))
+        clear.setAutoDefault(False)
+        clear.setMinimumWidth(68)
+        clear.clicked.connect(lambda: self.input.clear())
+        self.clear_button = clear
+        input_row.addWidget(clear, 0, Qt.AlignTop)
         self.queue_button = IconButton(ui_text('载入列表'), 'add', role='primary')
         self.queue_button.clicked.connect(self.load_queue)
         input_row.addWidget(self.queue_button, 0, Qt.AlignTop)
@@ -1224,6 +1223,9 @@ class MainWindow(FramelessMainWindow):
         tokens = theme_manager().tokens
         scale = tokens['font_size'] / 13
         self.input.setFixedHeight(max(60, self.input.fontMetrics().lineSpacing() * 2 + 22))
+        for button in (self.queue_button, self.clear_button):
+            button.ensurePolished()
+        self.input_header.setMinimumHeight(self.queue_button.sizeHint().height())
         row_height = max(round(36 * scale), self.table.fontMetrics().height() + 14)
         self.table.verticalHeader().setDefaultSectionSize(row_height)
         self.table.setMinimumHeight(self.table.horizontalHeader().sizeHint().height() + 4 * row_height + 2)
@@ -1725,7 +1727,7 @@ class MainWindow(FramelessMainWindow):
             self.settings_dialog.backup_panel.refresh_buttons()
         if self.favorites_dialog:
             self.favorites_dialog.set_import_enabled(not running)
-        for widget in (self.input, self.sample_button, self.clear_button, self.path_input, self.browse_button, self.queue_button, self.step_box, self.obj_box, self.pdf_box, self.schlib_box, self.pcblib_box):
+        for widget in (self.input, self.clear_button, self.path_input, self.browse_button, self.queue_button, self.step_box, self.obj_box, self.pdf_box, self.schlib_box, self.pcblib_box):
             widget.setEnabled(not running)
         self.update_merge_controls()
         self.table.blockSignals(True)

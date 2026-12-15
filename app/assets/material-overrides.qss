@@ -48,8 +48,8 @@ QPushButton#navButton:checked { color:%(accent_ink)s; background:%(hover)s; bord
 QPushButton#navButton:focus { background:transparent; border:1px solid %(accent_ink)s; }
 QPushButton#navButton:checked:focus { background:%(hover)s; }
 QComboBox QAbstractItemView, QListWidget, QMenu { background:%(surface)s; color:%(text)s; selection-background-color:%(accent)s; selection-color:%(on_accent)s; }
-QComboBox QAbstractItemView { border:1px solid %(border)s; outline:0; }
-QMenu { border:1px solid %(border)s; padding:6px; }
+QComboBox QAbstractItemView { border:1px solid %(window_border)s; outline:0; }
+QMenu { border:1px solid %(window_border)s; padding:6px; }
 QMenu::item { padding:8px 20px; }
 QMenu::item:selected { background:%(accent)s; color:%(on_accent)s; border-radius:4px; }
 QGroupBox { background:%(surface)s; border:1px solid %(border)s; border-radius:8px; margin:0; padding-top:%(control_height)spx; font-weight:600; }
@@ -98,7 +98,7 @@ QListWidget#catalogGroups, QTreeWidget#catalogTree { color:%(text)s; selection-c
 QListWidget#catalogGroups::item:selected, QTreeWidget#catalogTree::item:selected { background:%(hover)s; color:%(accent_ink)s; selection-color:%(accent_ink)s; }
 QTreeWidget#catalogTree::branch { background:transparent; image:none; border-image:none; border:0; }
 QTreeWidget#catalogTree::item { border-radius:0; }
-QToolTip { background:%(surface)s; color:%(text)s; border:1px solid %(border)s; padding:6px; }
+QToolTip { background:%(surface)s; color:%(text)s; border:1px solid %(window_border)s; padding:6px; }
 QFrame#previewEmpty, QGraphicsView#photoCanvas { background:%(field)s; border:1px solid %(border)s; border-radius:8px; }
 QPdfView#pdfCanvas { background:%(field)s; border:1px solid %(border)s; border-radius:8px; }
 QPdfView#pdfCanvas QWidget { background:%(field)s; }
@@ -119,13 +119,14 @@ QFrame#notification[severity="success"] { border-color:%(success_soft)s; }
 QFrame#notification[severity="warning"] { border-color:%(warning_soft)s; }
 QFrame#notification[severity="error"] { border-color:%(error_soft)s; }
 QFrame#modalBackdrop { background:rgba(15, 23, 42, 70); border:0; }
-QFrame#colorDialogCard { background:%(surface)s; border:1px solid %(border)s; border-radius:12px; }
+QFrame#colorDialogCard { background:%(surface)s; border:1px solid %(window_border)s; border-radius:12px; }
 QColorDialog#embeddedPicker { background:transparent; border:0; }
 QFrame#notification QPushButton#notificationClose { border:1px solid transparent; padding:0; width:24px; height:24px; min-width:24px; max-width:24px; min-height:24px; max-height:24px; }
 QFrame#notification QPushButton#notificationClose:hover { background:%(hover)s; border-color:%(border)s; }
 
 /* Settings dialog: standalone window with sidebar, page header and footer. */
-QDialog#settingsDialog { background:%(bg)s; border:1px solid %(border)s; }
+QDialog#settingsDialog { background:%(window_border)s; border:0; }
+QFrame#settingsSurface { background:%(bg)s; border:0; }
 QFrame#settingsHeader { background:%(surface)s; border:0; border-bottom:1px solid %(border)s; }
 QLabel#settingsTitle { font-size:%(title_font_size)spx; font-weight:700; }
 QLabel#settingsPageTitle { font-size:%(title_font_size)spx; font-weight:700; }

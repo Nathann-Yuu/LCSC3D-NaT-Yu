@@ -72,9 +72,11 @@ def foreground(background):
 def colors(dark=False, accent=DEFAULT_ACCENT, accent_text='auto'):
     result = (dict(bg='#171e28', surface='#222c39', field='#1b2531', text='#e5edf5',
                    muted='#a5b6c8', border='#435368', control_border='#9aacbf', hover='#303e50', disabled='#7f90a3',
+                   window_border='#63788f',
                    success='#6cddbc', warning='#f2c47a', error='#ff9c9c') if dark else
-              dict(bg='#f3f6fc', surface='#ffffff', field='#f8faff', text='#192638',
-                   muted='#586b80', border='#d2ddeb', control_border='#66788a', hover='#e8f1ff', disabled='#718196',
+              dict(bg='#e9eff7', surface='#f5f8fc', field='#ebf1f9', text='#192638',
+                   muted='#586b80', border='#c5d2e3', control_border='#5c7086', hover='#dfeaf8', disabled='#718196',
+                   window_border='#8aa1bb',
                    success='#117767', warning='#9a620b', error='#b13d45'))
     ink = QColor(accent)
     # Small accent text remains legible even for custom near-white/black colors.

@@ -174,6 +174,10 @@ class MaterialUiTests(unittest.TestCase):
             mode_tops = [button.mapTo(w, QPoint(0, 0)).y() for button in w.preview_mode_buttons.values()]
             self.assertLessEqual(max(mode_tops) - queue_top, 2)
             self.assertLessEqual(queue_top - min(mode_tops), 2)
+        self.assertFalse(hasattr(w, 'sample_button'))
+        self.assertTrue(w.input_card.isAncestorOf(w.clear_button))
+        self.assertTrue(w.clear_button.isVisible())
+        self.assertGreaterEqual(w.clear_button.geometry().width(), 60)
 
     def test_settings_pages_use_compact_width_without_horizontal_overflow(self):
         w = self.window
@@ -183,6 +187,8 @@ class MaterialUiTests(unittest.TestCase):
         self.assertTrue(d.isVisible() and d.isWindow())
         self.assertIs(d.parentWidget(), w)
         self.assertLessEqual(d.width(), 960)
+        edge = d.grab().toImage()
+        self.assertEqual(edge.pixelColor(0, edge.height() // 2).name(), theme_manager().tokens['window_border'])
         heights = {}
         for index in range(len(d.section_buttons)):
             d.section_buttons[index].click()

@@ -118,6 +118,12 @@ class AppearanceTests(unittest.TestCase):
         manager.system_changed(Qt.ColorScheme.Dark)
         self.assertFalse(manager.dark)
 
+    def test_light_surfaces_avoid_pure_white_and_popup_borders_are_defined(self):
+        light = colors(False)
+        for key in ('bg', 'surface', 'field'):
+            self.assertNotEqual(light[key].lower(), '#ffffff')
+        self.assertGreaterEqual(contrast(light['window_border'], light['surface']), 2)
+
     def test_custom_accent_colors_keep_text_readable_in_both_themes(self):
         for dark in (True, False):
             for accent in [v for _, v in ACCENT_COLORS] + ['#ffffff', '#000000', '#777777', '#ffff00']:

@@ -84,8 +84,14 @@ class SettingsDialog(QDialog):
         self.setMinimumHeight(380)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
+        root.setContentsMargins(1, 1, 1, 1)
         root.setSpacing(0)
+        surface = QFrame()
+        surface.setObjectName('settingsSurface')
+        inner = QVBoxLayout(surface)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(0)
+        root.addWidget(surface)
 
         self.header = SettingsHeader(self)
         header_layout = QHBoxLayout(self.header)
@@ -98,7 +104,7 @@ class SettingsDialog(QDialog):
         self.close_button = WindowButton('close', '关闭', self.header)
         self.close_button.clicked.connect(self.close)
         header_layout.addWidget(self.close_button)
-        root.addWidget(self.header)
+        inner.addWidget(self.header)
 
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
@@ -179,7 +185,7 @@ class SettingsDialog(QDialog):
         footer_layout.addWidget(self.save_button)
         content_layout.addWidget(self.footer)
         body.addWidget(self.content_panel, 1)
-        root.addLayout(body, 1)
+        inner.addLayout(body, 1)
 
         theme_group = QGroupBox(ui_text('主题设置'))
         theme_grid = QGridLayout(theme_group)
@@ -417,13 +423,13 @@ class SettingsDialog(QDialog):
         if content is not None:
             page_height = max(content.sizeHint().height(), content.minimumSizeHint().height())
             layout = content.layout()
-            available_width = self.dialog_width - self.navigation_panel.width() - 56 - 14
+            available_width = self.dialog_width - 2 - self.navigation_panel.width() - 56 - 14
             if layout is not None and layout.hasHeightForWidth():
                 page_height = max(page_height, layout.heightForWidth(available_width))
         title_height = self.page_header.sizeHint().height()
         status_height = self.status.sizeHint().height() + 8 if self.status.isVisible() else 0
         height = (self.header.sizeHint().height() + 20 + title_height + 12 + page_height
-                  + 12 + status_height + self.footer.sizeHint().height() + 16)
+                  + 12 + status_height + self.footer.sizeHint().height() + 16 + 2)
         screen = self.screen() or QApplication.primaryScreen()
         limit = max(420, screen.availableGeometry().height() - 80)
         self.resize(self.dialog_width, max(420, min(720, height, limit)))

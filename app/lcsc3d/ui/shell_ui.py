@@ -185,7 +185,7 @@ class AnchoredPanel(W.QFrame):
         from lcsc3d.ui.control_painting import rounded_surface
         c = theme_manager().tokens
         painter = QPainter(self)
-        rounded_surface(painter, self.rect(), c['surface'], c['border'])
+        rounded_surface(painter, self.rect(), c['surface'], c['window_border'])
 
     def place(self, height):
         self.preferred_height = height
