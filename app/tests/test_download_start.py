@@ -84,12 +84,15 @@ class DownloadStartTests(unittest.TestCase):
         window.start_button.click()
         self.assertTrue(self.entered.wait(2))
         self.assertTrue(window.batch_running)
-        self.assertFalse(window.start_button.isEnabled())
+        self.assertTrue(window.start_button.isEnabled())
+        self.assertEqual(window.start_button.text(), '取消')
+        self.assertFalse(hasattr(window, 'stop_button'))
         self.assertFalse(window.favorites_dialog.ui_ready)
-        window.stop_button.click()
-        self.assertFalse(window.stop_button.isEnabled())
+        window.start_button.click()
+        self.assertFalse(window.start_button.isEnabled())
         self.wait_finished()
         self.assertTrue(window.start_button.isEnabled())
+        self.assertEqual(window.start_button.text(), '开始下载')
         self.assertTrue(all(r.status == '已取消' for r in window.results.values()))
         self.assertIn('下载已停止', [r['title'] for r in window.notifications.history.entries])
         self.block = False
@@ -106,8 +109,10 @@ class DownloadStartTests(unittest.TestCase):
         self.assertFalse(store.import_enabled)
         self.assertFalse(store.cart_panel.import_enabled)
         self.assertFalse(store.orders_panel.detail.import_enabled)
-        window.stop_button.click()
+        self.assertEqual(window.start_button.text(), '取消')
+        window.start_button.click()
         self.wait_finished()
+        self.assertEqual(window.start_button.text(), '开始下载')
         self.assertTrue(store.cart_panel.import_enabled)
         self.assertTrue(store.orders_panel.detail.import_enabled)
 
@@ -117,7 +122,7 @@ class DownloadStartTests(unittest.TestCase):
             window.start_button.click()
         self.assertFalse(window.batch_running)
         self.assertTrue(window.start_button.isEnabled())
-        self.assertFalse(window.stop_button.isEnabled())
+        self.assertEqual(window.start_button.text(), '开始下载')
         self.assertIn('下载启动失败', window.run_status.text())
         self.assertIn('无法开始下载', [r['title'] for r in window.notifications.history.entries])
         events = [json.loads(line) for line in (logs.get_log_directory() / 'LCSC3D.log').read_text('utf-8').splitlines()]
@@ -135,7 +140,7 @@ class DownloadStartTests(unittest.TestCase):
             self.window.start_button.click()
         self.assertFalse(self.window.batch_running)
         self.assertTrue(self.window.start_button.isEnabled())
-        self.assertFalse(self.window.stop_button.isEnabled())
+        self.assertEqual(self.window.start_button.text(), '开始下载')
 
     def test_completed_batch_ignores_late_stop(self):
         self.block = False

@@ -109,7 +109,7 @@ def start(window, folder):
             elif phase=='cancel':
                 path=output/'PDF/C2040_Model-C2040.pdf'
                 if path.read_bytes()!=pdf+b'\n':return
-                window.stop_button.click();state['phase']='cancelled'
+                window.start_button.click();state['phase']='cancelled'
             elif phase=='cancelled' and finished():
                 if window.progress_bar.value()!=0:return
                 assert window.progress_bar.target==0

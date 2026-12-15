@@ -179,17 +179,44 @@ class MaterialUiTests(unittest.TestCase):
         w = self.window
         w.open_settings()
         d = w.settings_dialog
+        self.app.processEvents()
+        self.assertTrue(d.isVisible() and d.isWindow())
+        self.assertIs(d.parentWidget(), w)
+        self.assertLessEqual(d.width(), 960)
+        heights = {}
         for index in range(len(d.section_buttons)):
             d.section_buttons[index].click()
             self.app.processEvents()
             page = d.pages.widget(index)
-            self.assertLessEqual(d.pages.width(), 760)
             self.assertEqual(page.horizontalScrollBar().maximum(), 0)
-        d.section_buttons[0].click()
-        appearance_width = d.content_panel.width()
-        d.section_buttons[1].click()
-        self.assertLess(d.content_panel.width(), appearance_width)
-        self.assertGreaterEqual(d.content_panel.width(), 380)
+            heights[index] = d.height()
+        self.assertLess(heights[1], heights[0])
+        for _ in range(200):
+            if d.worker is None:
+                break
+            self.app.processEvents()
+            QTest.qWait(10)
+        self.assertIsNone(d.worker)
+        d.reject()
+        self.assertFalse(d.isVisible())
+        self.assertIs(w._page_host.current_page(), w.content_scroll)
+
+    def test_download_list_shows_brand_stock_and_price_metadata(self):
+        w = self.window
+        with patch.object(w, 'request_component_info'), patch.object(w, 'show_preview'):
+            w.input.setPlainText('C2040')
+            w.load_queue()
+        self.assertEqual(w.table.columnCount(), 7)
+        self.assertEqual([w.table.horizontalHeaderItem(col).text() for col in (main.BRAND_COLUMN, main.STOCK_COLUMN, main.PRICE_COLUMN)],
+                         ['品牌', '库存', '单价'])
+        w.update_component_info(w.info_revision, 'C2040', {'title': 'RP2040', 'model': 'QFN/56',
+                              'brand': 'Raspberry Pi(树莓派)', 'stock': 62600, 'price': 0.0034}, '')
+        self.assertEqual([w.table.item(0, col).text() for col in (main.MODEL_COLUMN, main.BRAND_COLUMN,
+                                                                 main.STOCK_COLUMN, main.PRICE_COLUMN)],
+                         ['RP2040', 'Raspberry Pi(树莓派)', '62,600', 'US$0.0034'])
+        w.update_component_info(w.info_revision, 'C2040', {'title': 'RP2040', 'model': 'QFN/56'}, '')
+        self.assertEqual([w.table.item(0, col).text() for col in (main.BRAND_COLUMN, main.STOCK_COLUMN, main.PRICE_COLUMN)],
+                         ['Raspberry Pi(树莓派)', '62,600', 'US$0.0034'])
 
     def test_wrapped_result_details_and_export_controls_never_overlap(self):
         w = self.window

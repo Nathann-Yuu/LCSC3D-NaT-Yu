@@ -12,6 +12,7 @@ import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal, QEvent
@@ -55,13 +56,35 @@ from lcsc3d.ui.messages_ui import MessagesPage
 
 VERSION = '2.5.1'
 WEBENGINE_GRAPHICS_FLAGS = ('--ignore-gpu-blocklist', '--enable-unsafe-swiftshader')
-DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, RESULT_COLUMN = range(4)
+DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
 SETTINGS_PATH = data_directory() / 'LCSC3D-settings.json'
 LEGACY_SETTINGS_PATH = APP_DIR / 'LCSC3D-settings.json'
 
 STYLES = stylesheet(colors())
+
+
+def format_stock_value(value):
+    if value is None or value == '':
+        return '—'
+    try:
+        number = int(str(value).replace(',', '').strip())
+    except (TypeError, ValueError):
+        return '—'
+    return f'{number:,}' if number >= 0 else '—'
+
+
+def format_price_value(value):
+    if value is None or value == '':
+        return '—'
+    try:
+        amount = Decimal(str(value).replace(',', '').strip())
+    except (InvalidOperation, TypeError, ValueError):
+        return '—'
+    if not amount.is_finite() or amount < 0:
+        return '—'
+    return 'US$' + format(amount.normalize(), 'f')
 
 
 def label(text, role=None):
@@ -316,6 +339,7 @@ class MainWindow(FramelessMainWindow):
         self.worker = None
         self.batch_running = False
         self.progress_cancelled = False
+        self._splitter_ready = False
         self.batch_ids = []
         self.ids = []
         self.purchase_quantities = {}
@@ -478,7 +502,7 @@ class MainWindow(FramelessMainWindow):
         layout.setContentsMargins(24, 12, 24, 10)
         layout.setSpacing(12)
 
-        splitter = self.workspace_splitter = ColumnSplitter()
+        splitter = self.workspace_splitter = ColumnSplitter(0.55)
         # Wrapped preview captions must not force QScrollArea to allocate the
         # splitter's preferred height. Reserve only its actual child minimums.
         splitter.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
@@ -540,13 +564,9 @@ class MainWindow(FramelessMainWindow):
         path_row.addSpacing(4)
         self.start_button = IconButton(ui_text('开始下载'), 'download', role='primary')
         self.start_button.setMinimumWidth(112)
-        self.start_button.clicked.connect(self.start_batch)
+        self.start_button.setToolTip(ui_text('开始下载；下载中可取消'))
+        self.start_button.clicked.connect(self.toggle_batch)
         path_row.addWidget(self.start_button)
-        self.stop_button = QPushButton(ui_text('停止'))
-        self.stop_button.setEnabled(False)
-        self.stop_button.setMinimumWidth(68)
-        self.stop_button.clicked.connect(self.stop_batch)
-        path_row.addWidget(self.stop_button)
         output_layout.addLayout(path_row)
 
         options_grid = QGridLayout()
@@ -782,9 +802,10 @@ class MainWindow(FramelessMainWindow):
         self.summary = label(ui_text('0 个器件'), 'badge')
         list_head.addWidget(self.summary)
         list_layout.addLayout(list_head)
-        self.table = QTableWidget(0, 4)
+        self.table = QTableWidget(0, 7)
         self.table.setObjectName('downloadTable')
-        self.table.setHorizontalHeaderLabels([ui_text('下载'), ui_text('器件编号'), ui_text('型号 / 模型'), ui_text('结果')])
+        self.table.setHorizontalHeaderLabels([ui_text('下载'), ui_text('器件编号'), ui_text('型号 / 模型'),
+                                              ui_text('品牌'), ui_text('库存'), ui_text('单价'), ui_text('结果')])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -801,9 +822,12 @@ class MainWindow(FramelessMainWindow):
         self.table.horizontalHeader().setToolTip(ui_text('拖动列头分隔线调整宽度；双击分隔线适应内容'))
         self.table.horizontalHeader().sectionHandleDoubleClicked.connect(self.table.resizeColumnToContents)
         self.table.horizontalHeader().setSectionResizeMode(DOWNLOAD_COLUMN, QHeaderView.Fixed)
-        self.table.setColumnWidth(DOWNLOAD_COLUMN, 56)
-        self.table.setColumnWidth(PART_COLUMN, 104)
-        self.table.setColumnWidth(MODEL_COLUMN, 190)
+        self.table.setColumnWidth(DOWNLOAD_COLUMN, 46)
+        self.table.setColumnWidth(PART_COLUMN, 84)
+        self.table.setColumnWidth(MODEL_COLUMN, 136)
+        self.table.setColumnWidth(BRAND_COLUMN, 96)
+        self.table.setColumnWidth(STOCK_COLUMN, 64)
+        self.table.setColumnWidth(PRICE_COLUMN, 84)
         self.table.setColumnWidth(RESULT_COLUMN, 100)
         self.table.currentCellChanged.connect(self.selection_changed)
         self.table.itemChanged.connect(self.download_selection_changed)
@@ -964,9 +988,9 @@ class MainWindow(FramelessMainWindow):
         preview_actions.addWidget(self.store_button)
         preview_layout.addLayout(preview_actions)
         splitter.addWidget(preview_card)
-        splitter.setSizes([560, 590])
-        splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([550, 450])
+        splitter.setStretchFactor(0, 55)
+        splitter.setStretchFactor(1, 45)
         splitter.setChildrenCollapsible(False)
         layout.addWidget(splitter, 1)
         layout.addWidget(output_card)
@@ -1211,9 +1235,12 @@ class MainWindow(FramelessMainWindow):
                 role = {ui_text('成功'): 'success', ui_text('部分完成'): 'warning', ui_text('失败'): 'error',
                         ui_text('无模型'): 'warning', ui_text('已取消'): 'muted'}.get(status, 'text')
                 item.setForeground(QColor(tokens[role]))
-        self.table.setColumnWidth(DOWNLOAD_COLUMN, round((85 if self.preferences.language == 'en_US' else 56) * scale))
-        self.table.setColumnWidth(PART_COLUMN, round(104 * scale))
-        self.table.setColumnWidth(RESULT_COLUMN, round((125 if self.preferences.language == 'en_US' else 100) * scale))
+        self.table.setColumnWidth(DOWNLOAD_COLUMN, round((72 if self.preferences.language == 'en_US' else 46) * scale))
+        self.table.setColumnWidth(PART_COLUMN, round(84 * scale))
+        self.table.setColumnWidth(BRAND_COLUMN, round(96 * scale))
+        self.table.setColumnWidth(STOCK_COLUMN, round(64 * scale))
+        self.table.setColumnWidth(PRICE_COLUMN, round(84 * scale))
+        self.table.setColumnWidth(RESULT_COLUMN, round((112 if self.preferences.language == 'en_US' else 100) * scale))
         if self.web is not None:
             self.web.page().setBackgroundColor(QColor(tokens['field']))
             self.update_viewer_appearance()
@@ -1237,6 +1264,10 @@ class MainWindow(FramelessMainWindow):
 
     @traced('settings.open')
     def open_settings(self):
+        if self.settings_dialog is not None and not isValid(self.settings_dialog):
+            self.settings_dialog = None
+        if self.update_dialog is not None and not isValid(self.update_dialog):
+            self.update_dialog = None
         if self.settings_dialog is not None and not self.settings_dialog._page_finished:
             self.settings_dialog.raise_()
             self.settings_dialog.activateWindow()
@@ -1284,6 +1315,12 @@ class MainWindow(FramelessMainWindow):
                 model_item = QTableWidgetItem(titles.get(part) or info.get('title') or info.get('model') or ui_text('查询中…'))
                 model_item.setToolTip(self.component_tooltip(info))
                 self.table.setItem(row, MODEL_COLUMN, model_item)
+                for column in (BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN):
+                    cell = QTableWidgetItem('—')
+                    if column in (STOCK_COLUMN, PRICE_COLUMN):
+                        cell.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                    self.table.setItem(row, column, cell)
+                self._update_metadata_items(row, info)
                 self.table.setItem(row, RESULT_COLUMN, QTableWidgetItem(ui_text('等待下载')))
         finally:
             self.table.blockSignals(False)
@@ -1465,7 +1502,24 @@ class MainWindow(FramelessMainWindow):
 
     @staticmethod
     def component_tooltip(info):
-        return '\n'.join(ui_message('{0}：{1}', label, info[key]) for key, label in (('title', ui_text('型号')), ('model', ui_text('模型'))) if info.get(key))
+        values = {'title': info.get('title', ''), 'model': info.get('model', ''),
+                  'brand': info.get('brand', ''), 'stock': format_stock_value(info.get('stock')) if info.get('stock') not in (None, '') else '',
+                  'price': format_price_value(info.get('price')) if info.get('price') not in (None, '') else ''}
+        return '\n'.join(ui_message('{0}：{1}', label, values[key])
+                          for key, label in (('title', ui_text('型号')), ('model', ui_text('模型')),
+                                             ('brand', ui_text('品牌')), ('stock', ui_text('库存')),
+                                             ('price', ui_text('单价'))) if values[key])
+
+    def _update_metadata_items(self, row, info):
+        for column, key, formatter in ((BRAND_COLUMN, 'brand', lambda value: str(value).strip() if value not in (None, '') else '—'),
+                                       (STOCK_COLUMN, 'stock', format_stock_value),
+                                       (PRICE_COLUMN, 'price', format_price_value)):
+            item = self.table.item(row, column)
+            if item is None:
+                continue
+            value = formatter(info.get(key))
+            item.setText(value or '—')
+            item.setToolTip('' if value in ('', '—') else value)
 
     def request_component_info(self):
         if self.close_when_finished:
@@ -1492,11 +1546,25 @@ class MainWindow(FramelessMainWindow):
                 item.setText(ui_text('查询失败'))
                 item.setToolTip(error + ui_text('\n点击「载入列表」重试；仍可勾选下载'))
             return
-        display_info = {'title': result.title or info.get('title', ''),
-                        'model': result.model or info.get('model', '')} if result else info
+        previous = self.component_info.get(part, {})
+        if result:
+            display_info = dict(previous)
+            display_info.update(title=result.title or previous.get('title', ''),
+                                model=result.model or previous.get('model', ''))
+            candidates = {key: (info.get(key) or previous.get(key) or (result.brand if key == 'brand' else ''))
+                          for key in ('brand', 'stock', 'price')}
+        else:
+            display_info = dict(info)
+            candidates = {key: (info.get(key) or previous.get(key, '')) for key in ('brand', 'stock', 'price')}
+        for key, value in candidates.items():
+            if value not in (None, ''):
+                display_info[key] = value
+            else:
+                display_info.pop(key, None)
         self.component_info[part] = display_info
         item.setText(display_info.get('title') or display_info.get('model') or ui_text('未提供型号'))
         item.setToolTip(self.component_tooltip(display_info))
+        self._update_metadata_items(self.info_rows[part], display_info)
 
     def component_info_finished(self):
         worker, self.info_worker = self.info_worker, None
@@ -1522,7 +1590,19 @@ class MainWindow(FramelessMainWindow):
         self.update_start_button()
 
     def update_start_button(self):
-        self.start_button.setText(ui_text('开始下载'))
+        running = self.batch_running
+        self.start_button.setText(ui_text('取消') if running else ui_text('开始下载'))
+        symbol = 'close' if running else 'download'
+        if self.start_button.symbol != symbol:
+            self.start_button.symbol = symbol
+            self.start_button.refresh_icon()
+        self.start_button.setEnabled(not (running and self.progress_cancelled))
+
+    def toggle_batch(self):
+        if self.batch_running:
+            self.stop_batch()
+        else:
+            self.start_batch()
 
     @traced('queue.delete_checked', level='INFO')
     def remove_checked_downloads(self):
@@ -1645,9 +1725,8 @@ class MainWindow(FramelessMainWindow):
             self.settings_dialog.backup_panel.refresh_buttons()
         if self.favorites_dialog:
             self.favorites_dialog.set_import_enabled(not running)
-        for widget in (self.input, self.sample_button, self.clear_button, self.path_input, self.browse_button, self.queue_button, self.start_button, self.step_box, self.obj_box, self.pdf_box, self.schlib_box, self.pcblib_box):
+        for widget in (self.input, self.sample_button, self.clear_button, self.path_input, self.browse_button, self.queue_button, self.step_box, self.obj_box, self.pdf_box, self.schlib_box, self.pcblib_box):
             widget.setEnabled(not running)
-        self.stop_button.setEnabled(running)
         self.update_merge_controls()
         self.table.blockSignals(True)
         try:
@@ -1840,6 +1919,9 @@ class MainWindow(FramelessMainWindow):
                     break
         finally:
             self.content_scroll.setUpdatesEnabled(enabled)
+        if not self._splitter_ready and self.workspace_splitter.width() > 200:
+            self._splitter_ready = True
+            self.workspace_splitter.reset_sizes()
         available = self.screen().availableGeometry()
         self.setMinimumSize(min(1060, available.width()), min(740, available.height()))
 
@@ -2064,9 +2146,13 @@ class MainWindow(FramelessMainWindow):
         model = result.model or info.get('model', '')
         model_item = self.table.item(row, MODEL_COLUMN)
         if title or model:
-            self.component_info[result.part] = {'title': title, 'model': model}
+            updated = {**info, 'title': title, 'model': model}
+            if result.brand and not updated.get('brand'):
+                updated['brand'] = result.brand
+            self.component_info[result.part] = updated
             model_item.setText(title or model)
-            model_item.setToolTip(self.component_tooltip({'title': title, 'model': model}))
+            model_item.setToolTip(self.component_tooltip(updated))
+            self._update_metadata_items(row, updated)
         if not self.batch_running and not self.progress_cancelled:
             parts = self.batch_ids or self.ids
             self.progress_bar.setFraction(sum(part in self.results and self.results[part].status != ui_text('等待合并')
@@ -2125,7 +2211,7 @@ class MainWindow(FramelessMainWindow):
             if self.worker.cancelled.set() is False:
                 return
             self.reset_cancelled_progress()
-            self.stop_button.setEnabled(False)
+            self.start_button.setEnabled(False)
             self.run_status.setText(ui_text('正在停止并清理本次下载的文件，请等待当前请求结束…'))
 
     def selected_part(self):
@@ -2682,6 +2768,8 @@ class MainWindow(FramelessMainWindow):
 
     def check_updates(self):
         self.cancel_startup_update()
+        if self.update_dialog is not None and not isValid(self.update_dialog):
+            self.update_dialog = None
         if self.update_dialog is not None and not self.update_dialog._page_finished:
             self.update_dialog.raise_()
             self.update_dialog.activateWindow()

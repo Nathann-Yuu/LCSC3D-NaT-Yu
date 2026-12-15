@@ -124,6 +124,20 @@ QColorDialog#embeddedPicker { background:transparent; border:0; }
 QFrame#notification QPushButton#notificationClose { border:1px solid transparent; padding:0; width:24px; height:24px; min-width:24px; max-width:24px; min-height:24px; max-height:24px; }
 QFrame#notification QPushButton#notificationClose:hover { background:%(hover)s; border-color:%(border)s; }
 
+/* Settings dialog: standalone window with sidebar, page header and footer. */
+QDialog#settingsDialog { background:%(bg)s; border:1px solid %(border)s; }
+QFrame#settingsHeader { background:%(surface)s; border:0; border-bottom:1px solid %(border)s; }
+QLabel#settingsTitle { font-size:%(title_font_size)spx; font-weight:700; }
+QLabel#settingsPageTitle { font-size:%(title_font_size)spx; font-weight:700; }
+QFrame#settingsSidebar { background:%(surface)s; border:0; border-right:1px solid %(border)s; }
+QFrame#settingsFooter { background:transparent; border:0; border-top:1px solid %(border)s; }
+QFrame#settingsSidebar QPushButton#navButton { color:%(muted)s; background:transparent; border:1px solid transparent; border-radius:8px; padding:8px 10px; text-align:left; height:%(control_height)spx; font-weight:500; }
+QFrame#settingsSidebar QPushButton#navButton:hover { color:%(text)s; background:%(hover)s; border-color:transparent; }
+QFrame#settingsSidebar QPushButton#navButton:checked { color:%(accent_ink)s; background:%(hover)s; border:1px solid %(accent_soft)s; font-weight:600; }
+QFrame#settingsSidebar QPushButton#navButton:focus { border:1px solid %(accent_ink)s; }
+QDialog#settingsDialog QGroupBox { border-radius:10px; }
+QDialog#settingsDialog QGroupBox::title { color:%(text)s; }
+
 /* Messages page: compact master-detail cards with severity badges. */
 QLabel#messageTitle { font-size:%(section_font_size)spx; font-weight:600; }
 QLabel#messageBadge { color:%(accent_ink)s; background:%(hover)s; padding:3px 9px; border-radius:9px; font-weight:600; font-size:%(small_font_size)spx; }

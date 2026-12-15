@@ -34,13 +34,13 @@ def start(window, destination):
               'public_products_only': True, 'saved_session_accessed': False, 'screenshots': []}
 
     def capture(widget, name):
-        # Pages and notifications now live inside the single application shell.
-        # Capture that shell after layout and notification animations settle.
-        for notice in getattr(window.notifications, 'toasts', ()):
-            notice.animation.setCurrentTime(notice.animation.duration())
+        # Capture the requested window after layout and notification animations settle.
+        for host in {id(window): window, id(widget): widget}.values():
+            for notice in getattr(getattr(host, 'notifications', None), 'toasts', ()):
+                notice.animation.setCurrentTime(notice.animation.duration())
         QApplication.processEvents()
-        pixmap = window.grab()
-        if name in ('symbol', 'footprint'):
+        pixmap = widget.grab()
+        if widget is window and name in ('symbol', 'footprint'):
             view = window.symbol_view if name == 'symbol' else window.footprint_view
             origin = view.mapTo(window, QPoint(0, 0))
             scale = pixmap.devicePixelRatio()

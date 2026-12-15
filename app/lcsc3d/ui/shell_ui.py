@@ -11,6 +11,10 @@ def page_host(widget):
         host = getattr(widget, '_page_host', None)
         if host is not None:
             return host
+        # Popup windows (including the standalone settings dialog) must not
+        # inherit the main window's embedded-page host through their parent.
+        if widget.isWindow():
+            return None
         widget = widget.parentWidget()
     return None
 
@@ -29,10 +33,10 @@ class PageMixin:
         super().setWindowModality(Qt.NonModal if getattr(self, '_page_host', None) else modality)
 
     def show(self):
+        self._page_finished = False
         if self._page_host is None:
             super().show()
         else:
-            self._page_finished = False
             self._page_host.present(self)
 
     def open(self):
@@ -53,9 +57,10 @@ class PageMixin:
 
     def close(self):
         accepted = super().close()
-        if accepted and self._page_host is not None:
+        if accepted:
             self._page_finished = True
-            self._page_host.finish(self)
+            if self._page_host is not None:
+                self._page_host.finish(self)
         return accepted
 
     def raise_(self):

@@ -105,7 +105,7 @@ def start(window, folder):
                 state['cancel_before']=window.progress_bar.value()
                 assert state['cancel_before']>0
                 state['mode']='cancelled'
-                window.stop_button.click()
+                window.start_button.click()
                 assert window.progress_bar.target==0
                 assert window.progress_bar.value()==state['cancel_before']
             elif mode=='cancelled' and not window.batch_running and not window.worker.isRunning():

@@ -257,4 +257,5 @@ class UpdateDialog(QDialog):
             self.status.setText(ui_text('正在取消，等待当前请求结束…'))
             event.ignore()
             return
+        self._page_finished = True
         event.accept()

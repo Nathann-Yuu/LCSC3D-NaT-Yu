@@ -51,12 +51,21 @@ class SingleWindowTests(unittest.TestCase):
         for _ in range(5):
             self.app.processEvents()
 
+    def visible_windows(self):
+        return [widget for widget in self.app.topLevelWidgets() if widget.isVisible()
+                and widget.windowType() != Qt.ToolTip]
+
     def assert_one_window(self):
         self.settle()
         self.assertIsNone(self.app.activeModalWidget())
-        visible = [widget for widget in self.app.topLevelWidgets() if widget.isVisible()
-                   and widget.windowType() != Qt.ToolTip]
-        self.assertEqual(visible, [self.window])
+        self.assertEqual(self.visible_windows(), [self.window])
+
+    def assert_settings_window(self, dialog):
+        self.settle()
+        self.assertTrue(dialog.isVisible() and dialog.isWindow())
+        self.assertIs(dialog.parentWidget(), self.window)
+        self.assertIn(dialog, self.visible_windows())
+        self.assertEqual(set(self.visible_windows()), {self.window, dialog})
 
     def test_navigation_keeps_queue_and_unsaved_settings_in_one_native_window(self):
         w = self.window
@@ -68,6 +77,7 @@ class SingleWindowTests(unittest.TestCase):
         store.search_input.setText('RP2040')
         w.open_settings()
         settings = w.settings_dialog
+        self.assert_settings_window(settings)
         settings.font_size_spin.setValue(18)
         w.open_favorites()
         self.assertEqual(store.search_input.text(), 'RP2040')
@@ -78,24 +88,27 @@ class SingleWindowTests(unittest.TestCase):
         w.workspace_button.click()
         self.assertEqual(w.ids, ['C2040', 'C20197'])
         self.assertEqual(w.table.item(1, main.DOWNLOAD_COLUMN).checkState(), Qt.Unchecked)
+        settings.reject()
         self.assert_one_window()
 
     def test_color_file_login_sponsor_export_and_help_are_embedded_pages(self):
         w = self.window
         w.open_settings()
         settings = w.settings_dialog
+        self.assert_settings_window(settings)
         settings.color_button.click()
         popup = settings.color_page
-        self.assertIs(w._page_host.current_page(), settings)
-        self.assertIs(popup.parentWidget(), w)
+        self.assertIs(popup.parentWidget(), settings)
         self.assertFalse(popup.isWindow())
-        self.assert_one_window()
+        self.assert_settings_window(settings)
         popup.setCurrentColor(QColor('#334455'))
         popup.accept()
         self.assertEqual(settings.accent_combo.currentData(), '#334455')
-        self.assertIs(w._page_host.current_page(), settings)
+        self.assertTrue(settings.isWindow())
         self.assertFalse(hasattr(settings, 'sponsor_button'))
         self.assertFalse(hasattr(settings, 'sponsorship_dialog'))
+        settings.reject()
+        self.assert_one_window()
         w.open_account()
         self.assertIs(w._page_host.current_page(), w.favorites_dialog.login_dialog)
         self.assert_one_window()
@@ -131,6 +144,7 @@ class SingleWindowTests(unittest.TestCase):
             w.apply_preferences(Preferences(theme_mode=mode, font_family='Cascadia Code', font_size=12))
             w.open_settings()
             settings = w.settings_dialog
+            self.assert_settings_window(settings)
             for combo in (settings.language_combo, settings.text_color_combo, settings.font_combo):
                 self.settle()
                 original = combo.currentIndex()
@@ -140,12 +154,14 @@ class SingleWindowTests(unittest.TestCase):
                 expected = combo.mapTo(popup.parentWidget(), QPoint(0, combo.height() + 4))
                 self.assertEqual(popup.pos(), expected)
                 self.assertEqual(popup.width(), combo.width())
-                self.assert_one_window()
+                self.assertFalse(popup.isWindow())
+                self.assert_settings_window(settings)
                 QTest.keyClick(combo.view(), Qt.Key_End)
                 QTest.keyClick(combo.view(), Qt.Key_Escape)
                 self.assertEqual(combo.currentIndex(), original)
                 self.assertFalse(popup.isVisible())
             settings.reject()
+            self.assert_one_window()
 
     def test_account_rows_follow_anchor_width_even_after_the_caption_changes(self):
         w = self.window
@@ -186,9 +202,28 @@ class SingleWindowTests(unittest.TestCase):
         self.assertFalse(store.tabs.tabBar().drawBase())
         w.open_settings()
         d = w.settings_dialog
+        self.assert_settings_window(d)
         self.assertEqual(d.star_button.text(), '⭐点个Star⭐')
         self.assertEqual(d.feedback_button.text(), '问题反馈')
         self.assertFalse(hasattr(d, 'sponsor_button'))
+        d.reject()
+
+    def test_workspace_splitter_double_click_restores_default_ratio(self):
+        w = self.window
+        w.resize(1380, 880)
+        self.settle()
+        QTest.qWait(40)
+        self.settle()
+        splitter = w.workspace_splitter
+        ratio = splitter.default_ratio
+        sizes = splitter.sizes()
+        self.assertAlmostEqual(sizes[0] / sum(sizes), ratio, delta=0.03)
+        splitter.setSizes([280, 900])
+        self.settle()
+        QTest.mouseDClick(splitter.handle(1), Qt.LeftButton)
+        self.settle()
+        sizes = splitter.sizes()
+        self.assertAlmostEqual(sizes[0] / sum(sizes), ratio, delta=0.03)
 
     def test_purple_checkbox_has_no_black_outer_frame(self):
         self.window.apply_preferences(Preferences(theme_mode='light', accent_color='#7c3aed'))

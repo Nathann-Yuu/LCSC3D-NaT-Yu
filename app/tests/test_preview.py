@@ -891,7 +891,7 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
             self.window.settings_dialog.update_button.click()
             dialog = self.window.update_dialog
             self.assertIs(dialog._page_owner, self.window.settings_dialog)
-            self.assertIs(dialog.window(), self.window)
+            self.assertTrue(dialog.isWindow() and dialog.parentWidget() is self.window.settings_dialog)
             self.assertIs(dialog.controller, self.window)
             self.window.check_updates()
             self.assertIs(self.window.update_dialog, dialog)

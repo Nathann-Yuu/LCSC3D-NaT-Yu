@@ -3,14 +3,15 @@ from lcsc3d.core.i18n import text as ui_text, message as ui_message
 
 from PySide6.QtCore import Qt, QUrl, QThread
 from PySide6.QtGui import QColor, QDesktopServices, QPixmap, QIcon, QFontDatabase
-from PySide6.QtWidgets import (QHBoxLayout, QVBoxLayout, QGridLayout, QWidget, QSpinBox, QAbstractSpinBox, QStackedWidget, QButtonGroup, QSizePolicy)
+from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QVBoxLayout, QGridLayout, QWidget, QSpinBox, QAbstractSpinBox, QStackedWidget, QButtonGroup, QSizePolicy)
 from lcsc3d.ui.localized_widgets import (QComboBox, QDialog, QFormLayout, QGroupBox, QLabel, QPushButton)
 
 from lcsc3d.core.app_settings import (LOG_LEVELS, PROXY_OPTIONS, Preferences, LANGUAGES,
                           THEME_MODES, ACCENT_COLORS, DEFAULT_ACCENT, DEFAULT_FONT_FAMILY,
                           DEFAULT_FONT_SIZE, MIN_FONT_SIZE, MAX_FONT_SIZE)
 from lcsc3d.ui.app_theme import effective_font_family, foreground, ui_font
-from lcsc3d.ui.ui_components import IconButton, title_block, scroll_page
+from lcsc3d.ui.ui_components import IconButton, scroll_page
+from lcsc3d.ui.window_chrome import WindowButton
 from lcsc3d.ui.shell_ui import choose_color, notify
 from shiboken6 import isValid
 from lcsc3d.core.app_logging import (get_log_directory, log_event, record_error, logging_health,
@@ -39,22 +40,75 @@ class LogPackageWorker(QThread):
             self.error = type(exc).__name__
 
 
+class SettingsHeader(QFrame):
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.setObjectName('settingsHeader')
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self.window().windowHandle():
+            self.window().windowHandle().startSystemMove()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
 class SettingsDialog(QDialog):
+    PAGE_META = (
+        ('外观', '主题、配色与界面字体'),
+        ('网络', '立创商城与更新检查的代理方式'),
+        ('日志与诊断', '日志等级与诊断文件'),
+        ('关于与支持', '版本、更新与项目反馈'),
+        ('备份', '自动备份与恢复'),
+    )
+
+    def initialize_page(self, owner):
+        # Settings stays a standalone window instead of becoming a page host.
+        self._page_owner = owner
+        self._page_host = None
+        self._page_finished = False
+
     def __init__(self, preferences, save, parent):
         super().__init__(parent)
         self.save = save
         self.worker = None
+        self._positioned = False
         self.setWindowTitle(ui_text('设置'))
         self.setWindowModality(Qt.WindowModal)
-        self.setMinimumSize(680, 480)
-        self.resize(900, min(800, self.screen().availableGeometry().height() - 60))
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 22, 24, 18)
-        layout.setSpacing(18)
-        layout.addWidget(title_block(ui_text('设置'), ui_text('让工作台适合你的使用习惯'), large=True))
+        self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
+        self.setObjectName('settingsDialog')
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        available = (parent.screen() if parent is not None else QApplication.primaryScreen()).availableGeometry()
+        self.dialog_width = min(940, max(720, available.width() - 80))
+        self.setFixedWidth(self.dialog_width)
+        self.setMinimumHeight(380)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        self.header = SettingsHeader(self)
+        header_layout = QHBoxLayout(self.header)
+        header_layout.setContentsMargins(22, 6, 0, 6)
+        header_layout.setSpacing(10)
+        self.header_title = QLabel(ui_text('设置'))
+        self.header_title.setObjectName('settingsTitle')
+        header_layout.addWidget(self.header_title)
+        header_layout.addStretch(1)
+        self.close_button = WindowButton('close', '关闭', self.header)
+        self.close_button.clicked.connect(self.close)
+        header_layout.addWidget(self.close_button)
+        root.addWidget(self.header)
+
         body = QHBoxLayout()
-        body.setSpacing(20)
-        navigation = QVBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        self.navigation_panel = QFrame()
+        self.navigation_panel.setObjectName('settingsSidebar')
+        self.navigation_panel.setFixedWidth(196)
+        self.navigation_panel.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+        navigation = QVBoxLayout(self.navigation_panel)
+        navigation.setContentsMargins(14, 16, 14, 14)
         navigation.setSpacing(6)
         self.pages = QStackedWidget()
         self.section_buttons = []
@@ -72,32 +126,66 @@ class SettingsDialog(QDialog):
             navigation.addWidget(button)
             content = QWidget()
             sections = QVBoxLayout(content)
-            sections.setContentsMargins(2, 0, 10, 4)
-            sections.setSpacing(18)
+            sections.setContentsMargins(0, 0, 8, 0)
+            sections.setSpacing(14)
             page = scroll_page(content)
+            page.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
             self.pages.addWidget(page)
             page_layouts.append(sections)
             if index == 0:
                 self.scroll = page
-        navigation.addStretch()
-        navigation_panel = QWidget()
-        navigation_panel.setLayout(navigation)
-        navigation_panel.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
-        body.addWidget(navigation_panel)
+        navigation.addStretch(1)
+        version = QLabel('LCSC3D · v' + QApplication.applicationVersion())
+        version.setObjectName('muted')
+        navigation.addWidget(version)
+        body.addWidget(self.navigation_panel)
+
         self.content_panel = QWidget()
         content_layout = QVBoxLayout(self.content_panel)
-        content_layout.setContentsMargins(0, 0, 0, 0)
-        content_layout.addWidget(self.pages)
-        body.addWidget(self.content_panel)
-        body.addStretch(1)
-        self.pages.currentChanged.connect(self._fit_page_width)
-        layout.addLayout(body, 1)
+        content_layout.setContentsMargins(28, 20, 28, 16)
+        content_layout.setSpacing(12)
+        self.page_header = QWidget()
+        page_header_layout = QVBoxLayout(self.page_header)
+        page_header_layout.setContentsMargins(0, 0, 0, 0)
+        page_header_layout.setSpacing(3)
+        self.page_title = QLabel('')
+        self.page_title.setObjectName('settingsPageTitle')
+        self.page_subtitle = QLabel('')
+        self.page_subtitle.setObjectName('muted')
+        self.page_subtitle.setWordWrap(True)
+        page_header_layout.addWidget(self.page_title)
+        page_header_layout.addWidget(self.page_subtitle)
+        content_layout.addWidget(self.page_header)
+        content_layout.addWidget(self.pages, 1)
+        self.status = QLabel('')
+        self.status.setTextFormat(Qt.PlainText)
+        self.status.setWordWrap(True)
+        self.status.hide()
+        content_layout.addWidget(self.status)
+        self.footer = QFrame()
+        self.footer.setObjectName('settingsFooter')
+        footer_layout = QHBoxLayout(self.footer)
+        footer_layout.setContentsMargins(0, 12, 0, 0)
+        footer_layout.setSpacing(10)
+        footer_layout.addStretch(1)
+        self.cancel_button = QPushButton(ui_text('取消'))
+        self.cancel_button.setAutoDefault(False)
+        self.cancel_button.clicked.connect(self.reject)
+        footer_layout.addWidget(self.cancel_button)
+        self.save_button = QPushButton(ui_text('保存'))
+        self.save_button.setObjectName('primary')
+        self.save_button.setDefault(True)
+        self.save_button.clicked.connect(self.save_preferences)
+        footer_layout.addWidget(self.save_button)
+        content_layout.addWidget(self.footer)
+        body.addWidget(self.content_panel, 1)
+        root.addLayout(body, 1)
 
         theme_group = QGroupBox(ui_text('主题设置'))
         theme_grid = QGridLayout(theme_group)
-        theme_grid.setContentsMargins(16, 26, 16, 16)
+        theme_grid.setContentsMargins(16, 26, 16, 18)
         theme_grid.setHorizontalSpacing(18)
-        theme_grid.setVerticalSpacing(12)
+        theme_grid.setVerticalSpacing(14)
         theme_grid.setColumnStretch(0, 1)
         theme_grid.setColumnStretch(1, 1)
 
@@ -105,7 +193,7 @@ class SettingsDialog(QDialog):
             box = QWidget()
             column = QVBoxLayout(box)
             column.setContentsMargins(0, 0, 0, 0)
-            column.setSpacing(4)
+            column.setSpacing(5)
             caption = QLabel(title)
             caption.setObjectName('muted')
             column.addWidget(caption)
@@ -215,64 +303,75 @@ class SettingsDialog(QDialog):
         theme_grid.addLayout(preview_row, 3, 0, 1, 2)
         page_layouts[0].addWidget(theme_group)
 
+        proxy_group = QGroupBox(ui_text('代理设置'))
+        proxy_grid = QGridLayout(proxy_group)
+        proxy_grid.setContentsMargins(16, 26, 16, 18)
+        proxy_grid.setHorizontalSpacing(18)
+        proxy_grid.setVerticalSpacing(12)
+        proxy_grid.setColumnStretch(0, 1)
+        proxy_grid.setColumnStretch(1, 1)
+        self.store_proxy_combo = self.proxy_combo(preferences.store_proxy)
+        self.update_proxy_combo = self.proxy_combo(preferences.update_proxy)
+        proxy_grid.addWidget(field(ui_text('立创商城'), self.store_proxy_combo), 0, 0)
+        proxy_grid.addWidget(field(ui_text('检查更新'), self.update_proxy_combo), 0, 1)
+        hint = QLabel(ui_text('两项独立生效，保存后用于后续请求。'))
+        hint.setObjectName('muted')
+        hint.setWordWrap(True)
+        proxy_grid.addWidget(hint, 1, 0, 1, 2)
+        page_layouts[1].addWidget(proxy_group)
+
+        log_group = QGroupBox(ui_text('日志'))
+        log_grid = QGridLayout(log_group)
+        log_grid.setContentsMargins(16, 26, 16, 18)
+        log_grid.setHorizontalSpacing(18)
+        log_grid.setVerticalSpacing(14)
+        log_grid.setColumnStretch(0, 1)
+        self.log_level_combo = QComboBox()
+        for level in LOG_LEVELS:
+            self.log_level_combo.addItem(level.title(), level)
+        self.log_level_combo.setFixedWidth(180)
+        self.log_level_combo.setCurrentIndex(self.log_level_combo.findData(preferences.log_level))
+        log_grid.addWidget(field(ui_text('输出等级'), self.log_level_combo), 0, 0, 1, 2)
+        self.open_log_button = QPushButton(ui_text('打开日志'))
+        self.package_log_button = QPushButton(ui_text('打包日志'))
+        self.clear_log_button = QPushButton(ui_text('清除日志'))
+        self.open_log_button.clicked.connect(self.open_log_directory)
+        self.package_log_button.clicked.connect(self.start_log_package)
+        self.clear_log_button.clicked.connect(self.confirm_clear_logs)
+        log_buttons = QHBoxLayout()
+        log_buttons.setSpacing(8)
+        for button in (self.open_log_button, self.package_log_button, self.clear_log_button):
+            button.setAutoDefault(False)
+            log_buttons.addWidget(button)
+        log_buttons.addStretch(1)
+        log_grid.addLayout(log_buttons, 1, 0, 1, 2)
+        page_layouts[2].addWidget(log_group)
+
         update_group = QGroupBox(ui_text('软件更新'))
         update_layout = QHBoxLayout(update_group)
-        update_layout.setContentsMargins(16, 22, 16, 16)
-        from PySide6.QtWidgets import QApplication
-        update_layout.addWidget(QLabel(ui_text('当前版本：') + QApplication.applicationVersion()))
-        update_layout.addStretch()
+        update_layout.setContentsMargins(16, 26, 16, 18)
+        update_layout.setSpacing(16)
+        update_layout.addWidget(BrandLogo(), 0, Qt.AlignVCenter)
+        version_box = QVBoxLayout()
+        version_box.setSpacing(4)
+        version_title = QLabel('LCSC3D')
+        version_title.setObjectName('section')
+        version_label = QLabel(ui_text('当前版本：') + QApplication.applicationVersion())
+        version_label.setObjectName('muted')
+        version_box.addWidget(version_title)
+        version_box.addWidget(version_label)
+        version_box.addStretch(1)
+        update_layout.addLayout(version_box, 1)
         self.update_button = QPushButton(ui_text('检查更新'))
         self.update_button.setAutoDefault(False)
         self.update_button.setToolTip(ui_text('使用已保存的更新代理设置检查新版本'))
         self.update_button.clicked.connect(parent.check_updates)
-        update_layout.addWidget(self.update_button)
+        update_layout.addWidget(self.update_button, 0, Qt.AlignVCenter)
         page_layouts[3].addWidget(update_group)
-
-        proxy_group = QGroupBox(ui_text('代理设置'))
-        proxy_form = QFormLayout(proxy_group)
-        proxy_form.setContentsMargins(16, 22, 16, 16)
-        proxy_form.setSpacing(10)
-        proxy_form.setFieldGrowthPolicy(QFormLayout.FieldsStayAtSizeHint)
-        self.store_proxy_combo = self.proxy_combo(preferences.store_proxy)
-        self.update_proxy_combo = self.proxy_combo(preferences.update_proxy)
-        proxy_form.addRow(ui_text('立创商城'), self.store_proxy_combo)
-        proxy_form.addRow(ui_text('检查更新'), self.update_proxy_combo)
-        hint = QLabel(ui_text('两项独立生效，保存后用于后续请求。'))
-        hint.setObjectName('muted')
-        proxy_form.addRow(hint)
-        page_layouts[1].addWidget(proxy_group)
-
-        log_group = QGroupBox(ui_text('日志'))
-        log_form = QFormLayout(log_group)
-        log_form.setContentsMargins(16, 22, 16, 16)
-        log_form.setSpacing(10)
-        log_form.setFieldGrowthPolicy(QFormLayout.FieldsStayAtSizeHint)
-        self.log_level_combo = QComboBox()
-        for level in LOG_LEVELS:
-            self.log_level_combo.addItem(level.title(), level)
-        self.log_level_combo.setMaximumWidth(180)
-        self.log_level_combo.setCurrentIndex(self.log_level_combo.findData(preferences.log_level))
-        log_form.addRow(ui_text('输出等级'), self.log_level_combo)
-        self.open_log_button = QPushButton(ui_text('打开日志'))
-        self.open_log_button.clicked.connect(self.open_log_directory)
-        self.package_log_button = QPushButton(ui_text('打包日志'))
-        self.package_log_button.clicked.connect(self.start_log_package)
-        self.clear_log_button = QPushButton(ui_text('清除日志'))
-        self.clear_log_button.clicked.connect(self.confirm_clear_logs)
-        log_buttons = QHBoxLayout()
-        for button in (self.open_log_button, self.package_log_button, self.clear_log_button):
-            button.setAutoDefault(False)
-            log_buttons.addWidget(button)
-        log_form.addRow(log_buttons)
-        page_layouts[2].addWidget(log_group)
-
-        self.backup_panel = BackupPanel(preferences, self)
-        page_layouts[4].addWidget(self.backup_panel)
-        page_layouts[3].insertWidget(0, BrandLogo(), 0, Qt.AlignLeft)
 
         support_group = QGroupBox(ui_text('项目与支持'))
         support_layout = QHBoxLayout(support_group)
-        support_layout.setContentsMargins(16, 22, 16, 16)
+        support_layout.setContentsMargins(16, 26, 16, 18)
         support_layout.setSpacing(10)
         self.star_button = QPushButton(ui_text('⭐点个Star⭐'))
         self.star_button.setToolTip(ui_text('在浏览器中打开 LCSC3D 仓库首页'))
@@ -283,48 +382,77 @@ class SettingsDialog(QDialog):
         for button in (self.star_button, self.feedback_button):
             button.setAutoDefault(False)
             support_layout.addWidget(button)
-        support_layout.addStretch()
+        support_layout.addStretch(1)
         page_layouts[3].addWidget(support_group)
         credit = QLabel('LCSC3D · AGPL-3.0<br>UI: <a href="https://github.com/UN-GCPDS/qt-material">UN-GCPDS / qt-material</a> · BSD-2-Clause')
         credit.setObjectName('muted')
         credit.setOpenExternalLinks(True)
         credit.setWordWrap(True)
         page_layouts[3].addWidget(credit)
-        for page_layout in page_layouts:
-            page_layout.addStretch()
 
-        self._fit_page_width()
-        self.status = QLabel('')
-        self.status.setTextFormat(Qt.PlainText)
-        self.status.setWordWrap(True)
-        self.status.hide()
+        self.backup_panel = BackupPanel(preferences, self)
+        page_layouts[4].addWidget(self.backup_panel)
+        for page_layout in page_layouts:
+            page_layout.addStretch(1)
+
         if logging_health():
             self.status.setText(ui_text('日志目前无法写入，请检查应用数据目录的权限或磁盘空间。'))
             self.status.show()
-        layout.addWidget(self.status)
-        buttons = QHBoxLayout()
-        buttons.addStretch()
-        self.cancel_button = QPushButton(ui_text('取消'))
-        self.cancel_button.clicked.connect(self.reject)
-        buttons.addWidget(self.cancel_button)
-        self.save_button = QPushButton(ui_text('保存'))
-        self.save_button.setObjectName('primary')
-        self.save_button.setDefault(True)
-        self.save_button.clicked.connect(self.save_preferences)
-        buttons.addWidget(self.save_button)
-        layout.addLayout(buttons)
+        self.pages.currentChanged.connect(self._page_changed)
+        self._page_changed(0)
 
-    def _fit_page_width(self, *_):
-        """Size the settings panel to the active page instead of a fixed 760px strip."""
-        if not hasattr(self, 'content_panel'):
+    def _page_changed(self, index):
+        if hasattr(self, 'page_title'):
+            title, subtitle = self.PAGE_META[max(0, min(index, len(self.PAGE_META) - 1))]
+            self.page_title.setText(ui_text(title))
+            self.page_subtitle.setText(ui_text(subtitle))
+        self._fit_window()
+
+    def _fit_window(self):
+        if not hasattr(self, 'footer'):
             return
         page = self.pages.currentWidget()
         content = page.widget() if hasattr(page, 'widget') else None
-        needed = 0
+        page_height = 0
         if content is not None:
-            needed = max(content.sizeHint().width(), content.minimumSizeHint().width())
-        width = min(760, max(380, needed + 22))
-        self.content_panel.setFixedWidth(width)
+            page_height = max(content.sizeHint().height(), content.minimumSizeHint().height())
+            layout = content.layout()
+            available_width = self.dialog_width - self.navigation_panel.width() - 56 - 14
+            if layout is not None and layout.hasHeightForWidth():
+                page_height = max(page_height, layout.heightForWidth(available_width))
+        title_height = self.page_header.sizeHint().height()
+        status_height = self.status.sizeHint().height() + 8 if self.status.isVisible() else 0
+        height = (self.header.sizeHint().height() + 20 + title_height + 12 + page_height
+                  + 12 + status_height + self.footer.sizeHint().height() + 16)
+        screen = self.screen() or QApplication.primaryScreen()
+        limit = max(420, screen.availableGeometry().height() - 80)
+        self.resize(self.dialog_width, max(420, min(720, height, limit)))
+
+    def _center_on_parent(self):
+        parent = self.parentWidget()
+        screen = self.screen() or QApplication.primaryScreen()
+        area = screen.availableGeometry() if screen is not None else None
+        if parent is not None:
+            frame = parent.frameGeometry()
+            x = frame.x() + (frame.width() - self.width()) // 2
+            y = frame.y() + (frame.height() - self.height()) // 2
+        elif area is not None:
+            x = area.x() + (area.width() - self.width()) // 2
+            y = area.y() + (area.height() - self.height()) // 2
+        else:
+            x = y = 0
+        if area is not None:
+            x = max(area.left(), min(x, area.right() - self.width() + 1))
+            y = max(area.top(), min(y, area.bottom() - self.height() + 1))
+        self.move(x, y)
+
+    def showEvent(self, event):
+        if not self._positioned:
+            self._fit_window()
+            self._center_on_parent()
+            self._positioned = True
+            self.language_combo.setFocus()
+        super().showEvent(event)
 
     def choose_accent(self):
         def selected(value):
@@ -360,8 +488,8 @@ class SettingsDialog(QDialog):
         self.color_preview.setStyleSheet(ui_message('background:{0};color:{1};font-size:{2}px;padding:7px;border-radius:6px;font-family:"{3}";',
                                                     value, text_color, self.font_size_spin.value(), family))
 
-        if hasattr(self, 'content_panel'):
-            self._fit_page_width()
+        if hasattr(self, 'footer'):
+            self._fit_window()
 
     def open_repository(self):
         self.open_web(REPOSITORY_URL, 'navigation.repository_opened', 'navigation.repository_open_failed')
@@ -502,4 +630,5 @@ class SettingsDialog(QDialog):
         if self.worker is not None:
             event.ignore()
         else:
+            self._page_finished = True
             super().closeEvent(event)

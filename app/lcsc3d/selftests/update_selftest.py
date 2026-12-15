@@ -90,7 +90,7 @@ def start(window, destination, *, startup=False):
             assert window.settings_dialog.isVisible()
             window.settings_dialog.update_button.click()
             assert window.update_dialog._page_owner is window.settings_dialog
-            assert window.update_dialog.window() is window
+            assert window.update_dialog.isWindow() and window.update_dialog.parentWidget() is window.settings_dialog
             report['settings_entry'] = True
             report['check_clicked'] = True
         timer.timeout.connect(poll)

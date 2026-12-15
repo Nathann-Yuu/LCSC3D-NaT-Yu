@@ -51,11 +51,13 @@ def start(window, folder):
         for _ in range(5):
             app.processEvents()
 
-    def capture(widget, name):
+    def capture(widget, name, extra=()):
         settle()
         visible = [item for item in app.topLevelWidgets() if item.isVisible() and item.windowType() != Qt.ToolTip]
-        assert visible == [window], 'An extra native window was opened'
-        assert app.activeModalWidget() is None
+        expected = [window] + list(extra)
+        assert set(visible) == set(expected), ('Unexpected native windows', visible, expected)
+        modal = app.activeModalWidget()
+        assert modal is None or modal is widget or modal in extra, ('Unexpected modal widget', modal)
         assert widget.grab().save(str(destination / (name + '.png')))
         report['screenshots'].append(name + '.png')
 
@@ -172,9 +174,11 @@ def start(window, folder):
             window.resize(1380, 880)
             settings = SettingsDialog(window.preferences, window.apply_preferences, window)
             settings.show()
+            settle()
+            assert settings.isWindow() and settings.parentWidget() is window
             for index, name in enumerate(('appearance', 'network', 'diagnostics', 'about', 'backups')):
                 settings.section_buttons[index].click()
-                capture(window, 'settings-' + name)
+                capture(settings, 'settings-' + name, extra=(settings,))
             assert settings.star_button.text() == '⭐点个Star⭐'
             assert settings.feedback_button.text() == '问题反馈'
             assert not hasattr(settings, 'sponsor_button')
@@ -192,7 +196,7 @@ def start(window, folder):
             for x, y in ((1, rect.center().y()), (rect.right() - 1, rect.center().y()),
                          (rect.center().x(), rect.top() + 1), (rect.center().x(), rect.bottom() - 1)):
                 assert pixels.pixelColor(round(x * ratio), round(y * ratio)).name() == theme_manager().tokens['accent']
-            capture(window, 'dropdown-full-selection')
+            capture(settings, 'dropdown-full-selection', extra=(settings,))
             settings.language_combo.hidePopup()
             report['dropdown_selection_fills_row'] = True
             for combo, name in ((settings.text_color_combo, 'color'), (settings.font_combo, 'font')):
@@ -200,12 +204,12 @@ def start(window, folder):
                 settle()
                 panel = combo.popup_frame
                 assert panel.width() == combo.width()
-                assert panel.pos() == combo.mapTo(window, QPoint(0, combo.height() + 4))
-                capture(window, name + '-dropdown')
+                assert panel.pos() == combo.mapTo(settings, QPoint(0, combo.height() + 4))
+                capture(settings, name + '-dropdown', extra=(settings,))
                 combo.hidePopup()
             settings.color_button.click()
-            assert settings.color_page.parentWidget() is window and not settings.color_page.isWindow()
-            capture(window, 'color-picker')
+            assert settings.color_page.parentWidget() is settings and not settings.color_page.isWindow()
+            capture(settings, 'color-picker', extra=(settings,))
             settings.color_page.reject()
             settings.section_buttons[3].click()
             settings.reject()

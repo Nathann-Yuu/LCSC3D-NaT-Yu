@@ -106,7 +106,9 @@ class BackupPanel(QGroupBox):
 
     def main_window(self):
         host = page_host(self)
-        return host.owner if host else self.settings.parentWidget()
+        if host:
+            return host.owner
+        return getattr(self.settings, '_page_owner', None) or self.settings.parentWidget()
 
     def showEvent(self, event):
         self.refresh()
@@ -239,6 +241,7 @@ class RestorePage(QDialog):
         super().__init__(panel.settings)
         self.panel, self.row = panel, row
         self.setWindowTitle(ui_text('恢复备份'))
+        self.setWindowModality(Qt.WindowModal)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 22, 24, 18)
         layout.setSpacing(16)

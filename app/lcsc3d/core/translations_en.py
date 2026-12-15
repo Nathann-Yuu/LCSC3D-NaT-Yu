@@ -979,4 +979,12 @@ ENGLISH.update({
     '商品 / 简介': 'Product / Description', '暂无商品简介': 'No description available',
     '第 {0} 页': 'Page {0}', '跳转到第 {0} 页': 'Go to page {0}',
     '每页 {0} 个': '{0} per page',
+    '拖动调整两侧宽度，双击恢复默认占比': 'Drag to resize; double-click to restore the default split',
+    '开始下载；下载中可取消': 'Start download; click again while running to cancel',
+    '品牌': 'Brand', '单价': 'Unit price',
+    '主题、配色与界面字体': 'Theme, colors and interface font',
+    '立创商城与更新检查的代理方式': 'Proxy routing for the storefront and update checks',
+    '日志等级与诊断文件': 'Log level and diagnostic archive',
+    '版本、更新与项目反馈': 'Version, updates and project feedback',
+    '自动备份与恢复': 'Automatic backup and restore',
 })

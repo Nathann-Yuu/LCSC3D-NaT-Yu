@@ -66,7 +66,7 @@ def start(window, destination):
         popup = combo.popup_frame
         try:
             assert popup.isVisible()
-            assert popup.window() is window and not popup.isWindow()
+            assert popup.window() is dialog and not popup.isWindow() and dialog.isWindow()
             assert popup.width() <= combo.width() + 2, 'Font popup wider than its field'
             assert popup.height() <= 8 * view.sizeHintForRow(0) + 4, 'Font popup exceeds eight rows'
             assert view.sizeHintForRow(0) >= view.fontMetrics().height(), 'Font row clips its text'
@@ -240,15 +240,15 @@ def start(window, destination):
             original_path_text = window.path_input.text()
             dialog.color_button.click()
             popup = dialog.color_page
-            assert isinstance(popup.picker, QColorDialog) and popup.parentWidget() is window
-            assert not popup.isWindow() and dialog._page_host.current_page() is dialog
+            assert isinstance(popup.picker, QColorDialog) and popup.parentWidget() is dialog
+            assert not popup.isWindow() and dialog.isWindow() and dialog.parentWidget() is window
             popup.setCurrentColor(QColor('#334455'))
             popup.accept()
             assert dialog.accent_combo.currentData() == '#334455'
             report['custom_color_picker_verified'] = True
             dialog.text_color_button.click()
             popup = dialog.color_page
-            assert isinstance(popup.picker, QColorDialog) and dialog._page_host.current_page() is dialog
+            assert isinstance(popup.picker, QColorDialog) and dialog.isWindow() and popup.parentWidget() is dialog
             popup.setCurrentColor(QColor('#fff1d6'))
             popup.accept()
             assert dialog.text_color_combo.currentData() == '#fff1d6'

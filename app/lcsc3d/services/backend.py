@@ -738,8 +738,8 @@ class Result:
 
 
 @traced('component.lookup', lambda part, api: {'part': safe_part(part)})
-def get_component_metadata(part: str, api: NetworkApi) -> dict[str, str]:
-    """Read the part title and linked model name without downloading model files."""
+def get_component_metadata(part: str, api: NetworkApi) -> dict:
+    """Read part title, brand, stock, unit price and model name without model downloads."""
     api.check_cancelled()
     data = api.get_cad_data_of_component(part)
     api.check_cancelled()
@@ -752,8 +752,29 @@ def get_component_metadata(part: str, api: NetworkApi) -> dict[str, str]:
     except (DownloadError, KeyError, TypeError, ValueError, IndexError, AttributeError) as exc:
         # A missing/malformed 3D association must not hide a valid part title.
         record_error(exc, 'component.model_reference_invalid', level='WARNING')
+    brand = ''
+    try:
+        c_para = data.get('dataStr', {}).get('head', {}).get('c_para', {})
+        if isinstance(c_para, dict):
+            for value in (c_para.get('Manufacturer'), data.get('brand'), data.get('brandName')):
+                if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+                    brand = str(value).strip()[:160]
+                    if brand:
+                        break
+    except (AttributeError, TypeError):
+        brand = ''
+    commerce = data.get('lcsc') if isinstance(data.get('lcsc'), dict) else None
+    if commerce is None and isinstance(data.get('szlcsc'), dict):
+        commerce = data['szlcsc']
+    commerce = commerce or {}
+    def commerce_value(key):
+        value = commerce.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            return ''
+        return value.strip() if isinstance(value, str) else value
     api.check_cancelled()
-    return {'title': title, 'model': model_name}
+    return {'title': title, 'model': model_name, 'brand': brand,
+            'stock': commerce_value('stock'), 'price': commerce_value('price')}
 
 
 @traced('download.part', lambda part, options, *a, **kw: {'part': safe_part(part), 'formats': options.formats}, level='INFO')

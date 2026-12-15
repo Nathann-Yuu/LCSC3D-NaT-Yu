@@ -122,7 +122,8 @@ class NetworkContractTests(unittest.TestCase):
                     self.assertEqual((attrs['c_etype'], attrs['uuid'], attrs['title']), ('outline3D', asset, model))
                     self.assertEqual(model_reference(cad), ModelReference(model, asset))
                     self.assertEqual(model_library_reference(cad), ModelReference(model, library) if library else None)
-                    self.assertEqual(backend.get_component_metadata(part, self.api), {'title': title, 'model': model})
+                    self.assertEqual(backend.get_component_metadata(part, self.api),
+                                     {'title': title, 'model': model, 'brand': '', 'stock': '', 'price': ''})
                     self.assert_requests(expected * 3)
 
     def test_component_rejects_missing_success_and_list_result(self):

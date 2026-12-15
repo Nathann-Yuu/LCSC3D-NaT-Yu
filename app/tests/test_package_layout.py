@@ -30,9 +30,6 @@ class PackageLayoutTests(unittest.TestCase):
         for path in ('viewer.html','vector_viewer.html','assets/material-overrides.qss',
                      'assets/app.ico','licenses/THIRD-PARTY.md'):
             self.assertTrue((RESOURCE_ROOT/path).is_file(),path)
-        from lcsc3d.ui.settings_ui import SPONSORSHIP_DIRECTORY
-        self.assertTrue((SPONSORSHIP_DIRECTORY/'alipay.png').is_file())
-        self.assertTrue((SPONSORSHIP_DIRECTORY/'wechat.png').is_file())
 
     def test_source_entry_starts_outside_repository_without_flat_module_search_paths(self):
         with tempfile.TemporaryDirectory(dir=temporary_directory()) as folder:

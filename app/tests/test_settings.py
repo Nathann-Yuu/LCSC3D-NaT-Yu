@@ -481,7 +481,8 @@ class SettingsWindowTests(PreferencesTestCase):
         self.assertEqual(dialog.font_combo.width(), dialog.language_combo.width())
         dialog.text_color_button.click()
         self.assertFalse(dialog.color_page.isWindow())
-        self.assertIs(dialog.color_page.parentWidget().window(), self.window)
+        self.assertIs(dialog.color_page.parentWidget(), dialog)
+        self.assertIs(dialog.color_page.window(), dialog)
         dialog.color_page.reject()
         self.assertEqual(dialog.text_color_combo.currentData(), 'auto')
         dialog.text_color_combo.setCurrentIndex(dialog.text_color_combo.findData('#ffffff'))
@@ -505,7 +506,7 @@ class SettingsWindowTests(PreferencesTestCase):
         view = combo.view()
         popup = combo.popup_frame
         self.assertTrue(popup.isVisible())
-        self.assertIs(popup.window(), self.window)
+        self.assertIs(popup.window(), dialog)
         self.assertLessEqual(popup.width(), combo.width() + 2)
         self.assertLessEqual(popup.height(), 250)
         self.assertTrue(view.verticalScrollBar().isVisible())

@@ -54,7 +54,7 @@ class Tests(unittest.TestCase):
         api = FakeApi(title=' RP2040 ')
         with self.importer() as importer, patch.object(api, 'get_step_3d_model') as step, \
                 patch.object(api, 'get_raw_3d_model_obj') as obj:
-            self.assertEqual(get_component_metadata('C2040', api), {'title': 'RP2040', 'model': 'QFN/56'})
+            self.assertEqual(get_component_metadata('C2040', api), {'title': 'RP2040', 'model': 'QFN/56', 'brand': '', 'stock': '', 'price': ''})
         importer.assert_called_once_with({'title': ' RP2040 ', 'lcsc': {'id': 2392}})
         step.assert_not_called()
         obj.assert_not_called()
@@ -63,10 +63,20 @@ class Tests(unittest.TestCase):
         for error in (KeyError('packageDetail'), TypeError('bad shape')):
             with self.subTest(error=error), patch('lcsc3d.services.backend.model_reference', side_effect=error):
                 self.assertEqual(get_component_metadata('C2040', FakeApi(title='RP2040')),
-                                 {'title': 'RP2040', 'model': ''})
+                                 {'title': 'RP2040', 'model': '', 'brand': '', 'stock': '', 'price': ''})
         with patch('lcsc3d.services.backend.model_reference', return_value=None):
             self.assertEqual(get_component_metadata('C2040', FakeApi(title='RP2040')),
-                             {'title': 'RP2040', 'model': ''})
+                             {'title': 'RP2040', 'model': '', 'brand': '', 'stock': '', 'price': ''})
+
+    def test_component_metadata_reads_brand_stock_and_unit_price(self):
+        class MetadataApi(FakeApi):
+            def get_cad_data_of_component(self, part):
+                return {'title': 'RP2040', 'lcsc': {'id': 2392, 'stock': 62600, 'price': 0.0034},
+                        'dataStr': {'head': {'c_para': {'Manufacturer': 'Raspberry Pi(树莓派)'}}}}
+        with patch('lcsc3d.services.backend.model_reference', return_value=None):
+            self.assertEqual(get_component_metadata('C2040', MetadataApi()),
+                             {'title': 'RP2040', 'model': '', 'brand': 'Raspberry Pi(树莓派)',
+                              'stock': 62600, 'price': 0.0034})
 
     def test_component_metadata_checks_cancellation_before_querying(self):
         api = NetworkApi(threading.Event())

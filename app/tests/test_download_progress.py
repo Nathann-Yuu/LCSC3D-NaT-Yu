@@ -166,7 +166,7 @@ class ProgressTests(unittest.TestCase):
             self.assertGreater(w.progress_bar.value(),0)
             self.assertLess(w.progress_bar.value(),10000)
             before = w.progress_bar.value()
-            w.stop_button.click()
+            w.start_button.click()
             self.assertEqual(w.progress_bar.value(), before)
             self.assertEqual(w.progress_bar.target, 0)
             w.update_batch_progress(.99)

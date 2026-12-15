@@ -35,14 +35,31 @@ def start(window, destination):
         settle()
         assert settings.worker is None, 'Backup worker timeout'
 
-    def capture(name):
+    def capture(name, target=None):
         settle()
-        for notice in window.notifications.toasts:
-            notice.animation.setCurrentTime(notice.animation.duration())
+        hosts = [window]
+        if getattr(window, 'settings_dialog', None) is not None:
+            hosts.append(window.settings_dialog)
+            if getattr(window.settings_dialog, 'backup_panel', None) is not None:
+                page = window.settings_dialog.backup_panel.restore_page
+                if page is not None:
+                    hosts.append(page)
+        for host in hosts:
+            for notice in getattr(getattr(host, 'notifications', None), 'toasts', ()):
+                notice.animation.setCurrentTime(notice.animation.duration())
         settle()
         visible = [item for item in app.topLevelWidgets() if item.isVisible() and item.windowType() != Qt.ToolTip]
-        assert visible == [window]
-        assert window.grab().save(str(destination / (name + '.png')))
+        assert window in visible
+
+        def belongs(item):
+            while item is not None:
+                if item is window:
+                    return True
+                item = item.parentWidget()
+            return False
+        assert all(belongs(item) for item in visible), visible
+        target = target or next((item for item in reversed(visible) if item is not window), window)
+        assert target.grab().save(str(destination / (name + '.png')))
         report['screenshots'].append(name + '.png')
 
     def settings_page():
@@ -71,7 +88,7 @@ def start(window, destination):
             capture('brand-workspace-light')
             settings, panel = settings_page()
             assert panel.auto_box.isChecked() and not panel.rows
-            capture('backups-empty')
+            capture('backups-empty', settings)
             settings.reject()
             source = json.loads((destination / 'fixtures/C2040.json').read_text('utf-8'))
             exports = destination / 'exports'
@@ -99,7 +116,7 @@ def start(window, destination):
             assert header.length() == panel.table.viewport().width()
             report['size_column_fixed_at_right_edge'] = True
             assert sum(row.stored_size for row in panel.rows) > sum(row.size for row in panel.rows)
-            capture('backups-light')
+            capture('backups-light', settings)
             panel.auto_box.setChecked(False)
             window.settings_enabled = True
             settings.save_button.click()
@@ -119,7 +136,7 @@ def start(window, destination):
             assert not panel.auto_box.isChecked()
             row = next(row for row in panel.rows if row.original_path == str(project))
             page = restore(panel, row, project)
-            capture('restore-confirmation')
+            capture('restore-confirmation', page)
             page.confirmation.action_buttons[0].click()
             assert project.read_bytes() == changed
             page.restore_button.click()
@@ -148,15 +165,16 @@ def start(window, destination):
             wait(settings)
             assert recovered.read_bytes() == originals['SchLib']
             report['legacy_restore_to_new_file'] = True
-            for notice in list(window.notifications.toasts):
-                notice.close()
+            for host in (window, settings):
+                for notice in list(getattr(getattr(host, 'notifications', None), 'toasts', ())):
+                    notice.close()
             window.apply_preferences(replace(window.preferences, theme_mode='dark'))
-            capture('backups-dark')
+            capture('backups-dark', settings)
             window.apply_preferences(replace(window.preferences, theme_mode='light', language='en_US', font_size=24))
             window.resize(1060, 740)
             settle()
             settings.pages.currentWidget().ensureWidgetVisible(panel.clear_button)
-            capture('backups-english-large')
+            capture('backups-english-large', settings)
             assert window.width() <= 1060
             window.apply_preferences(replace(window.preferences, theme_mode='light', language='zh_CN', font_size=13))
             window.resize(1380, 880)
@@ -174,13 +192,14 @@ def start(window, destination):
             assert not hasattr(page, 'confirmation')
             page.reject()
             report['corrupt_backup_refused'] = True
-            for notice in list(window.notifications.toasts):
-                notice.close()
+            for host in (window, settings):
+                for notice in list(getattr(getattr(host, 'notifications', None), 'toasts', ())):
+                    notice.close()
             panel.refresh()
             wait(settings)
             count = len(panel.rows)
             panel.clear_button.click()
-            capture('clear-confirmation')
+            capture('clear-confirmation', settings)
             panel.confirmation.action_buttons[0].click()
             assert len(list_backups()) == count
             panel.clear_button.click()

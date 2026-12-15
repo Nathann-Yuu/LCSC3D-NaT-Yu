@@ -13,7 +13,7 @@ class ColumnHandle(QSplitterHandle):
         super().__init__(orientation, parent)
         self.setCursor(Qt.SplitHCursor)
         self.setMouseTracking(True)
-        self.setToolTip(str(ui_text('拖动调整两侧宽度')))
+        self.setToolTip(str(ui_text('拖动调整两侧宽度，双击恢复默认占比')))
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -23,6 +23,13 @@ class ColumnHandle(QSplitterHandle):
         painter.setBrush(QColor(theme_manager().tokens['accent_ink' if self.underMouse() else 'border']))
         grip = QRectF((self.width() - 4) / 2, (self.height() - 42) / 2, 4, 42)
         painter.drawRoundedRect(grip, 2, 2)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.LeftButton and hasattr(self.splitter(), 'reset_sizes'):
+            self.splitter().reset_sizes()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
 
     def enterEvent(self, event):
         self.update()
@@ -34,14 +41,59 @@ class ColumnHandle(QSplitterHandle):
 
 
 class ColumnSplitter(QSplitter):
-    def __init__(self):
+    def __init__(self, default_ratio=None):
         super().__init__(Qt.Horizontal)
         self.setObjectName('productColumns')
         self.setHandleWidth(24)
         self.setChildrenCollapsible(False)
+        self.default_ratio = default_ratio
+        self._ratio = default_ratio
+        self._applying = False
+        self.splitterMoved.connect(self._remember_ratio)
 
     def createHandle(self):
         return ColumnHandle(self.orientation(), self)
+
+    def _remember_ratio(self, *_):
+        sizes = self.sizes()
+        total = sum(sizes)
+        if self.count() == 2 and total > 0:
+            self._ratio = max(0.15, min(0.85, sizes[0] / total))
+            if self.default_ratio is None:
+                self.default_ratio = self._ratio
+
+    def _apply_ratio(self):
+        count = self.count()
+        if count < 2 or self._ratio is None:
+            return
+        total = sum(self.sizes()) or max(1, self.width() - self.handleWidth() * (count - 1))
+        if count == 2:
+            left = max(1, min(total - 1, round(total * self._ratio)))
+            sizes = [left, total - left]
+        else:
+            sizes = [max(1, total // count)] * count
+        self._applying = True
+        try:
+            self.setSizes(sizes)
+        finally:
+            self._applying = False
+
+    def reset_sizes(self):
+        self._ratio = self.default_ratio
+        self._apply_ratio()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.count() == 2 and not self._applying:
+            sizes = self.sizes()
+            total = sum(sizes)
+            if total <= 0:
+                return
+            if self._ratio is None:
+                self._ratio = sizes[0] / total
+                self.default_ratio = self._ratio
+            elif abs(sizes[0] / total - self._ratio) > 0.01:
+                self._apply_ratio()
 
 
 ICON_PATHS = {
@@ -55,6 +107,7 @@ ICON_PATHS = {
     'chevron-left': '<path d="m15 5-7 7 7 7"/>',
     'chevron-right': '<path d="m9 5 7 7-7 7"/>',
     'filter': '<path d="M3 5h18l-7 8v6l-4 2v-8L3 5Z"/>',
+    'close': '<path d="M6 6l12 12M18 6 6 18"/>',
     'workspace': '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
     'store': '<path d="M3 9h18l-2-6H5L3 9Zm1 0v12h16V9M9 21v-7h6v7M3 9c0 4 6 4 6 0 0 4 6 4 6 0 0 4 6 4 6 0"/>',
     'messages': '<path d="M5 17V9a7 7 0 0 1 14 0v8l2 2H3l2-2ZM9 21h6"/>',
