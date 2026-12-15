@@ -170,6 +170,21 @@ class MaterialUiTests(unittest.TestCase):
             input_bottom = w.input_card.mapTo(w, QPoint(0, 0)).y() + w.input_card.height()
             header_bottom = w.preview_header.mapTo(w, QPoint(0, 0)).y() + w.preview_header.height()
             self.assertLessEqual(abs(input_bottom - header_bottom), 1)
+            queue_top = w.queue_button.mapTo(w, QPoint(0, 0)).y()
+            mode_tops = [button.mapTo(w, QPoint(0, 0)).y() for button in w.preview_mode_buttons.values()]
+            self.assertLessEqual(max(mode_tops) - queue_top, 2)
+            self.assertLessEqual(queue_top - min(mode_tops), 2)
+
+    def test_settings_pages_use_compact_width_without_horizontal_overflow(self):
+        w = self.window
+        w.open_settings()
+        d = w.settings_dialog
+        for index in range(len(d.section_buttons)):
+            d.section_buttons[index].click()
+            self.app.processEvents()
+            page = d.pages.widget(index)
+            self.assertLessEqual(d.pages.width(), 760)
+            self.assertEqual(page.horizontalScrollBar().maximum(), 0)
 
     def test_wrapped_result_details_and_export_controls_never_overlap(self):
         w = self.window
