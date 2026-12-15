@@ -126,7 +126,7 @@ def ui_font(family=DEFAULT_FONT_FAMILY, size=DEFAULT_FONT_SIZE):
 def typography(size=DEFAULT_FONT_SIZE):
     return dict(font_size=size, small_font_size=round(size * 12 / 13),
                 section_font_size=round(size * 16 / 13), title_font_size=round(size * 25 / 13),
-                indicator_size=max(18, round(size * 20 / 13)))
+                indicator_size=max(20, round(size * 20 / 13)))
 
 
 def indicator_images(c):

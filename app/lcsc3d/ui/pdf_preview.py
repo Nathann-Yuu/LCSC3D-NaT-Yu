@@ -7,7 +7,7 @@ from PySide6.QtCore import QEvent, QMargins, QPointF, QThread, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QPalette
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPdfWidgets import QPdfView
-from PySide6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
 import shiboken6
 
 from lcsc3d.core.app_logging import (contextual, log_event, new_context, record_error, safe_part)
@@ -134,8 +134,8 @@ class PdfPreview(QWidget):
         layout.addWidget(self.stack, 1)
         self.previous_button.clicked.connect(lambda: self.select_page(-1))
         self.next_button.clicked.connect(lambda: self.select_page(1))
-        self.zoom_out_button.clicked.connect(lambda: self.set_zoom(self.zoom / 1.25))
-        self.zoom_in_button.clicked.connect(lambda: self.set_zoom(self.zoom * 1.25))
+        self.zoom_out_button.clicked.connect(lambda: self.zoom_step(1 / 1.25))
+        self.zoom_in_button.clicked.connect(lambda: self.zoom_step(1.25))
         self.fit_button.clicked.connect(self.fit_page)
         self.external_button.clicked.connect(self.open_external)
         self.save_button.clicked.connect(self.save_requested.emit)
@@ -264,12 +264,74 @@ class PdfPreview(QWidget):
                        self.external_button, self.save_button):
             widget.setEnabled(ready)
 
-    def set_zoom(self, zoom):
+    PAGE_PIXEL_RATIO = 96.0 / 72.0
+
+    def _page_size(self, page, zoom):
+        size = self.document.pagePointSize(page)
+        return size.width() * self.PAGE_PIXEL_RATIO * zoom, size.height() * self.PAGE_PIXEL_RATIO * zoom
+
+    def _fit_width_zoom(self):
+        if self.document is None or self.page_count() <= 0:
+            return 1.0
+        margins = self.view.documentMargins()
+        usable = max(1, self.view.viewport().width() - margins.left() - margins.right())
+        widest = max(self.document.pagePointSize(page).width() for page in range(self.page_count()))
+        return max(0.25, min(4.0, usable / max(1.0, widest * self.PAGE_PIXEL_RATIO)))
+
+    def _current_zoom(self):
+        if self.view.zoomMode() == QPdfView.ZoomMode.Custom:
+            return self.view.zoomFactor()
+        return self._fit_width_zoom()
+
+    def _page_origin(self, page, zoom):
+        margins = self.view.documentMargins()
+        spacing = self.view.pageSpacing()
+        scale = self.PAGE_PIXEL_RATIO * zoom
+        widest = max(self.document.pagePointSize(index).width() for index in range(self.page_count())) * scale
+        width = widest + margins.left() + margins.right()
+        height = (sum(self.document.pagePointSize(index).height() for index in range(self.page_count())) * scale
+                  + margins.top() + margins.bottom() + spacing * self.page_count())
+        left = margins.left() + max(0.0, (self.view.viewport().width() - width) / 2)
+        top = margins.top() + page * spacing + sum(
+            self.document.pagePointSize(index).height() * scale for index in range(page))
+        top += max(0.0, (self.view.viewport().height() - height) / 2)
+        return left, top
+
+    def document_point(self, anchor=None):
+        if self.document is None or self.page_count() <= 0:
+            return QPointF(0, 0)
+        anchor = anchor or QPointF(self.view.viewport().width() / 2, self.view.viewport().height() / 2)
+        zoom = self._current_zoom()
+        scale = self.PAGE_PIXEL_RATIO * zoom
+        page = max(0, min(self.page_count() - 1, self.current_page()))
+        left, top = self._page_origin(page, zoom)
+        x = (self.view.horizontalScrollBar().value() + anchor.x() - left) / scale
+        y = (self.view.verticalScrollBar().value() + anchor.y() - top) / scale
+        return QPointF(x, y)
+
+    def zoom_step(self, factor, anchor=None):
         if self.document is None:
             return
+        self.set_zoom(self._current_zoom() * factor, anchor)
+
+    def set_zoom(self, zoom, anchor=None):
+        if self.document is None:
+            return
+        anchor = anchor or QPointF(self.view.viewport().width() / 2, self.view.viewport().height() / 2)
+        focus = self.document_point(anchor)
+        page = max(0, min(self.page_count() - 1, self.current_page()))
         self.zoom = max(0.25, min(4.0, zoom))
         self.view.setZoomMode(QPdfView.ZoomMode.Custom)
         self.view.setZoomFactor(self.zoom)
+        # QPdfView updates scrollbar ranges and the viewport on the next layout pass.
+        QApplication.processEvents()
+        scale = self.PAGE_PIXEL_RATIO * self.zoom
+        left, top = self._page_origin(page, self.zoom)
+        target_x = focus.x() * scale + left - anchor.x()
+        target_y = focus.y() * scale + top - anchor.y()
+        horizontal, vertical = self.view.horizontalScrollBar(), self.view.verticalScrollBar()
+        horizontal.setValue(max(0, min(horizontal.maximum(), round(target_x))))
+        vertical.setValue(max(0, min(vertical.maximum(), round(target_y))))
 
     def fit_page(self):
         if self.document is None:
@@ -285,7 +347,7 @@ class PdfPreview(QWidget):
 
     def eventFilter(self, watched, event):
         if watched is self.view.viewport() and event.type() == QEvent.Wheel and event.modifiers() & Qt.ControlModifier:
-            self.set_zoom(self.zoom * (1.25 if event.angleDelta().y() > 0 else 0.8))
+            self.zoom_step(1.25 if event.angleDelta().y() > 0 else 0.8, event.position())
             return True
         return super().eventFilter(watched, event)
 

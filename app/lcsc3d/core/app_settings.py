@@ -21,7 +21,7 @@ ACCENT_COLORS = (('品牌蓝', '#087af5'), ('青绿', '#168878'), ('蓝色', '#2
                  ('玫红', '#be185d'), ('橙色', '#c2410c'))
 DEFAULT_ACCENT = '#087af5'
 DEFAULT_FONT_FAMILY = 'system'
-DEFAULT_FONT_SIZE = 13
+DEFAULT_FONT_SIZE = 12
 MIN_FONT_SIZE, MAX_FONT_SIZE = 10, 24
 
 

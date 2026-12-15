@@ -174,7 +174,7 @@ class AppearanceTests(unittest.TestCase):
         self.assertEqual(manager.tokens['font_family'], second)
         manager.apply(Preferences())
         self.assertEqual(label.font().family(), first)
-        self.assertEqual(label.font().pixelSize(), 13)
+        self.assertEqual(label.font().pixelSize(), 12)
         for widget in (button, label):
             widget.deleteLater()
 

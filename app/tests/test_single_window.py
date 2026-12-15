@@ -84,7 +84,7 @@ class SingleWindowTests(unittest.TestCase):
         w.open_settings()
         self.assertIs(w.settings_dialog, settings)
         self.assertEqual(settings.font_size_spin.value(), 18)
-        self.assertEqual(w.preferences.font_size, 13)
+        self.assertEqual(w.preferences.font_size, 12)
         w.workspace_button.click()
         self.assertEqual(w.ids, ['C2040', 'C20197'])
         self.assertEqual(w.table.item(1, main.DOWNLOAD_COLUMN).checkState(), Qt.Unchecked)

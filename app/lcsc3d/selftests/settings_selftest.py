@@ -144,12 +144,12 @@ def start(window, destination):
                     assert dialog.grab().save(str(destination / 'settings-font-size.png'))
                     assert window.grab().save(str(destination / 'main-font-size-dark.png'))
                     dialog.reset_size_button.click()
-                    assert dialog.font_size_spin.value() == 13
+                    assert dialog.font_size_spin.value() == 12
                     dialog.save_button.click()
-                    assert get_preferences().font_size == 13
+                    assert get_preferences().font_size == 12
             report['font_size_range_and_reset_verified'] = True
             report['checkboxes_dark_mode_verified'] = True
-            assert theme_manager().tokens['font_size'] == 13
+            assert theme_manager().tokens['font_size'] == 12
         finally:
             store.shutdown()
             store.close()
@@ -256,7 +256,7 @@ def start(window, destination):
             dialog.font_size_spin.setValue(18)
             assert dialog.color_preview.font().family() == dialog.font_combo.currentText()
             assert dialog.color_preview.font().pixelSize() == 18
-            assert window.settings_button.font().pixelSize() == 13
+            assert window.settings_button.font().pixelSize() == 12
             report['custom_text_color_picker_verified'] = True
             dialog.language_combo.setCurrentIndex(dialog.language_combo.findData('en_US'))
             dialog.theme_mode_combo.setCurrentIndex(dialog.theme_mode_combo.findData('dark'))

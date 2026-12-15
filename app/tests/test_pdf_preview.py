@@ -160,6 +160,37 @@ class PdfPreviewWidgetTests(unittest.TestCase):
         self.widget.clear()
         self.assertEqual(self.widget.files, [])
 
+    def test_zoom_anchors_at_cursor_and_view_center(self):
+        from PySide6.QtCore import QPointF
+        self.widget.resize(640, 520)
+        self.widget.begin_part('C2040')
+        self.assertTrue(self.widget.show_result('C2040', self.result()))
+        self.app.processEvents()
+        self.assertTrue(self.widget.zoom_in_button.isEnabled())
+        before_fit = self.widget._current_zoom()
+        self.widget.zoom_in_button.click()
+        self.app.processEvents()
+        self.assertGreater(self.widget.zoom, before_fit)
+        self.widget.set_zoom(2.5)
+        self.app.processEvents()
+        cursor = QPointF(120, 100)
+        focus = self.widget.document_point(cursor)
+        self.widget.set_zoom(3.2, cursor)
+        self.app.processEvents()
+        after = self.widget.document_point(cursor)
+        self.assertLess(abs(after.x() - focus.x()), 1.5)
+        self.assertLess(abs(after.y() - focus.y()), 1.5)
+        self.widget.set_zoom(2.0)
+        self.app.processEvents()
+        self.widget.view.verticalScrollBar().setValue(self.widget.view.verticalScrollBar().maximum() // 2)
+        center = QPointF(self.widget.view.viewport().width() / 2, self.widget.view.viewport().height() / 2)
+        mid = self.widget.document_point(center)
+        self.widget.zoom_in_button.click()
+        self.app.processEvents()
+        moved = self.widget.document_point(center)
+        self.assertLess(abs(moved.x() - mid.x()), 1.5)
+        self.assertLess(abs(moved.y() - mid.y()), 1.5)
+
     def test_multiple_documents_can_be_selected(self):
         second = self.folder / 'second.pdf'
         shutil.copyfile(FIXTURE, second)

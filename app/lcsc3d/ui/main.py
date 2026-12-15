@@ -527,20 +527,28 @@ class MainWindow(FramelessMainWindow):
         input_layout.addWidget(self.input_header)
         self.input = QPlainTextEdit()
         self.input.setPlaceholderText(ui_text('例如：C2040, C20197'))
-        self.input.setFixedHeight(52)
+        self.input.setFixedHeight(78)
+        self.input.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.input.textChanged.connect(self.input_changed)
         input_row = QHBoxLayout()
         input_row.addWidget(self.input, 1)
-        clear = QPushButton(ui_text('清空'))
-        clear.setToolTip(ui_text('清空输入内容'))
-        clear.setAutoDefault(False)
-        clear.setMinimumWidth(68)
-        clear.clicked.connect(lambda: self.input.clear())
-        self.clear_button = clear
-        input_row.addWidget(clear, 0, Qt.AlignTop)
+        self.clear_button = QPushButton(ui_text('清空输入'))
+        self.clear_button.setToolTip(ui_text('清空输入内容'))
+        self.clear_button.setAutoDefault(False)
+        self.clear_button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.clear_button.clicked.connect(lambda: self.input.clear())
         self.queue_button = IconButton(ui_text('载入列表'), 'add', role='primary')
+        self.queue_button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.queue_button.clicked.connect(self.load_queue)
-        input_row.addWidget(self.queue_button, 0, Qt.AlignTop)
+        input_buttons = QWidget()
+        buttons_layout = QVBoxLayout(input_buttons)
+        buttons_layout.setContentsMargins(0, 0, 0, 0)
+        buttons_layout.setSpacing(6)
+        buttons_layout.addWidget(self.queue_button)
+        buttons_layout.addWidget(self.clear_button)
+        input_buttons.setFixedWidth(max(104, self.queue_button.sizeHint().width(), self.clear_button.sizeHint().width()))
+        self.input_buttons = input_buttons
+        input_row.addWidget(input_buttons, 0, Qt.AlignTop)
         input_layout.addLayout(input_row)
         input_layout.addStretch(1)
         left_layout.addWidget(input_card)
@@ -813,6 +821,7 @@ class MainWindow(FramelessMainWindow):
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.setMinimumHeight(180)
+        self.table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.table.setAlternatingRowColors(True)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
@@ -1222,10 +1231,12 @@ class MainWindow(FramelessMainWindow):
     def refresh_appearance(self):
         tokens = theme_manager().tokens
         scale = tokens['font_size'] / 13
-        self.input.setFixedHeight(max(60, self.input.fontMetrics().lineSpacing() * 2 + 22))
+        self.input.setFixedHeight(max(78, self.input.fontMetrics().lineSpacing() * 3 + 24))
         for button in (self.queue_button, self.clear_button):
             button.ensurePolished()
         self.input_header.setMinimumHeight(self.queue_button.sizeHint().height())
+        self.input_buttons.setFixedWidth(max(104, self.queue_button.sizeHint().width(),
+                                             self.clear_button.sizeHint().width()))
         row_height = max(round(36 * scale), self.table.fontMetrics().height() + 14)
         self.table.verticalHeader().setDefaultSectionSize(row_height)
         self.table.setMinimumHeight(self.table.horizontalHeader().sizeHint().height() + 4 * row_height + 2)
@@ -1549,15 +1560,19 @@ class MainWindow(FramelessMainWindow):
                 item.setToolTip(error + ui_text('\n点击「载入列表」重试；仍可勾选下载'))
             return
         previous = self.component_info.get(part, {})
+        def first_value(*values):
+            return next((value for value in values if value not in (None, '')), '')
         if result:
             display_info = dict(previous)
             display_info.update(title=result.title or previous.get('title', ''),
                                 model=result.model or previous.get('model', ''))
-            candidates = {key: (info.get(key) or previous.get(key) or (result.brand if key == 'brand' else ''))
+            candidates = {key: (first_value(info.get(key), previous.get(key),
+                                            result.brand if key == 'brand' else '')
+                                if key == 'brand' else first_value(info.get(key), previous.get(key)))
                           for key in ('brand', 'stock', 'price')}
         else:
             display_info = dict(info)
-            candidates = {key: (info.get(key) or previous.get(key, '')) for key in ('brand', 'stock', 'price')}
+            candidates = {key: first_value(info.get(key), previous.get(key)) for key in ('brand', 'stock', 'price')}
         for key, value in candidates.items():
             if value not in (None, ''):
                 display_info[key] = value
@@ -3151,6 +3166,9 @@ def main():
                 state['second_3d_started'] = True
                 preview_started = time.perf_counter()
                 window.table.selectRow(1)
+                if (window.current_preview == window.ids[1] and window.preview_mode == '3d'
+                        and window.preview_state in ('ready', 'error')):
+                    preview_done(window.preview_state)
             elif state['batch'] and state['second_3d_done'] and not state['library_started']:
                 state['library_started'] = True
                 advance_library_check()

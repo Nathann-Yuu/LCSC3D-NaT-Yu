@@ -78,6 +78,24 @@ class Tests(unittest.TestCase):
                              {'title': 'RP2040', 'model': '', 'brand': 'Raspberry Pi(树莓派)',
                               'stock': 62600, 'price': 0.0034})
 
+    def test_component_metadata_uses_storefront_fallback_for_missing_or_zero_stock(self):
+        class FallbackApi(FakeApi):
+            def __init__(self, lcsc, fallback):
+                super().__init__()
+                self.lcsc, self.fallback = lcsc, fallback
+            def get_cad_data_of_component(self, part):
+                return {'title': 'TPS7A9401', 'lcsc': self.lcsc, 'szlcsc': {'stock': 922}}
+            def get_storefront_metadata(self, part):
+                return self.fallback
+        with patch('lcsc3d.services.backend.model_reference', return_value=None):
+            zero = get_component_metadata('C114409', FallbackApi(
+                {'price': 11.55, 'stock': 0}, {'stock': 9, 'price': 11.5128}))
+            self.assertEqual((zero['stock'], zero['price']), (9, 11.55))
+            missing = get_component_metadata('C5220127', FallbackApi({}, {'stock': 1933, 'price': '2.3421'}))
+            self.assertEqual((missing['stock'], missing['price']), (1933, '2.3421'))
+            fallback_failed = get_component_metadata('C5220127', FallbackApi({}, {}))
+            self.assertEqual((fallback_failed['stock'], fallback_failed['price']), (922, ''))
+
     def test_component_metadata_checks_cancellation_before_querying(self):
         api = NetworkApi(threading.Event())
         api.cancelled.set()

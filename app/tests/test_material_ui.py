@@ -127,7 +127,7 @@ class MaterialUiTests(unittest.TestCase):
         columns = [w.table.columnWidth(col) for col in range(main.RESULT_COLUMN)]
         # Stretching must preserve the requested result width when a small
         # screen/splitter leaves less room than the columns need in total.
-        result_width = 100
+        result_width = round(100 * w.preferences.font_size / 13)
         minimum_width = sum(columns) + result_width
 
         def assert_filled_or_scrollable():
@@ -178,6 +178,12 @@ class MaterialUiTests(unittest.TestCase):
         self.assertTrue(w.input_card.isAncestorOf(w.clear_button))
         self.assertTrue(w.clear_button.isVisible())
         self.assertGreaterEqual(w.clear_button.geometry().width(), 60)
+        self.assertIn(w.queue_button.text(), ('载入列表', 'Load list'))
+        self.assertIn(w.clear_button.text(), ('清空输入', 'Clear input'))
+        queue_y = w.queue_button.mapTo(w, QPoint(0, 0)).y()
+        clear_y = w.clear_button.mapTo(w, QPoint(0, 0)).y()
+        self.assertGreater(clear_y, queue_y + w.queue_button.height() - 1)
+        self.assertEqual(w.queue_button.width(), w.clear_button.width())
 
     def test_settings_pages_use_compact_width_without_horizontal_overflow(self):
         w = self.window

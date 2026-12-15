@@ -446,7 +446,7 @@ class SettingsWindowTests(PreferencesTestCase):
         from PySide6.QtGui import QFont
         self.assertTrue(dialog.color_preview.font().styleStrategy() & QFont.PreferAntialias)
         self.assertEqual(dialog.color_preview.font().hintingPreference(), QFont.PreferNoHinting)
-        self.assertEqual(self.window.settings_button.font().pixelSize(), 13)
+        self.assertEqual(self.window.settings_button.font().pixelSize(), 12)
         self.assertEqual(get_preferences(), Preferences())
         dialog.save_button.click()
         saved = json.loads(self.settings_path.read_text(encoding='utf-8'))
@@ -469,7 +469,7 @@ class SettingsWindowTests(PreferencesTestCase):
         self.assertEqual(get_preferences().accent_text_color, 'auto')
         self.assertEqual(get_preferences().font_family, DEFAULT_FONT_FAMILY)
         self.assertEqual(self.window.settings_button.font().family(), effective_font_family(DEFAULT_FONT_FAMILY))
-        self.assertEqual(get_preferences().font_size, 13)
+        self.assertEqual(get_preferences().font_size, 12)
 
     def test_cancelled_text_picker_and_settings_do_not_change_live_font_or_color(self):
         from PySide6.QtGui import QColor

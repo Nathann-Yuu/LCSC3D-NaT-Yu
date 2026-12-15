@@ -319,6 +319,27 @@ class NetworkApi:
                 last_error = exc
         raise last_error
 
+    def get_storefront_metadata(self, part: str) -> dict:
+        """Read current USD price and stock when the CAD catalog has no commerce data."""
+        self.check_cancelled()
+        from lcsc3d.services.international_store import InternationalStoreClient
+        page = InternationalStoreClient().search_results_page(part, 1, self.cancelled)
+        self.check_cancelled()
+        item = next((row for row in page.get('items', ()) if row.get('part') == part), None)
+        if not item:
+            log_event('DEBUG', 'component.storefront_metadata', found=False)
+            return {}
+        result = {}
+        stock = item.get('stock')
+        if isinstance(stock, (int, float)) and not isinstance(stock, bool) and stock >= 0:
+            result['stock'] = int(stock)
+        tiers = item.get('price_tiers') or []
+        if tiers and tiers[0].get('price') not in (None, ''):
+            result['price'] = tiers[0]['price']
+        log_event('DEBUG', 'component.storefront_metadata', found=True,
+                  has_stock='stock' in result, has_price='price' in result)
+        return result
+
     @traced('resources.cad_parse', lambda self, part: {'part': safe_part(part)})
     def get_cad_data_of_component(self, part: str) -> dict:
         response = self.get_info_from_easyeda_api(part)
@@ -763,18 +784,42 @@ def get_component_metadata(part: str, api: NetworkApi) -> dict:
                         break
     except (AttributeError, TypeError):
         brand = ''
-    commerce = data.get('lcsc') if isinstance(data.get('lcsc'), dict) else None
-    if commerce is None and isinstance(data.get('szlcsc'), dict):
-        commerce = data['szlcsc']
-    commerce = commerce or {}
-    def commerce_value(key):
+    lcsc = data.get('lcsc') if isinstance(data.get('lcsc'), dict) else {}
+    szlcsc = data.get('szlcsc') if isinstance(data.get('szlcsc'), dict) else {}
+    def commerce_value(commerce, key):
         value = commerce.get(key)
         if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-            return ''
-        return value.strip() if isinstance(value, str) else value
+            return None
+        value = value.strip() if isinstance(value, str) else value
+        return None if value == '' else value
+    def numeric(value):
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    stock = commerce_value(lcsc, 'stock')
+    price = commerce_value(lcsc, 'price')
+    stock_number = numeric(stock)
+    needs_fallback = price is None or stock is None or (stock_number is not None and stock_number <= 0)
+    if needs_fallback:
+        lookup = getattr(api, 'get_storefront_metadata', None)
+        if callable(lookup):
+            try:
+                fallback = lookup(part)
+            except Cancelled:
+                raise
+            except Exception as exc:
+                record_error(exc, 'component.storefront_metadata_failed', level='WARNING')
+            else:
+                fallback_stock = fallback.get('stock') if isinstance(fallback, dict) else None
+                if fallback_stock is not None and (stock is None or (numeric(stock) is not None and numeric(stock) <= 0)):
+                    stock = fallback_stock
+                if price is None and isinstance(fallback, dict) and fallback.get('price') not in (None, ''):
+                    price = fallback['price']
+    if stock is None or (numeric(stock) is not None and numeric(stock) <= 0):
+        alternate = commerce_value(szlcsc, 'stock')
+        if alternate is not None and (numeric(alternate) is None or numeric(alternate) > 0):
+            stock = alternate
     api.check_cancelled()
     return {'title': title, 'model': model_name, 'brand': brand,
-            'stock': commerce_value('stock'), 'price': commerce_value('price')}
+            'stock': '' if stock is None else stock, 'price': '' if price is None else price}
 
 
 @traced('download.part', lambda part, options, *a, **kw: {'part': safe_part(part), 'formats': options.formats}, level='INFO')
