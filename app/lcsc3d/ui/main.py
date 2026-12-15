@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal, QEvent
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPixmap
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QHeaderView, QProgressBar, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QVBoxLayout, QWidget, QAbstractItemView)
 from lcsc3d.ui.localized_widgets import (QCheckBox, QComboBox, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem)
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
@@ -41,7 +41,7 @@ from lcsc3d.core.app_logging import (configure_logging, log_event, set_log_level
 from lcsc3d.ui.settings_ui import SettingsDialog
 from lcsc3d.ui.export_targets import ExportTargetsDialog, APPEND_TEXT_KEYS, KICAD_APPEND_TEXT_KEYS
 from lcsc3d.ui.product_preview import ProductPreview
-from lcsc3d.ui.ui_components import IconButton, title_block, surface, HelpDialog, ColumnSplitter
+from lcsc3d.ui.ui_components import IconButton, surface, HelpDialog, ColumnSplitter
 from lcsc3d.ui.shell_ui import PageHost, NotificationCenter, AccountPanel, choose_path, notify
 from lcsc3d.ui.window_chrome import FramelessMainWindow, TitleBar
 from lcsc3d.ui.branding import BrandLogo
@@ -328,6 +328,7 @@ class MainWindow(FramelessMainWindow):
         self.current_preview = ''
         self.preview_state = 'empty'
         self.preview_mode = '3d'
+        self.navigation_collapsed = False
         self.current_3d = ''
         self.web_revision = 0
         self.viewer_started = False
@@ -379,20 +380,42 @@ class MainWindow(FramelessMainWindow):
         self.content_scroll.setWidgetResizable(True)
         self.content_scroll.setWidget(canvas)
         shell = QWidget()
-        shell_layout = QHBoxLayout(shell)
+        shell_layout = QVBoxLayout(shell)
         shell_layout.setContentsMargins(0, 0, 0, 0)
         shell_layout.setSpacing(0)
+        self.navigation_toggle = IconButton('', 'sidebar', role='titleIcon')
+        self.navigation_toggle.setMinimumSize(28, 28)
+        self.navigation_toggle.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.navigation_toggle.clicked.connect(self.toggle_navigation)
+        brand = QWidget()
+        brand_layout = QHBoxLayout(brand)
+        brand_layout.setContentsMargins(0, 0, 0, 0)
+        brand_layout.setSpacing(6)
+        self.brand_logo = BrandLogo(compact=True)
+        self.brand_title = label('LCSC3D', 'titleBrand')
+        brand_layout.addWidget(self.brand_logo)
+        brand_layout.addWidget(self.brand_title)
+        brand.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.back_button = QPushButton(ui_text('返回'))
+        self.back_button.setProperty('variant', 'text')
+        self.back_button.setProperty('titleAction', True)
+        self.page_caption = label('', 'muted')
+        self.page_caption.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.account_button = IconButton(ui_text('账号登录'), 'user')
+        self.account_button.setProperty('titleAction', True)
+        self.account_button.clicked.connect(self.open_account)
+        self.title_bar = TitleBar(self, self.back_button, self.page_caption, self.account_button,
+                                  navigation_toggle=self.navigation_toggle, brand=brand)
+        shell_layout.addWidget(self.title_bar)
+        body = QWidget()
+        body_layout = QHBoxLayout(body)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.setSpacing(0)
         self.navigation = QFrame()
         self.navigation.setObjectName('navigation')
         nav = QVBoxLayout(self.navigation)
-        nav.setContentsMargins(8, 12, 8, 12)
+        nav.setContentsMargins(6, 8, 6, 10)
         nav.setSpacing(4)
-        logo = BrandLogo(compact=True)
-        nav.addWidget(logo, 0, Qt.AlignHCenter)
-        brand = label('LCSC3D', 'section')
-        brand.setAlignment(Qt.AlignCenter)
-        nav.addWidget(brand)
-        nav.addSpacing(8)
         self.workspace_button = IconButton(ui_text('工作台'), 'workspace', role='navButton')
         self.workspace_button.setCheckable(True)
         self.workspace_button.setChecked(True)
@@ -412,38 +435,38 @@ class MainWindow(FramelessMainWindow):
         self.help_button.clicked.connect(self.show_help)
         nav.addWidget(self.settings_button)
         nav.addWidget(self.help_button)
-        version = label('v' + VERSION, 'muted')
-        version.setAlignment(Qt.AlignCenter)
+        self.version_label = label('v' + VERSION, 'muted')
+        self.version_label.setAlignment(Qt.AlignCenter)
         nav.addSpacing(8)
-        nav.addWidget(version)
-        shell_layout.addWidget(self.navigation)
+        nav.addWidget(self.version_label)
+        self._navigation_labels = {
+            self.workspace_button: ('工作台', ''),
+            self.market_button: ('立创商城', '搜索商品、查看原图、登录及管理账号收藏'),
+            self.messages_button: ('消息', ''),
+            self.settings_button: ('设置', ''),
+            self.help_button: ('使用说明', ''),
+        }
+        self._navigation_shortcut = QShortcut(QKeySequence('Ctrl+B'), self)
+        self._navigation_shortcut.activated.connect(self.toggle_navigation)
+        body_layout.addWidget(self.navigation)
         right = QWidget()
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(0)
-        self.back_button = QPushButton(ui_text('返回'))
-        self.back_button.setProperty('variant', 'text')
-        self.page_caption = label('', 'muted')
-        self.account_button = IconButton(ui_text('账号登录'), 'user')
-        self.account_button.clicked.connect(self.open_account)
-        self.title_bar = TitleBar(self, self.back_button, self.page_caption, self.account_button)
-        right_layout.addWidget(self.title_bar)
         self._page_host = PageHost(self, self.content_scroll)
         self.back_button.clicked.connect(self._page_host.back)
         self._page_host.changed.connect(self.page_changed)
         right_layout.addWidget(self._page_host, 1)
-        shell_layout.addWidget(right, 1)
+        body_layout.addWidget(right, 1)
+        shell_layout.addWidget(body, 1)
         self.setCentralWidget(shell)
         self.notifications = NotificationCenter(shell, top_inset=self.title_bar)
         for button in (self.workspace_button, self.market_button, self.messages_button, self.settings_button, self.help_button):
             button.setCheckable(True)
         self.page_changed(self.content_scroll)
         layout = QVBoxLayout(canvas)
-        layout.setContentsMargins(24, 16, 24, 10)
+        layout.setContentsMargins(24, 12, 24, 10)
         layout.setSpacing(12)
-        heading = QHBoxLayout()
-        heading.addWidget(title_block(ui_text('元件工作台'), ui_text('从器件编号到 3D 模型与 AD / KiCad 元件库'), large=True), 1)
-        layout.addLayout(heading)
 
         splitter = self.workspace_splitter = ColumnSplitter()
         # Wrapped preview captions must not force QScrollArea to allocate the
@@ -889,6 +912,32 @@ class MainWindow(FramelessMainWindow):
         footer.addWidget(source)
         layout.addLayout(footer)
 
+    def toggle_navigation(self):
+        self.set_navigation_collapsed(not self.navigation_collapsed, persist=True)
+
+    def set_navigation_collapsed(self, collapsed, *, persist=False):
+        collapsed = bool(collapsed)
+        self.navigation_collapsed = collapsed
+        for button, (text, tooltip) in self._navigation_labels.items():
+            button.setText('' if collapsed else text)
+            button.setToolTip(text if collapsed else tooltip)
+            button.setAccessibleName(text)
+            button.setProperty('collapsed', collapsed)
+            button.style().unpolish(button)
+            button.style().polish(button)
+        self.version_label.setVisible(not collapsed)
+        if collapsed:
+            self.navigation.setFixedWidth(52)
+        else:
+            self.navigation.setMinimumWidth(0)
+            self.navigation.setMaximumWidth(16777215)
+        self.navigation_toggle.setAccessibleName('展开导航' if collapsed else '收起导航')
+        self.navigation_toggle.setToolTip('展开导航 (Ctrl+B)' if collapsed else '收起导航 (Ctrl+B)')
+        self.navigation.updateGeometry()
+        if persist:
+            log_event('INFO', 'navigation.toggled', collapsed=collapsed)
+            self.save_settings()
+
     def page_changed(self, page):
         key = 'workspace'
         current = page
@@ -909,8 +958,10 @@ class MainWindow(FramelessMainWindow):
         for name, button in (('workspace', self.workspace_button), ('store', self.market_button),
                              ('messages', self.messages_button), ('settings', self.settings_button), ('help', self.help_button)):
             button.setChecked(name == key)
-        self.back_button.setVisible(page is not self.content_scroll)
-        self.page_caption.setText(page.windowTitle() if page is not self.content_scroll else 'LCSC3D')
+        workspace = page is self.content_scroll
+        self.back_button.setVisible(not workspace)
+        self.page_caption.setText('元件工作台' if workspace else page.windowTitle())
+        self.page_caption.setToolTip('从器件编号到 3D 模型与 AD / KiCad 元件库' if workspace else '')
         if self.account_menu is not None:
             self.account_menu.close()
 
@@ -996,6 +1047,7 @@ class MainWindow(FramelessMainWindow):
         set_log_level(self.preferences.log_level)
         set_language(self.preferences.language)
         theme_manager().apply(self.preferences)
+        self.set_navigation_collapsed(settings.get('navigation_collapsed') is True)
 
     def save_settings(self, preferences=None):
         if not self.settings_enabled:
@@ -1025,6 +1077,7 @@ class MainWindow(FramelessMainWindow):
                 'keep_schlib': self.keep_schlib_box.isChecked(), 'keep_pcblib': self.keep_pcblib_box.isChecked(),
                 'library_mode': self.library_mode('ad'),
                 'symbol_style': self.symbol_style_box.currentData(),
+                'navigation_collapsed': self.navigation_collapsed,
                 **self.export_targets,
                 **preferences.to_mapping()})
             return True

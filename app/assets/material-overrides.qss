@@ -7,6 +7,7 @@ QFrame#card, QWidget#surface { background:%(surface)s; border:1px solid %(border
 QFrame#navigation { background:%(surface)s; border:0; border-right:1px solid %(border)s; border-radius:0; }
 QFrame#actionBar { background:%(surface)s; border:0; border-top:1px solid %(border)s; border-radius:0; }
 QLabel#title { font-size:%(title_font_size)spx; font-weight:700; }
+QLabel#titleBrand { font-size:%(font_size)spx; font-weight:700; }
 QLabel#section { font-size:%(section_font_size)spx; font-weight:600; }
 QLabel#muted, QLabel#previewHint { color:%(muted)s; font-size:%(small_font_size)spx; }
 QLabel#eyebrow { color:%(accent_ink)s; font-size:%(small_font_size)spx; font-weight:600; }
@@ -33,7 +34,13 @@ QPushButton#pageButton:focus { border:1px solid %(accent_ink)s; }
 QPushButton#pageButton:disabled { color:%(disabled)s; background:transparent; }
 QPushButton[variant="danger"] { color:%(error)s; border:1px solid transparent; }
 QPushButton[variant="danger"]:disabled { color:%(disabled)s; }
-QPushButton#navButton { color:%(muted)s; border:1px solid transparent; text-align:left; padding:7px 10px; height:%(control_height)spx; }
+QPushButton#navButton { color:%(muted)s; border:1px solid transparent; text-align:left; padding:7px 8px; height:%(control_height)spx; }
+QPushButton#navButton[collapsed="true"] { padding:7px 0; text-align:center; }
+QPushButton#titleIcon { border:1px solid transparent; padding:0; height:0; min-width:0; }
+QPushButton#windowControl { border:0; border-radius:0; padding:0; height:0; min-width:0; }
+QPushButton#titleIcon:hover { background:%(hover)s; border-color:%(border)s; }
+QPushButton#titleIcon:focus { border:1px solid %(accent_ink)s; }
+QPushButton[titleAction="true"] { padding:3px 10px; height:%(control_height)spx; }
 QPushButton#navButton:hover { background:%(hover)s; }
 QPushButton#navButton:checked { color:%(accent_ink)s; background:%(hover)s; border:1px solid %(accent_ink)s; font-weight:600; }
 QPushButton#navButton:focus { background:transparent; border:1px solid %(accent_ink)s; }

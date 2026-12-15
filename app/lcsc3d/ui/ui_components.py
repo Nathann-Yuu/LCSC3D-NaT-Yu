@@ -45,6 +45,7 @@ class ColumnSplitter(QSplitter):
 
 
 ICON_PATHS = {
+    'sidebar': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
     'chevron-left': '<path d="m15 5-7 7 7 7"/>',
     'chevron-right': '<path d="m9 5 7 7-7 7"/>',
     'filter': '<path d="M3 5h18l-7 8v6l-4 2v-8L3 5Z"/>',

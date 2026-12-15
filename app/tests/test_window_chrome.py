@@ -1,6 +1,7 @@
 """Window controls and actual Win32 client geometry for the integrated title bar."""
 import ctypes
 from ctypes import wintypes
+import json
 import os
 from pathlib import Path
 import sys
@@ -105,11 +106,52 @@ class WindowChromeTests(unittest.TestCase):
         w.apply_preferences(Preferences(language='zh_CN', theme_mode='light', font_size=13))
         w.resize(1380, 880)
         self.settle()
-        self.assertLessEqual(w.title_bar.height(), 40)
-        self.assertLessEqual(w.navigation.width(), 120)
+        self.assertLessEqual(w.title_bar.height(), 32)
+        self.assertLessEqual(w.navigation.width(), 110)
         for button in (w.workspace_button, w.market_button, w.messages_button,
                        w.settings_button, w.help_button):
             self.assertGreaterEqual(button.width(), button.sizeHint().width(), button.text())
+
+    def test_navigation_collapses_to_icon_rail_and_restores_with_shortcut(self):
+        w = self.window
+        w.apply_preferences(Preferences(language='zh_CN', theme_mode='light', font_size=13))
+        w.resize(1380, 880)
+        self.settle()
+        expanded = w.navigation.width()
+        w.navigation_toggle.click()
+        self.settle()
+        self.assertTrue(w.navigation_collapsed)
+        self.assertEqual(w.navigation.width(), 52)
+        self.assertEqual(w.workspace_button.text(), '')
+        self.assertEqual(w.workspace_button.toolTip(), '工作台')
+        self.assertEqual(w.workspace_button.accessibleName(), '工作台')
+        self.assertFalse(w.version_label.isVisible())
+        self.assertIn('展开导航', w.navigation_toggle.toolTip())
+        QTest.keyClick(w, Qt.Key_B, Qt.ControlModifier)
+        self.settle()
+        self.assertFalse(w.navigation_collapsed)
+        self.assertEqual(w.navigation.width(), expanded)
+        self.assertEqual(w.workspace_button.text(), '工作台')
+        self.assertTrue(w.version_label.isVisible())
+
+    def test_navigation_collapsed_state_is_saved_and_restored(self):
+        w = self.window
+        w.settings_enabled = True
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'settings.json'
+            try:
+                with patch.object(main, 'SETTINGS_PATH', path):
+                    w.navigation_toggle.click()
+                    self.settle()
+                    self.assertTrue(json.loads(path.read_text(encoding='utf-8'))['navigation_collapsed'])
+                    w.set_navigation_collapsed(False)
+                    w._restore_settings()
+                    self.settle()
+                    self.assertTrue(w.navigation_collapsed)
+                    self.assertEqual(w.navigation.width(), 52)
+            finally:
+                w.settings_enabled = False
+                w.set_navigation_collapsed(False)
 
     def test_notifications_leave_window_controls_accessible(self):
         w = self.window
