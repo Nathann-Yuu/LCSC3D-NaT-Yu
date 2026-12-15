@@ -33,7 +33,7 @@ QPushButton#pageButton:focus { border:1px solid %(accent_ink)s; }
 QPushButton#pageButton:disabled { color:%(disabled)s; background:transparent; }
 QPushButton[variant="danger"] { color:%(error)s; border:1px solid transparent; }
 QPushButton[variant="danger"]:disabled { color:%(disabled)s; }
-QPushButton#navButton { color:%(muted)s; border:1px solid transparent; text-align:left; padding:10px 12px; height:%(control_height)spx; }
+QPushButton#navButton { color:%(muted)s; border:1px solid transparent; text-align:left; padding:7px 10px; height:%(control_height)spx; }
 QPushButton#navButton:hover { background:%(hover)s; }
 QPushButton#navButton:checked { color:%(accent_ink)s; background:%(hover)s; border:1px solid %(accent_ink)s; font-weight:600; }
 QPushButton#navButton:focus { background:transparent; border:1px solid %(accent_ink)s; }

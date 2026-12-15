@@ -100,6 +100,17 @@ class WindowChromeTests(unittest.TestCase):
             self.assertEqual(bar.maximize_button.toolTip(), 'Maximize' if language == 'en_US' else '最大化')
             w.settings_dialog.reject()
 
+    def test_compact_title_bar_and_navigation_keep_labels_unclipped(self):
+        w = self.window
+        w.apply_preferences(Preferences(language='zh_CN', theme_mode='light', font_size=13))
+        w.resize(1380, 880)
+        self.settle()
+        self.assertLessEqual(w.title_bar.height(), 40)
+        self.assertLessEqual(w.navigation.width(), 120)
+        for button in (w.workspace_button, w.market_button, w.messages_button,
+                       w.settings_button, w.help_button):
+            self.assertGreaterEqual(button.width(), button.sizeHint().width(), button.text())
+
     def test_notifications_leave_window_controls_accessible(self):
         w = self.window
         toast = notify(w, 'Title', 'Message', persistent=True)

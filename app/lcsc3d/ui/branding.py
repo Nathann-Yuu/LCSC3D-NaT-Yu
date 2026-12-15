@@ -14,7 +14,7 @@ class BrandLogo(QSvgWidget):
         super().__init__(parent)
         self.compact = compact
         self.setAccessibleName('LCSC3D')
-        self.setFixedSize(52, 52) if compact else self.setFixedSize(240, 78)
+        self.setFixedSize(38, 38) if compact else self.setFixedSize(240, 78)
         theme_manager().changed.connect(self.refresh)
         self.refresh()
 

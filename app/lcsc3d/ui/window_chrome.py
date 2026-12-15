@@ -20,7 +20,7 @@ class WindowButton(QPushButton):
         self.setToolTip(ui_text(caption))
         self.setFixedWidth(46)
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
-        self.setMinimumHeight(44)
+        self.setMinimumHeight(32)
         theme_manager().changed.connect(self.update)
 
     def paintEvent(self, event):
@@ -56,7 +56,7 @@ class TitleBar(QFrame):
         super().__init__(owner)
         self.owner, self.caption = owner, caption
         self.setObjectName('titleBar')
-        self.setMinimumHeight(52)
+        self.setMinimumHeight(40)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(24, 0, 0, 0)
         layout.setSpacing(8)
@@ -66,7 +66,7 @@ class TitleBar(QFrame):
         caption.setAttribute(Qt.WA_TransparentForMouseEvents)
         layout.addWidget(caption, 1)
         layout.addWidget(account, 0, Qt.AlignVCenter)
-        layout.addSpacing(12)
+        layout.addSpacing(8)
         controls = QHBoxLayout()
         controls.setContentsMargins(0, 0, 0, 0)
         controls.setSpacing(0)
