@@ -170,7 +170,8 @@ def start(window, folder):
                 settings.section_buttons[index].click()
                 capture(window, 'settings-' + name)
             assert settings.star_button.text() == '⭐点个Star⭐'
-            assert settings.sponsor_button.text() == '🍔赞助作者🍔'
+            assert settings.feedback_button.text() == '问题反馈'
+            assert not hasattr(settings, 'sponsor_button')
             settings.section_buttons[0].click()
             settings.language_combo.showPopup()
             settle()
@@ -200,9 +201,6 @@ def start(window, folder):
             capture(window, 'color-picker')
             settings.color_page.reject()
             settings.section_buttons[3].click()
-            settings.sponsor_button.click()
-            capture(window, 'sponsorship')
-            settings.sponsorship_dialog.reject()
             settings.reject()
             picker_root = destination / 'picker-files'
             for name in ('Models', 'Symbols', 'Footprints'):

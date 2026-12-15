@@ -1,12 +1,9 @@
 """Preferences, diagnostics and project support in the settings window."""
 from lcsc3d.core.i18n import text as ui_text, message as ui_message
-from pathlib import Path
-import sys
-from lcsc3d.core.assets import SOURCE_APP_DIR
 
 from PySide6.QtCore import Qt, QUrl, QThread
 from PySide6.QtGui import QColor, QDesktopServices, QPixmap, QIcon, QFontDatabase
-from PySide6.QtWidgets import (QHBoxLayout, QVBoxLayout, QScrollArea, QWidget, QSpinBox, QAbstractSpinBox, QStackedWidget, QButtonGroup, QFrame)
+from PySide6.QtWidgets import (QHBoxLayout, QVBoxLayout, QGridLayout, QWidget, QSpinBox, QAbstractSpinBox, QStackedWidget, QButtonGroup, QSizePolicy)
 from lcsc3d.ui.localized_widgets import (QComboBox, QDialog, QFormLayout, QGroupBox, QLabel, QPushButton)
 
 from lcsc3d.core.app_settings import (LOG_LEVELS, PROXY_OPTIONS, Preferences, LANGUAGES,
@@ -23,69 +20,7 @@ from lcsc3d.ui.backup_ui import BackupPanel
 from lcsc3d.ui.branding import BrandLogo
 
 
-REPOSITORY_URL = 'https://github.com/Travelerrrrrr/LCSC3D'
-SPONSORSHIP_DIRECTORY = (Path(getattr(sys, '_MEIPASS', SOURCE_APP_DIR.parent))
-                         / 'docs' / 'images' / 'sponsorship')
-
-
-class SponsorshipDialog(QDialog):
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.setWindowTitle(ui_text('赞助作者'))
-        self.setWindowModality(Qt.WindowModal)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 20, 22, 18)
-        layout.setSpacing(14)
-        heading = QLabel(ui_text('感谢你支持 LCSC3D 的开发与维护！'))
-        heading.setObjectName('section')
-        heading.setWordWrap(True)
-        layout.addWidget(heading)
-        hint = QLabel(ui_text('使用支付宝或微信扫描对应收款码。自愿赞助，金额随意。'))
-        hint.setObjectName('muted')
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
-
-        content = QWidget()
-        codes = QHBoxLayout(content)
-        codes.setContentsMargins(0, 0, 0, 0)
-        codes.setSpacing(16)
-        self.code_labels = []
-        for title, filename in ((ui_text('支付宝'), 'alipay.png'), (ui_text('微信支付'), 'wechat.png')):
-            card = QGroupBox(title)
-            card_layout = QVBoxLayout(card)
-            card_layout.setContentsMargins(12, 22, 12, 12)
-            code = QLabel()
-            code.setAlignment(Qt.AlignCenter)
-            code.setAccessibleName(title + ui_text('赞助收款码'))
-            pixmap = QPixmap(str(SPONSORSHIP_DIRECTORY / filename))
-            if pixmap.isNull():
-                code.setText(ui_text('收款码加载失败，请重新下载完整程序。'))
-                code.setWordWrap(True)
-                code.setMinimumSize(280, 420)
-            else:
-                ratio = self.devicePixelRatioF()
-                preview = pixmap.scaled(round(280 * ratio), round(420 * ratio),
-                                        Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                preview.setDevicePixelRatio(ratio)
-                code.setPixmap(preview)
-            self.code_labels.append(code)
-            card_layout.addWidget(code)
-            codes.addWidget(card)
-        scroll = QScrollArea()
-        scroll.setFrameShape(QScrollArea.NoFrame)
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(content)
-        layout.addWidget(scroll, 1)
-
-        buttons = QHBoxLayout()
-        buttons.addStretch()
-        self.close_button = QPushButton(ui_text('关闭'))
-        self.close_button.setDefault(True)
-        self.close_button.clicked.connect(self.accept)
-        buttons.addWidget(self.close_button)
-        layout.addLayout(buttons)
-        available = self.screen().availableGeometry()
-        self.resize(min(680, available.width() - 40), min(620, available.height() - 40))
+REPOSITORY_URL = 'https://github.com/Nathann-Yuu/LCSC3D-NaT-Y'
 
 
 class LogPackageWorker(QThread):
@@ -109,7 +44,6 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.save = save
         self.worker = None
-        self.sponsorship_dialog = None
         self.setWindowTitle(ui_text('设置'))
         self.setWindowModality(Qt.WindowModal)
         self.setMinimumSize(680, 480)
@@ -151,26 +85,41 @@ class SettingsDialog(QDialog):
         layout.addLayout(body, 1)
 
         theme_group = QGroupBox(ui_text('主题设置'))
-        theme_form = QFormLayout(theme_group)
-        theme_form.setContentsMargins(16, 22, 16, 16)
-        theme_form.setSpacing(12)
+        theme_grid = QGridLayout(theme_group)
+        theme_grid.setContentsMargins(16, 26, 16, 16)
+        theme_grid.setHorizontalSpacing(14)
+        theme_grid.setVerticalSpacing(10)
+        theme_grid.setColumnStretch(1, 1)
+        theme_grid.setColumnStretch(3, 1)
         self.language_combo = QComboBox()
         for title, value in LANGUAGES:
             self.language_combo.addItem(title, value)
+        self.language_combo.setMinimumWidth(160)
+        self.language_combo.setMaximumWidth(260)
         self.language_combo.setCurrentIndex(self.language_combo.findData(preferences.language))
-        theme_form.addRow(ui_text('语言 / Language'), self.language_combo)
         self.theme_mode_combo = QComboBox()
         for title, value in THEME_MODES:
             self.theme_mode_combo.addItem(title, value)
+        self.theme_mode_combo.setMinimumWidth(160)
+        self.theme_mode_combo.setMaximumWidth(260)
         self.theme_mode_combo.setCurrentIndex(self.theme_mode_combo.findData(preferences.theme_mode))
-        theme_form.addRow(ui_text('明暗模式'), self.theme_mode_combo)
-        accent_row = QHBoxLayout()
+        theme_grid.addWidget(QLabel(ui_text('语言 / Language')), 0, 0)
+        theme_grid.addWidget(self.language_combo, 0, 1, Qt.AlignLeft)
+        theme_grid.addWidget(QLabel(ui_text('明暗模式')), 0, 2)
+        theme_grid.addWidget(self.theme_mode_combo, 0, 3, Qt.AlignLeft)
+
+        accent_field = QWidget()
+        accent_row = QHBoxLayout(accent_field)
+        accent_row.setContentsMargins(0, 0, 0, 0)
+        accent_row.setSpacing(8)
         self.accent_combo = QComboBox()
         for title, value in ACCENT_COLORS:
             swatch = QPixmap(18, 18)
             swatch.fill(QColor(value))
             self.accent_combo.addItem(QIcon(swatch), title, value)
         self.accent_combo.addItem(ui_text('自定义'), preferences.accent_color)
+        self.accent_combo.setMinimumWidth(150)
+        self.accent_combo.setMaximumWidth(210)
         selected = next((i for i, (_, value) in enumerate(ACCENT_COLORS) if value == preferences.accent_color), len(ACCENT_COLORS))
         self.accent_combo.setCurrentIndex(selected)
         self.color_button = QPushButton(ui_text('选择颜色…'))
@@ -178,13 +127,17 @@ class SettingsDialog(QDialog):
         self.color_button.clicked.connect(self.choose_accent)
         accent_row.addWidget(self.accent_combo, 1)
         accent_row.addWidget(self.color_button)
-        theme_form.addRow(ui_text('APP 配色'), accent_row)
 
-        text_color_row = QHBoxLayout()
+        text_color_field = QWidget()
+        text_color_row = QHBoxLayout(text_color_field)
+        text_color_row.setContentsMargins(0, 0, 0, 0)
+        text_color_row.setSpacing(8)
         self.text_color_combo = QComboBox()
         for title, value in ((ui_text('自动'), 'auto'), (ui_text('白色'), '#ffffff'), (ui_text('黑色'), '#000000')):
             self.text_color_combo.addItem(title, value)
         self.text_color_combo.addItem(ui_text('自定义'), preferences.accent_text_color if preferences.accent_text_color != 'auto' else '#ffffff')
+        self.text_color_combo.setMinimumWidth(140)
+        self.text_color_combo.setMaximumWidth(210)
         selected = self.text_color_combo.findData(preferences.accent_text_color)
         self.text_color_combo.setCurrentIndex(selected if selected >= 0 else 3)
         self.text_color_button = QPushButton(ui_text('选择文字颜色…'))
@@ -192,13 +145,19 @@ class SettingsDialog(QDialog):
         self.text_color_button.clicked.connect(self.choose_text_color)
         text_color_row.addWidget(self.text_color_combo, 1)
         text_color_row.addWidget(self.text_color_button)
-        theme_form.addRow(ui_text('按钮文字颜色'), text_color_row)
+        theme_grid.addWidget(QLabel(ui_text('APP 配色')), 1, 0)
+        theme_grid.addWidget(accent_field, 1, 1, Qt.AlignLeft)
+        theme_grid.addWidget(QLabel(ui_text('按钮文字颜色')), 1, 2)
+        theme_grid.addWidget(text_color_field, 1, 3, Qt.AlignLeft)
         text_hint = QLabel(ui_text('用于彩色按钮和选中项；自动模式按配色选择黑字或白字。'))
         text_hint.setObjectName('muted')
         text_hint.setWordWrap(True)
-        theme_form.addRow(text_hint)
+        theme_grid.addWidget(text_hint, 2, 0, 1, 4)
 
-        font_row = QHBoxLayout()
+        font_field = QWidget()
+        font_row = QHBoxLayout(font_field)
+        font_row.setContentsMargins(0, 0, 0, 0)
+        font_row.setSpacing(8)
         # Keep the full font list compact; the native font picker widens its
         # preview popup and Fusion's menu mode ignores maxVisibleItems.
         self.font_combo = QComboBox()
@@ -207,6 +166,7 @@ class SettingsDialog(QDialog):
             self.font_combo.addItem(family, family)
         self.font_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.font_combo.setMinimumContentsLength(18)
+        self.font_combo.setMaximumWidth(340)
         self.font_combo.setMaxVisibleItems(8)
         self.font_combo.setStyleSheet('QComboBox { combobox-popup: 0; } '
                                      'QComboBox QAbstractItemView { padding:0; } '
@@ -218,14 +178,18 @@ class SettingsDialog(QDialog):
         self.reset_font_button.clicked.connect(lambda: self.font_combo.setCurrentIndex(0))
         font_row.addWidget(self.font_combo, 1)
         font_row.addWidget(self.reset_font_button)
-        theme_form.addRow(ui_text('界面字体'), font_row)
 
-        size_row = QHBoxLayout()
+        size_field = QWidget()
+        size_row = QHBoxLayout(size_field)
+        size_row.setContentsMargins(0, 0, 0, 0)
+        size_row.setSpacing(6)
         self.font_size_spin = QSpinBox()
         self.font_size_spin.setRange(MIN_FONT_SIZE, MAX_FONT_SIZE)
         self.font_size_spin.setSuffix(' px')
         self.font_size_spin.setValue(preferences.font_size)
         self.font_size_spin.setButtonSymbols(QAbstractSpinBox.NoButtons)
+        self.font_size_spin.setMinimumWidth(84)
+        self.font_size_spin.setMaximumWidth(108)
         self.smaller_font_button = QPushButton('−')
         self.larger_font_button = QPushButton('+')
         self.smaller_font_button.setToolTip(ui_text('减小字号'))
@@ -241,21 +205,28 @@ class SettingsDialog(QDialog):
         size_row.addWidget(self.smaller_font_button)
         size_row.addWidget(self.larger_font_button)
         size_row.addWidget(self.reset_size_button)
-        theme_form.addRow(ui_text('界面字号'), size_row)
+        theme_grid.addWidget(QLabel(ui_text('界面字体')), 3, 0)
+        theme_grid.addWidget(font_field, 3, 1, Qt.AlignLeft)
+        theme_grid.addWidget(QLabel(ui_text('界面字号')), 3, 2)
+        theme_grid.addWidget(size_field, 3, 3, Qt.AlignLeft)
 
         self.color_preview = QLabel()
         self.color_preview.setAlignment(Qt.AlignCenter)
         self.color_preview.setWordWrap(True)
+        self.color_preview.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.accent_combo.currentIndexChanged.connect(self.update_color_preview)
         self.text_color_combo.currentIndexChanged.connect(self.update_color_preview)
         self.font_combo.currentTextChanged.connect(self.update_color_preview)
         self.font_size_spin.valueChanged.connect(self.update_color_preview)
         self.update_color_preview()
-        theme_form.addRow(self.color_preview)
         theme_hint = QLabel(ui_text('保存后立即生效。English 使用 LCSC 国际商城。'))
         theme_hint.setObjectName('muted')
         theme_hint.setWordWrap(True)
-        theme_form.addRow(theme_hint)
+        preview_row = QHBoxLayout()
+        preview_row.setSpacing(12)
+        preview_row.addWidget(self.color_preview)
+        preview_row.addWidget(theme_hint, 1)
+        theme_grid.addLayout(preview_row, 4, 0, 1, 4)
         page_layouts[0].addWidget(theme_group)
 
         update_group = QGroupBox(ui_text('软件更新'))
@@ -274,7 +245,8 @@ class SettingsDialog(QDialog):
         proxy_group = QGroupBox(ui_text('代理设置'))
         proxy_form = QFormLayout(proxy_group)
         proxy_form.setContentsMargins(16, 22, 16, 16)
-        proxy_form.setSpacing(12)
+        proxy_form.setSpacing(10)
+        proxy_form.setFieldGrowthPolicy(QFormLayout.FieldsStayAtSizeHint)
         self.store_proxy_combo = self.proxy_combo(preferences.store_proxy)
         self.update_proxy_combo = self.proxy_combo(preferences.update_proxy)
         proxy_form.addRow(ui_text('立创商城'), self.store_proxy_combo)
@@ -287,10 +259,12 @@ class SettingsDialog(QDialog):
         log_group = QGroupBox(ui_text('日志'))
         log_form = QFormLayout(log_group)
         log_form.setContentsMargins(16, 22, 16, 16)
-        log_form.setSpacing(12)
+        log_form.setSpacing(10)
+        log_form.setFieldGrowthPolicy(QFormLayout.FieldsStayAtSizeHint)
         self.log_level_combo = QComboBox()
         for level in LOG_LEVELS:
             self.log_level_combo.addItem(level.title(), level)
+        self.log_level_combo.setMaximumWidth(180)
         self.log_level_combo.setCurrentIndex(self.log_level_combo.findData(preferences.log_level))
         log_form.addRow(ui_text('输出等级'), self.log_level_combo)
         log_hint = QLabel(ui_text('Debug 记录最详细，适合排查问题。'))
@@ -313,19 +287,20 @@ class SettingsDialog(QDialog):
         page_layouts[4].addWidget(self.backup_panel)
         page_layouts[3].insertWidget(0, BrandLogo(), 0, Qt.AlignLeft)
 
-        support_group = QGroupBox(ui_text('赞助与支持'))
+        support_group = QGroupBox(ui_text('项目与支持'))
         support_layout = QHBoxLayout(support_group)
         support_layout.setContentsMargins(16, 22, 16, 16)
-        support_layout.setSpacing(12)
+        support_layout.setSpacing(10)
         self.star_button = QPushButton(ui_text('⭐点个Star⭐'))
         self.star_button.setToolTip(ui_text('在浏览器中打开 LCSC3D 仓库首页'))
         self.star_button.clicked.connect(self.open_repository)
-        self.sponsor_button = QPushButton(ui_text('🍔赞助作者🍔'))
-        self.sponsor_button.setToolTip(ui_text('查看支付宝与微信收款码'))
-        self.sponsor_button.clicked.connect(self.show_sponsorship)
-        for button in (self.star_button, self.sponsor_button):
+        self.feedback_button = QPushButton(ui_text('问题反馈'))
+        self.feedback_button.setToolTip(ui_text('在浏览器中打开问题反馈页面'))
+        self.feedback_button.clicked.connect(self.open_issues)
+        for button in (self.star_button, self.feedback_button):
             button.setAutoDefault(False)
             support_layout.addWidget(button)
+        support_layout.addStretch()
         page_layouts[3].addWidget(support_group)
         credit = QLabel('LCSC3D · AGPL-3.0<br>UI: <a href="https://github.com/UN-GCPDS/qt-material">UN-GCPDS / qt-material</a> · BSD-2-Clause')
         credit.setObjectName('muted')
@@ -381,30 +356,34 @@ class SettingsDialog(QDialog):
         selected_family = self.font_combo.currentData() or DEFAULT_FONT_FAMILY
         font = ui_font(effective_font_family(selected_family), self.font_size_spin.value())
         self.color_preview.setFont(font)
-        self.color_preview.setText(ui_text('配色与字体预览 · ') + 'LCSC3D Aa 123 · ' + value.upper())
+        text = ui_text('配色与字体预览 · ') + 'LCSC3D Aa 123 · ' + value.upper()
+        self.color_preview.setText(text)
+        natural = self.color_preview.fontMetrics().horizontalAdvance(text) + 28
+        self.color_preview.setMinimumWidth(min(520, max(280, natural)))
         family = font.family().replace('\\', '\\\\').replace('"', '\\"')
         self.color_preview.setStyleSheet(ui_message('background:{0};color:{1};font-size:{2}px;padding:7px;border-radius:6px;font-family:"{3}";',
                                                     value, text_color, self.font_size_spin.value(), family))
 
     def open_repository(self):
-        if QDesktopServices.openUrl(QUrl(REPOSITORY_URL)):
-            log_event('INFO', 'navigation.repository_opened')
+        self.open_web(REPOSITORY_URL, 'navigation.repository_opened', 'navigation.repository_open_failed')
+
+    def open_issues(self):
+        self.open_web(REPOSITORY_URL + '/issues', 'navigation.issues_opened', 'navigation.issues_open_failed')
+
+    def open_web(self, url, success_event, failure_event):
+        if QDesktopServices.openUrl(QUrl(url)):
+            log_event('INFO', success_event)
             return
-        log_event('WARNING', 'navigation.repository_open_failed')
-        self.status.setText(ui_text('无法打开浏览器，请手动访问：') + REPOSITORY_URL)
+        log_event('WARNING', failure_event)
+        self.status.setText(ui_text('无法打开浏览器，请手动访问：') + url)
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.status.show()
-
-    def show_sponsorship(self):
-        if self.sponsorship_dialog is None:
-            self.sponsorship_dialog = SponsorshipDialog(self)
-        self.sponsorship_dialog.show()
-        self.sponsorship_dialog.raise_()
-        self.sponsorship_dialog.activateWindow()
 
     @staticmethod
     def proxy_combo(value):
         combo = QComboBox()
+        combo.setMinimumWidth(160)
+        combo.setMaximumWidth(240)
         for title, mode in PROXY_OPTIONS:
             combo.addItem(title, mode)
         combo.setCurrentIndex(combo.findData(value))

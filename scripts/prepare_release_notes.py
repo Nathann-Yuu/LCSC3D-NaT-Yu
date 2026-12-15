@@ -6,7 +6,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REPOSITORY = 'Travelerrrrrr/LCSC3D'
+REPOSITORY = 'Nathann-Yuu/LCSC3D-NaT-Y'
 IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'}
 
 

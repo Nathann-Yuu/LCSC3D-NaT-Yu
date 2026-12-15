@@ -91,10 +91,8 @@ class SingleWindowTests(unittest.TestCase):
         settings.color_page.accept()
         self.assertEqual(settings.accent_combo.currentData(), '#334455')
         self.assertIs(w._page_host.current_page(), settings)
-        settings.sponsor_button.click()
-        self.assert_one_window()
-        w.back_button.click()
-        self.assertIs(w._page_host.current_page(), settings)
+        self.assertFalse(hasattr(settings, 'sponsor_button'))
+        self.assertFalse(hasattr(settings, 'sponsorship_dialog'))
         w.open_account()
         self.assertIs(w._page_host.current_page(), w.favorites_dialog.login_dialog)
         self.assert_one_window()
@@ -186,7 +184,8 @@ class SingleWindowTests(unittest.TestCase):
         w.open_settings()
         d = w.settings_dialog
         self.assertEqual(d.star_button.text(), '⭐点个Star⭐')
-        self.assertEqual(d.sponsor_button.text(), '🍔赞助作者🍔')
+        self.assertEqual(d.feedback_button.text(), '问题反馈')
+        self.assertFalse(hasattr(d, 'sponsor_button'))
 
     def test_purple_checkbox_has_no_black_outer_frame(self):
         self.window.apply_preferences(Preferences(theme_mode='light', accent_color='#7c3aed'))

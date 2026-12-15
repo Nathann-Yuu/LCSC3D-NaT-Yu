@@ -9,11 +9,10 @@
 
 # LCSC3D：3D 模型内嵌与 AD / KiCad 元件库导出
 
-[![Release](docs/images/release-badge.svg)](https://github.com/Travelerrrrrr/LCSC3D/releases/latest)
-[![Windows build](https://github.com/Travelerrrrrr/LCSC3D/actions/workflows/windows.yml/badge.svg)](https://github.com/Travelerrrrrr/LCSC3D/actions/workflows/windows.yml)
-[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6)](https://github.com/Travelerrrrrr/LCSC3D/releases/latest)
+[![Release](docs/images/release-badge.svg)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/releases/latest)
+[![Windows build](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/actions/workflows/windows.yml/badge.svg)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/actions/workflows/windows.yml)
+[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
-[![赞助支持 LCSC3D](docs/images/sponsorship/button.svg)](docs/sponsorship.md)
 
 **从立创商城搜索、账号收藏、购物车、订单或 C 编号选择元件，批量生成 AD / KiCad 符号库，以及自带 3D 模型的封装库。也可独立下载官方 STEP / OBJ。**
 
@@ -21,13 +20,13 @@ LCSC3D 是面向硬件开发、PCB 设计和结构配合的 Windows 便携工具
 
 **默认开启封装关联 3D 模型。** AD PcbLib 与 KiCad 9/10 封装直接内嵌 STEP，模型随库文件保存，无需逐个手动关联；KiCad 8 提供外部模型兼容模式。保留 STEP 原始尺寸，并按官方位姿换算放置基准。
 
-**[下载 Windows 程序](https://github.com/Travelerrrrrr/LCSC3D/releases/latest/download/LCSC3D.exe)** · [完整源码包](https://github.com/Travelerrrrrr/LCSC3D/releases/latest/download/LCSC3D.zip) · [使用说明](app/README.md) · [问题反馈](https://github.com/Travelerrrrrr/LCSC3D/issues)
+**[下载 Windows 程序](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/releases/latest/download/LCSC3D.exe)** · [完整源码包](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/releases/latest/download/LCSC3D.zip) · [使用说明](app/README.md) · [问题反馈](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/issues)
 
 ![LCSC3D 工作台：Type-C 三维预览、默认开启封装关联 3D 模型、消息入口与下载进度](docs/images/2.4.0-release/main.png)
 
 ## 开始使用
 
-1. 从 [Releases](https://github.com/Travelerrrrrr/LCSC3D/releases/latest) 下载 `LCSC3D.exe`，在 Windows 10/11 x64 上运行。
+1. 从 [Releases](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/releases/latest) 下载 `LCSC3D.exe`，在 Windows 10/11 x64 上运行。
 2. 点击 **立创商城** 搜索元件，或登录后从 **我的收藏** 勾选并加入下载列表；也可输入 `C2040, C20197, C456013` 后点击 **载入列表**。再次载入时，新器件会追加到现有列表，已有器件、勾选状态和下载结果保持不变。
 3. 单击器件行查看预览，勾选需要导出的器件，选择保存目录。
 4. 在 **导出到** 中选择 **Altium Designer / KiCad**，勾选所需模型和元件库格式；需要汇总时启用 **Lib → 合并**，分别设置库名。
@@ -214,7 +213,7 @@ flowchart LR
 开发环境为 Windows x64、Python 3.12。
 
 ```powershell
-git clone https://github.com/Travelerrrrrr/LCSC3D.git
+git clone https://github.com/Nathann-Yuu/LCSC3D-NaT-Y.git
 cd LCSC3D
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r app/requirements-test.txt
@@ -227,7 +226,7 @@ python -m venv .venv
 
 项目代码采用 [AGPL-3.0-or-later](LICENSE)，依赖声明见 [第三方声明](app/licenses/THIRD-PARTY.md)。符号、封装和模型来自 [嘉立创EDA / JLCEDA 官方库](https://lceda.cn/) 与 [EasyEDA 官方库](https://easyeda.com/)；软件许可证不替代元件数据自身的版权与使用条件。
 
-欢迎通过 [Issues](https://github.com/Travelerrrrrr/LCSC3D/issues) 反馈问题，附上 C 编号、LCSC3D 版本、AD / KiCad 版本、所选格式、错误提示与截图；如方便，请在 **设置 → 日志与诊断** 打包诊断日志一并上传。Issue 由 [@Travelerrrrrr-bot](https://github.com/Travelerrrrrr-bot) 协助跟进，会尽快回复补充信息请求和处理进展。也欢迎点 Star 或 [赞助支持](docs/sponsorship.md)。
+欢迎通过 [Issues](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/issues) 反馈问题，附上 C 编号、LCSC3D 版本、AD / KiCad 版本、所选格式、错误提示与截图；如方便，请在 **设置 → 日志与诊断** 打包诊断日志一并上传。也欢迎点 Star。
 
 ## 鸣谢
 

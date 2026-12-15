@@ -14,9 +14,7 @@ a = Analysis(
     datas=[(str(root / 'viewer.html'), '.'), (str(root / 'vector_viewer.html'), '.'),
            (str(Path(QLibraryInfo.path(QLibraryInfo.TranslationsPath)) / 'qtbase_zh_CN.qm'), 'assets'),
            (str(root / 'assets'), 'assets'), (str(root / 'licenses'), 'licenses')]
-          + collect_data_files('qt_material', includes=['*.template', 'themes/*.xml', 'resources/source/*.svg'])
-          + [(str(root.parent / 'docs/images/sponsorship' / filename), 'docs/images/sponsorship')
-             for filename in ('alipay.png', 'wechat.png')],
+          + collect_data_files('qt_material', includes=['*.template', 'themes/*.xml', 'resources/source/*.svg']),
     hiddenimports=['zstandard.backend_c'],
     hookspath=[],
     hooksconfig={},

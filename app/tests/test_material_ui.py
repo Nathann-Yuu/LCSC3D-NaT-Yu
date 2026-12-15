@@ -161,6 +161,16 @@ class MaterialUiTests(unittest.TestCase):
         QTest.qWait(50)
         self.assertEqual(w.table.columnWidth(main.MODEL_COLUMN), 240)
 
+    def test_add_parts_card_and_preview_header_keep_their_bottoms_aligned(self):
+        w = self.window
+        for language, size in (('zh_CN', 13), ('en_US', 24)):
+            w.apply_preferences(Preferences(language=language, font_size=size))
+            w.resize(1380, 880)
+            QTest.qWait(120)
+            input_bottom = w.input_card.mapTo(w, QPoint(0, 0)).y() + w.input_card.height()
+            header_bottom = w.preview_header.mapTo(w, QPoint(0, 0)).y() + w.preview_header.height()
+            self.assertLessEqual(abs(input_bottom - header_bottom), 1)
+
     def test_wrapped_result_details_and_export_controls_never_overlap(self):
         w = self.window
         with patch.object(w, 'request_component_info'), patch.object(w, 'show_preview'):

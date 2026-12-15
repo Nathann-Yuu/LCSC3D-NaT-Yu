@@ -40,7 +40,9 @@ def start(window, destination):
         @Slot(QUrl)
         def opened(self, url):
             address = url.toString()
-            report['opened_repository' if address.startswith('https://github.com/') else 'opened_storefront'] = address
+            key = ('opened_issues' if address.rstrip('/').endswith('/issues') else 'opened_repository'
+                   if address.startswith('https://github.com/') else 'opened_storefront')
+            report[key] = address
 
     repository_receiver = RepositoryReceiver(window)
     QDesktopServices.setUrlHandler('https', repository_receiver, 'opened')
@@ -219,28 +221,18 @@ def start(window, destination):
             assert dialog.grab().save(str(destination / '设置.png'))
             assert window.grab().save(str(destination / '主窗口.png'))
             dialog.section_buttons[3].click()
-            assert dialog.star_button.isVisible() and dialog.sponsor_button.isVisible()
+            assert dialog.star_button.isVisible() and dialog.feedback_button.isVisible()
+            assert not hasattr(dialog, 'sponsor_button') and not hasattr(dialog, 'sponsorship_dialog')
             dialog.star_button.click()
-            assert report['opened_repository'] == 'https://github.com/Travelerrrrrr/LCSC3D'
+            assert report['opened_repository'] == 'https://github.com/Nathann-Yuu/LCSC3D-NaT-Y'
             dialog.store_proxy_combo.setCurrentIndex(1)
-            dialog.sponsor_button.click()
-            QApplication.processEvents()
-            sponsorship = dialog.sponsorship_dialog
-            assert sponsorship.isVisible() and sponsorship._page_owner is dialog
-            assert sponsorship.window() is window and not sponsorship.isWindow()
-            assert len(sponsorship.code_labels) == 2
-            assert all(label.isVisible() and not label.pixmap().isNull()
-                       for label in sponsorship.code_labels)
-            assert sponsorship.grab().save(str(destination / '赞助与支持.png'))
-            sponsorship.close_button.click()
-            assert not sponsorship.isVisible() and dialog.isVisible()
+            dialog.feedback_button.click()
+            assert report['opened_issues'] == 'https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/issues'
+            assert dialog.isVisible()
             assert dialog.store_proxy_combo.currentData() == 'direct'
             assert get_preferences() == Preferences()
-            dialog.sponsor_button.click()
-            assert dialog.sponsorship_dialog is sponsorship and sponsorship.isVisible()
-            sponsorship.reject()
             dialog.store_proxy_combo.setCurrentIndex(0)
-            report['support_buttons_verified'] = report['bundled_payment_codes_verified'] = True
+            report['support_buttons_verified'] = True
             report['support_preserves_unsaved_preferences'] = True
             from lcsc3d.ui.app_theme import theme_manager
             manager = theme_manager()
