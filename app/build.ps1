@@ -1,37 +1,57 @@
+param(
+    [string[]]$Tests = @(),
+    [string]$Base = '',
+    [switch]$SkipTests
+)
 $ErrorActionPreference = 'Stop'
-Set-Location -LiteralPath $PSScriptRoot
-if (-not (Test-Path -LiteralPath '.venv\Scripts\python.exe')) {
-    python -m venv .venv
-    if ($LASTEXITCODE -ne 0) { throw 'Python virtual environment creation failed' }
-}
-$buildPython = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
-& $buildPython -X utf8 -m pip install -r requirements-test.txt
-if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
-$workspace = Split-Path -Parent $PSScriptRoot
-$verification = Join-Path $workspace 'work\build-verification'
-$testTemp = Join-Path $verification 'Temp'
-New-Item -ItemType Directory -Path $testTemp -Force | Out-Null
-$previousEnvironment = @{}
-foreach ($name in @('LOCALAPPDATA', 'TEMP', 'TMP', 'PYTHONUTF8')) {
-    $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
-}
+. (Join-Path $PSScriptRoot 'build-common.ps1')
+$context = Initialize-BuildContext
 try {
-    $env:LOCALAPPDATA = Join-Path $verification 'LocalAppData'
-    $env:TEMP = $testTemp
-    $env:TMP = $testTemp
-    $env:PYTHONUTF8 = '1'
-    & $buildPython -m unittest discover -s tests -v
-    if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
-} finally {
-    foreach ($name in $previousEnvironment.Keys) {
-        [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name], 'Process')
+    if (-not $SkipTests) {
+        if ($Tests.Count -eq 0) {
+            $selectorArgs = @('-X', 'utf8', (Join-Path $context.Workspace 'scripts\select_regression_tests.py'))
+            if ($Base) { $selectorArgs += @('--base', $Base) }
+            $raw = & $context.Python @selectorArgs
+            if ($LASTEXITCODE -ne 0) { throw 'Targeted test selection failed' }
+            $selection = $raw | ConvertFrom-Json
+            foreach ($warning in @($selection.warnings)) {
+                if ($warning) { Write-Host "Note: $warning" }
+            }
+            $Tests = @($selection.tests)
+            if ($Tests.Count -eq 0) {
+                Write-Host 'No uncommitted changes detected; running minimal build checks. Use -Tests or -Base to choose scope.'
+                $Tests = @('test_package_layout', 'test_theme', 'test_build_scripts')
+            }
+            Write-Host ("Targeted regression: {0} test modules: {1}" -f $Tests.Count, ($Tests -join ', '))
+        } else {
+            $normalized = @()
+            foreach ($entry in $Tests) {
+                foreach ($name in ($entry -split '[,;]')) {
+                    $name = $name.Trim()
+                    if (-not $name) { continue }
+                    $leaf = [IO.Path]::GetFileName($name)
+                    $stem = [IO.Path]::GetFileNameWithoutExtension($leaf)
+                    if (-not $stem.StartsWith('test_')) { $stem = 'test_' + $stem }
+                    if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot "tests\$stem.py"))) {
+                        throw "Test module not found: $stem"
+                    }
+                    $normalized += $stem
+                }
+            }
+            $Tests = @($normalized | Select-Object -Unique)
+            Write-Host ("Explicit regression: {0} test modules: {1}" -f $Tests.Count, ($Tests -join ', '))
+        }
+        Push-Location (Join-Path $PSScriptRoot 'tests')
+        try {
+            & $context.Python -X utf8 -m unittest @Tests -v
+            if ($LASTEXITCODE -ne 0) { throw 'Targeted tests failed' }
+        } finally {
+            Pop-Location
+        }
+    } else {
+        Write-Host 'Skipping regression tests.'
     }
+    Build-PortableApplication $context
+} finally {
+    Restore-BuildContext $context
 }
-$buildWork = Join-Path $workspace 'work\pyinstaller'
-$buildDist = Join-Path $workspace 'work\dist'
-& $buildPython -m PyInstaller --noconfirm --clean --workpath $buildWork --distpath $buildDist LCSC3D.spec
-if ($LASTEXITCODE -ne 0) { throw 'EXE build failed' }
-$latestOutput = Join-Path (Split-Path -Parent $PSScriptRoot) 'outputs'
-New-Item -ItemType Directory -Path $latestOutput -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $buildDist 'LCSC3D.exe') -Destination (Join-Path $latestOutput 'LCSC3D.exe') -Force
-Write-Host "Done: latest EXE is in $latestOutput\LCSC3D.exe"

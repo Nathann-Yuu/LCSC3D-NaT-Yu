@@ -6,13 +6,14 @@ import time
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
-    QButtonGroup, QFrame, QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
+    QButtonGroup, QFrame, QHBoxLayout, QListWidget, QListWidgetItem, QSizePolicy, QStackedWidget,
+    QVBoxLayout, QWidget)
 
 from lcsc3d.core.app_logging import log_event
 from lcsc3d.core.i18n import text as ui_text
 from lcsc3d.core.versions import APP_NAME
 from lcsc3d.services.store import StoreClient
-from lcsc3d.services.store_common import CaptchaRequired, StoreError
+from lcsc3d.services.store_common import CaptchaRequired, CustomerCodeRequired, StoreError
 from lcsc3d.ui.branding import BrandLogo
 from lcsc3d.ui.jobs import Jobs
 from lcsc3d.ui.localized_widgets import QCheckBox, QDialog, QLabel, QLineEdit, QPushButton
@@ -48,6 +49,7 @@ class LoginDialog(QDialog):
         self.qr_last = ''
         self.qr_expires_at = 0.0
         self.qr_poll_busy = False
+        self.customer_choices = []
         self.setWindowTitle(ui_text('登录立创商城'))
         self.setObjectName('loginDialog')
         self.setWindowModality(Qt.WindowModal)
@@ -100,7 +102,9 @@ class LoginDialog(QDialog):
         self.page_subtitle = _label('', 'muted')
         layout.addWidget(self.page_subtitle)
 
-        method_row = QHBoxLayout()
+        self.method_bar = QWidget()
+        method_row = QHBoxLayout(self.method_bar)
+        method_row.setContentsMargins(0, 0, 0, 0)
         method_row.setSpacing(6)
         self.method_group = QButtonGroup(self)
         self.method_group.setExclusive(True)
@@ -110,7 +114,7 @@ class LoginDialog(QDialog):
         method_row.addWidget(self.qr_mode_button, 1)
         method_row.addWidget(self.password_mode_button, 1)
         method_row.addWidget(self.sms_mode_button, 1)
-        layout.addLayout(method_row)
+        layout.addWidget(self.method_bar)
         layout.addSpacing(4)
 
         self.login_tabs = QStackedWidget()
@@ -198,7 +202,36 @@ class LoginDialog(QDialog):
         sms_layout.addWidget(self.sms_submit)
         sms_layout.addStretch(1)
         self.login_tabs.addWidget(sms_page)
-        layout.addWidget(self.login_tabs, 1)
+
+        self.customer_page = QWidget()
+        customer_layout = QVBoxLayout(self.customer_page)
+        customer_layout.setContentsMargins(0, 0, 0, 0)
+        customer_layout.setSpacing(10)
+        self.customer_list = QListWidget()
+        self.customer_list.setObjectName('customerList')
+        self.customer_list.setSelectionMode(QListWidget.SingleSelection)
+        self.customer_list.setMinimumHeight(132)
+        self.customer_list.setMaximumHeight(190)
+        self.customer_list.currentItemChanged.connect(self._customer_selection_changed)
+        self.customer_list.itemSelectionChanged.connect(self._customer_selection_changed)
+        customer_layout.addWidget(self.customer_list)
+        self.customer_submit = QPushButton(ui_text('立即登录'))
+        self.customer_submit.setObjectName('primary')
+        self.customer_submit.setMinimumHeight(36)
+        self.customer_submit.setEnabled(False)
+        self.customer_submit.clicked.connect(self.submit_customer_code)
+        customer_layout.addWidget(self.customer_submit)
+        self.customer_back_button = QPushButton(ui_text('‹ 返回登录'))
+        self.customer_back_button.setProperty('variant', 'text')
+        self.customer_back_button.clicked.connect(self.return_from_customer)
+        customer_layout.addWidget(self.customer_back_button, 0, Qt.AlignLeft)
+        customer_layout.addStretch(1)
+
+        self.content_stack = QStackedWidget()
+        self.content_stack.setObjectName('loginContent')
+        self.content_stack.addWidget(self.login_tabs)
+        self.content_stack.addWidget(self.customer_page)
+        layout.addWidget(self.content_stack, 1)
 
         self.captcha_panel = QFrame()
         self.captcha_panel.setObjectName('captchaPanel')
@@ -283,6 +316,7 @@ class LoginDialog(QDialog):
         self.sms_expires_at = 0
         self.phone_input.setReadOnly(False)
         self.password_visible.setChecked(False)
+        self._reset_customer_choices()
         self._sync_method_state()
         self.set_credential_busy(False)
         index = self.login_tabs.currentIndex()
@@ -304,16 +338,82 @@ class LoginDialog(QDialog):
         else:
             self._sync_method_state()
 
+    def _reset_customer_choices(self):
+        self.customer_choices = []
+        self.customer_list.blockSignals(True)
+        self.customer_list.clear()
+        self.customer_list.blockSignals(False)
+        self.customer_submit.setEnabled(False)
+        self.method_bar.show()
+        self.content_stack.setCurrentWidget(self.login_tabs)
+
+    def _customer_ready(self):
+        return (not self.credential_busy and bool(self.customer_list.selectedItems())
+                and self.customer_list.currentItem() is not None)
+
+    def _customer_selection_changed(self, *_):
+        self.customer_submit.setEnabled(self._customer_ready())
+
+    @staticmethod
+    def _customer_label(customer):
+        label = customer['customerCode']
+        if customer.get('subAccountName'):
+            label += '-' + customer['subAccountName']
+        details = [value for value in (customer.get('accountName'), customer.get('role')) if value]
+        return label + (' · ' + ' · '.join(details) if details else '')
+
+    def _show_customer_choices(self, error):
+        self.pending_action = ''
+        self.customer_choices = list(error.customers)
+        self.customer_list.blockSignals(True)
+        self.customer_list.clear()
+        for customer in self.customer_choices:
+            item = QListWidgetItem(self._customer_label(customer))
+            item.setData(Qt.UserRole, customer)
+            self.customer_list.addItem(item)
+        self.customer_list.clearSelection()
+        self.customer_list.setCurrentItem(None)
+        self.customer_list.blockSignals(False)
+        self.customer_submit.setEnabled(False)
+        self.method_bar.hide()
+        self.content_stack.setCurrentWidget(self.customer_page)
+        self.page_subtitle.setText(ui_text('检测到您有多个客编，请选择需要使用的客编。'))
+        self.status.setText(ui_text('请选择需要登录的客编。'))
+        log_event('INFO', 'login.customer_code_required', count=len(self.customer_choices))
+        self.customer_list.setFocus()
+
+    def submit_customer_code(self):
+        if not self.active or self.credential_busy:
+            return
+        selected = self.customer_list.selectedItems()
+        if not selected:
+            self.status.setText(ui_text('请选择要登录的客编。'))
+            return
+        customer = selected[0].data(Qt.UserRole)
+        client = self.client
+        self.set_credential_busy(True)
+        self.status.setText(ui_text('正在验证账号并登录商城…'))
+        self.jobs.start('credential',
+                        lambda stop, progress: client.submit_customer_code(
+                            customer['customerCode'], customer.get('subAccountId'), stop),
+                        lambda account: self.success(client), self.failed)
+
+    def return_from_customer(self):
+        if self.active and not self.credential_busy:
+            self.begin()
+
     def set_credential_busy(self, busy):
         self.credential_busy = busy
         for widget in (self.qr_mode_button, self.password_mode_button, self.sms_mode_button,
                        self.account_input, self.password_input, self.password_visible,
-                       self.phone_input, self.sms_input, self.qr_refresh_button):
+                       self.phone_input, self.sms_input, self.qr_refresh_button,
+                       self.customer_list, self.customer_back_button):
             widget.setEnabled(not busy)
         self.password_submit.setEnabled(not busy)
         self.sms_submit.setEnabled(not busy)
         self.captcha_verify_button.setEnabled(not busy)
         self.captcha_refresh.setEnabled(not busy)
+        self.customer_submit.setEnabled(self._customer_ready())
         self.remember_box.setEnabled(not busy)
         self.tick_sms()
 
@@ -532,7 +632,11 @@ class LoginDialog(QDialog):
         self.set_credential_busy(False)
         self.status.setText(str(error))
         self.remember_box.setEnabled(True)
-        if self.active and self.login_tabs.currentIndex() == 0:
+        if isinstance(error, CustomerCodeRequired):
+            self._show_customer_choices(error)
+            return
+        on_customer_page = self.content_stack.currentWidget() is self.customer_page
+        if self.active and not on_customer_page and self.login_tabs.currentIndex() == 0:
             self._qr_needs_refresh(str(error), '请刷新二维码')
         if isinstance(error, CaptchaRequired) and self.pending_action in ('password', 'sms-send', 'sms-login'):
             self.captcha_scene = error.scene
@@ -556,6 +660,7 @@ class LoginDialog(QDialog):
         self.pending_action = ''
         self.client = None
         self.set_credential_busy(False)
+        self._reset_customer_choices()
         super().done(result)
 
     def closeEvent(self, event):

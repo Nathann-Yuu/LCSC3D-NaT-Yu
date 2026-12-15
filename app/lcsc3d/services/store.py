@@ -22,8 +22,8 @@ from urllib.parse import urlencode, urlsplit
 import zlib
 
 from lcsc3d.services.http import shared_ssl_context
-from lcsc3d.services.store_common import (StoreError, SessionExpired, CaptchaRequired, check_cancelled, text,
-                                             product_id, decimal_number, quantity)
+from lcsc3d.services.store_common import (StoreError, SessionExpired, CaptchaRequired, CustomerCodeRequired,
+                                             check_cancelled, text, product_id, decimal_number, quantity)
 from lcsc3d.services.pooled_http import PooledHandler
 from lcsc3d.services.response_data import decompress_gzip, ResponseTooLarge
 from lcsc3d.core.errors import Cancelled
@@ -415,6 +415,7 @@ def request_operation(url):
                 '/api/cas/login/with-sms/check-code': '验证短信验证码',
                 '/api/cas/login/with-password': '账号密码登录',
                 '/api/cas/login/with-wechat': '微信扫码登录',
+                '/api/cas/login/submit': '选择登录客编',
                 '/api/cas/login/get-init-session': '初始化登录会话',
                 '/api/cas/captcha/get-static-verify-img': '获取图片验证码',
                 '/api/cas/captcha/check-static-verify-img': '验证图片验证码',
@@ -752,8 +753,59 @@ class StoreClient:
             return self._finish_auth(result, cancelled)
         return self._finish_auth(self._credential_response(result, 'login'), cancelled)
 
+    @staticmethod
+    def _customer_choices(result):
+        data = result.get('data')
+        items = data.get('customerInfoList') if isinstance(data, dict) else None
+        choices = []
+        if isinstance(items, list):
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                customer = text(item.get('customerCode'), 64).strip()
+                if not customer:
+                    continue
+                sub = item.get('subAccountId')
+                if isinstance(sub, bool) or not isinstance(sub, (int, str)) or not str(sub).strip():
+                    sub = None
+                elif isinstance(sub, str):
+                    sub = sub.strip()[:64]
+                choices.append({
+                    'customerCode': customer,
+                    'subAccountId': sub,
+                    'accountName': text(item.get('accountNameEncrypt'), 120),
+                    'subAccountName': text(item.get('subAccountNameEncrypt'), 120),
+                    'role': text(item.get('subAccountRoleName'), 80),
+                })
+        if not choices:
+            raise StoreError('检测到多个客编，但登录服务未返回可选客编，请重新登录。', service_code=2015)
+        return choices
+
+    @traced('login.customer_code', level='INFO')
+    def submit_customer_code(self, customer_code, sub_account_id=None, cancelled=None):
+        customer_code = customer_code.strip() if isinstance(customer_code, str) else ''
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', customer_code):
+            raise StoreError('请选择要登录的客编。')
+        if sub_account_id is None:
+            sub = None
+        elif type(sub_account_id) is int:
+            sub = sub_account_id
+        elif isinstance(sub_account_id, str) and sub_account_id.strip():
+            sub = sub_account_id.strip()
+            if len(sub) > 64:
+                raise StoreError('客编信息无效，请重新选择。')
+        else:
+            raise StoreError('客编信息无效，请重新选择。')
+        result = self._json(PASSPORT + '/api/cas/login/submit',
+            payload={'customerCode': customer_code, 'subAccountId': sub}, cancelled=cancelled)
+        if result.get('code') in (2011, 2012, 2013, 2014, 2015, 2016, 2018, 20191):
+            return self._finish_auth(result, cancelled)
+        return self._finish_auth(self._credential_response(result, 'login'), cancelled)
+
     @traced('login.authorization_exchange')
     def _finish_auth(self, result, cancelled=None):
+        if result.get('code') == 2015:
+            raise CustomerCodeRequired(self._customer_choices(result))
         if result.get('code') not in (200, 2017):
             flow = result.get('code')
             raise StoreError(f'此账号需要补充绑定或身份验证，当前登录未完成（{flow}）。', service_code=flow)

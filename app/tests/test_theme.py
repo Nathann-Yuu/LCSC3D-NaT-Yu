@@ -10,7 +10,7 @@ from unittest.mock import patch, MagicMock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lcsc3d.core.app_settings import Preferences, ACCENT_COLORS, set_preferences, get_preferences, DEFAULT_FONT_FAMILY
-from lcsc3d.ui.app_theme import colors, contrast, theme_manager, effective_font_family
+from lcsc3d.ui.app_theme import colors, contrast, luminance, theme_manager, effective_font_family
 from lcsc3d.core.i18n import text, message, render, set_language, language
 from lcsc3d.ui.localized_widgets import QLabel, QLineEdit, QTableWidget, QTableWidgetItem, QMessageBox, QPushButton
 from lcsc3d.services.international_store import (InternationalStoreClient, international_product, catalog_client,
@@ -123,6 +123,14 @@ class AppearanceTests(unittest.TestCase):
         for key in ('bg', 'surface', 'field'):
             self.assertNotEqual(light[key].lower(), '#ffffff')
         self.assertGreaterEqual(contrast(light['window_border'], light['surface']), 2)
+
+    def test_dark_surfaces_have_visible_layering_instead_of_near_black(self):
+        dark = colors(True)
+        self.assertGreater(luminance(dark['bg']), 0.02)
+        self.assertGreaterEqual(contrast(dark['surface'], dark['bg']), 1.35)
+        self.assertGreaterEqual(contrast(dark['field'], dark['bg']), 1.15)
+        self.assertGreaterEqual(contrast(dark['border'], dark['surface']), 1.5)
+        self.assertGreaterEqual(contrast(dark['text'], dark['surface']), 7)
 
     def test_custom_accent_colors_keep_text_readable_in_both_themes(self):
         for dark in (True, False):

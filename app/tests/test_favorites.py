@@ -21,7 +21,7 @@ from lcsc3d.selftests.favorites_selftest import (OfflineStore, fixture_favorites
                                 fixture_store_record, fixture_detail, fixture_png, native_click)
 from lcsc3d.services.store import (MemorySession, StoreClient, StoreError, SessionExpired, catalog_products,
                    favorite_products, normalize_items, public_url, product_page, search_page_products, CaptchaRequired,
-                   storefront_product)
+                   CustomerCodeRequired, storefront_product)
 from lcsc3d.services.store_session import SessionVault
 from PySide6.QtCore import QEvent, Qt, QPoint, QPointF
 from PySide6.QtGui import QWheelEvent
@@ -306,6 +306,44 @@ class StoreProtocolTests(unittest.TestCase):
             self.client.finish_wechat_login('unknown-wechat-code')
         self.assertIsNone(self.client.account)
         self.assertFalse(any(r[1] == '/cas/login' for r in self.service.requests))
+
+    def test_multiple_customer_codes_require_selection_before_sign_in(self):
+        self.service.customer_choices = [
+            {'customerCode': 'CUST-A', 'subAccountId': None, 'accountNameEncrypt': '个人账号',
+             'subAccountNameEncrypt': '', 'subAccountRoleName': ''},
+            {'customerCode': 'CUST-A', 'subAccountId': 1201, 'accountNameEncrypt': '企业账号',
+             'subAccountNameEncrypt': '采购', 'subAccountRoleName': '管理员'}]
+        with self.assertRaises(CustomerCodeRequired) as caught:
+            self.login()
+        self.assertEqual(caught.exception.service_code, 2015)
+        self.assertEqual([item['customerCode'] for item in caught.exception.customers], ['CUST-A', 'CUST-A'])
+        self.assertEqual(caught.exception.customers[1]['subAccountId'], 1201)
+        self.assertIsNone(self.client.account)
+        self.assertFalse(any(r[1] == '/cas/login' for r in self.service.requests))
+        with self.assertRaisesRegex(StoreError, '客编选择失败'):
+            self.client.submit_customer_code('CUST-A', 9999)
+        account = self.client.submit_customer_code('CUST-A', 1201)
+        self.assertEqual(account['code'], 'OFFLINE')
+        submissions = [json.loads(r[3]) for r in self.service.requests if r[1] == '/api/cas/login/submit']
+        self.assertEqual(submissions[-1], {'customerCode': 'CUST-A', 'subAccountId': 1201})
+        paths = [r[1] for r in self.service.requests]
+        self.assertLess(paths.index('/api/cas/login/with-password'), paths.index('/api/cas/login/submit'))
+        self.assertLess(paths.index('/api/cas/login/submit'), paths.index('/cas/login'))
+
+    def test_wechat_qr_login_supports_customer_code_selection(self):
+        self.service.customer_choices = [
+            {'customerCode': 'CUST-A', 'subAccountId': None, 'accountNameEncrypt': '个人账号',
+             'subAccountNameEncrypt': '', 'subAccountRoleName': ''}]
+        qr = self.client.start_wechat_qr()
+        self.service.wechat_qr_state = 'SUCCESS'
+        code = self.client.scan_wechat_qr(qr['token'])['code']
+        with self.assertRaises(CustomerCodeRequired) as caught:
+            self.client.finish_wechat_login(code)
+        self.assertEqual(caught.exception.customers[0]['customerCode'], 'CUST-A')
+        account = self.client.submit_customer_code('CUST-A', None)
+        self.assertEqual(account['code'], 'OFFLINE')
+        submission = next(json.loads(r[3]) for r in self.service.requests if r[1] == '/api/cas/login/submit')
+        self.assertEqual(submission, {'customerCode': 'CUST-A', 'subAccountId': None})
 
     def test_rejected_risk_check_never_submits_password_or_sends_sms(self):
         original = self.client._json
@@ -1421,6 +1459,35 @@ class NativeStoreWindowTests(unittest.TestCase):
                           if r[1].endswith('/with-wechat'))
         self.assertEqual(set(submission), {'wechatOAuthCode', 'isAutoLogin'})
         self.assertTrue(submission['isAutoLogin'])
+
+    def test_wechat_qr_login_asks_to_choose_customer_code_natively(self):
+        self.service.customer_choices = [
+            {'customerCode': 'CUST-A', 'subAccountId': None, 'accountNameEncrypt': '个人账号',
+             'subAccountNameEncrypt': '', 'subAccountRoleName': ''},
+            {'customerCode': 'CUST-A', 'subAccountId': 1201, 'accountNameEncrypt': '企业账号',
+             'subAccountNameEncrypt': '采购', 'subAccountRoleName': '管理员'}]
+        self.window.account_button.click()
+        login = self.dialog.login_dialog
+        self.wait_until(lambda: login.isVisible and bool(login.qr_token)
+                        and not login.qr_image_label.pixmap().isNull())
+        self.service.wechat_qr_state = 'SUCCESS'
+        self.wait_until(lambda: login.content_stack.currentWidget() is login.customer_page
+                        and login.customer_list.count() == 2)
+        self.assertFalse(login.method_bar.isVisible())
+        self.assertFalse(login.customer_submit.isEnabled())
+        self.assertIn('多个客编', login.page_subtitle.text())
+        self.assertIn('采购', login.customer_list.item(1).text())
+        self.assertIn('管理员', login.customer_list.item(1).text())
+        login.customer_list.setCurrentRow(1)
+        if not login.customer_list.selectedItems():
+            login.customer_list.item(1).setSelected(True)
+        self.assertTrue(login.customer_submit.isEnabled())
+        login.customer_submit.click()
+        self.wait_until(lambda: self.dialog.client.account and not self.dialog.has_jobs())
+        self.assertFalse(login.isVisible())
+        submission = next(json.loads(r[3]) for r in self.service.requests if r[1].endswith('/login/submit'))
+        self.assertEqual(submission, {'customerCode': 'CUST-A', 'subAccountId': 1201})
+        self.assertIn('账号：', self.window.account_button.text())
 
     def test_expired_wechat_qr_can_be_refreshed_and_reloaded(self):
         self.dialog.open_login()

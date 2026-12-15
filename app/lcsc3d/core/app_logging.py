@@ -85,6 +85,8 @@ def operation(event, *, level='DEBUG', **fields):
                 log_event('INFO', event + '.cancelled', elapsed_ms=elapsed)
             elif type(exc).__name__ == 'CaptchaRequired':
                 log_event('INFO', event + '.challenge_required', elapsed_ms=elapsed)
+            elif type(exc).__name__ == 'CustomerCodeRequired':
+                log_event('INFO', event + '.customer_code_required', elapsed_ms=elapsed)
             else:
                 record_error(exc, event + '.failed', elapsed_ms=elapsed)
             raise

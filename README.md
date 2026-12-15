@@ -100,7 +100,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe app/main.py
 ```
 
-运行 `app/build.ps1` 执行回归测试并构建便携程序。开发与发布流程见 [贡献指南](CONTRIBUTING.md)。
+开发时运行 `app/build.ps1` 对改动范围执行定向回归并构建便携程序；发布前运行 `app/build-release.ps1` 执行全量回归并构建。开发与发布流程见 [贡献指南](CONTRIBUTING.md)。
 
 ## 许可证、数据来源与反馈
 

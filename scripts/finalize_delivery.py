@@ -65,8 +65,8 @@ if args.store_dir:
 if args.store_offline_dir:
  offline=json.loads((args.store_offline_dir/'favorites-verification.json').read_text(encoding='utf-8'))
  assert offline['success'] and offline['frozen'] and offline['version']==version
- for key in ('native_wechat_qr_login','native_password_login','native_sms_login','native_image_captcha','restore_saved_session','logout_clears_account','independent_price_tiers','queue_delete_preserves_files'):assert offline[key]
- store_text+=('- 原生商城离线 EXE 验证通过：微信扫码、密码、短信与图片验证、加密保存和恢复、退出清除、分页、收藏及商品资料。扫码、登录和短信仅使用受控本地服务，不访问用户真实账号。\n')
+ for key in ('native_wechat_qr_login','native_customer_code_selection','native_password_login','native_sms_login','native_image_captcha','restore_saved_session','logout_clears_account','independent_price_tiers','queue_delete_preserves_files'):assert offline[key]
+ store_text+=('- 原生商城离线 EXE 验证通过：微信扫码与多客编选择、密码、短信与图片验证、加密保存和恢复、退出清除、分页、收藏及商品资料。扫码、登录和短信仅使用受控本地服务，不访问用户真实账号。\n')
 settings_text=''
 merge_text=''
 integration_text=''

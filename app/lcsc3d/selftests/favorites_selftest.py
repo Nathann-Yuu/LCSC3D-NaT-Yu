@@ -134,6 +134,8 @@ class OfflineStore:
         self.credential_code = 2017
         self.wechat_qr_state = 'WAITING'
         self.wechat_code = 'offline-wechat-code'
+        self.customer_choices = []
+        self.customer_selection = None
         self.risk_required = False
         self.encrypt_auth_response = False
         self.auth_inputs = []
@@ -237,11 +239,14 @@ class OfflineStore:
                         value = {'code':200,'data':None}
                     else:
                         code = owner.credential_code
-                        auth = 'offline-auth'
-                        if owner.encrypt_auth_response:
-                            auth = '{secret}' + SM2(pk=owner.transport_public).encrypt(base64.b64encode(auth.encode())).hex()
-                        value = {'code':code,'message':'账号、密码或验证码错误' if code not in (200,2017) else None,
-                                 'data':{'authCode':auth} if code in (200,2017) else None}
+                        if code in (200, 2017) and owner.customer_choices and owner.customer_selection is None:
+                            value = {'code': 2015, 'message': None, 'data': {'customerInfoList': owner.customer_choices}}
+                        else:
+                            auth = 'offline-auth'
+                            if owner.encrypt_auth_response:
+                                auth = '{secret}' + SM2(pk=owner.transport_public).encrypt(base64.b64encode(auth.encode())).hex()
+                            value = {'code':code,'message':'账号、密码或验证码错误' if code not in (200,2017) else None,
+                                     'data':{'authCode':auth} if code in (200,2017) else None}
                 elif parsed.path == '/api/cas/captcha/get-static-verify-img':
                     value = {'code':200,'data':{'verifyImg':'data:image/png;base64,'+base64.b64encode(fixture_png()).decode(),
                                                'ticketCode':'offline-image-ticket'}}
@@ -253,12 +258,32 @@ class OfflineStore:
                     payload = json.loads(body)
                     owner.auth_inputs.append((parsed.path, dict(payload)))
                     code = owner.credential_code if payload.get('wechatOAuthCode') == owner.wechat_code else 500
-                    auth = 'offline-auth'
-                    if owner.encrypt_auth_response:
-                        auth = '{secret}' + SM2(pk=owner.transport_public).encrypt(base64.b64encode(auth.encode())).hex()
-                    value = {'code': code, 'message': None if code in (200, 2017) else '操作失败！',
-                             'data': {'authCode': auth} if code in (200, 2017) else None}
+                    if code in (200, 2017) and owner.customer_choices and owner.customer_selection is None:
+                        value = {'code': 2015, 'message': None, 'data': {'customerInfoList': owner.customer_choices}}
+                    else:
+                        auth = 'offline-auth'
+                        if owner.encrypt_auth_response:
+                            auth = '{secret}' + SM2(pk=owner.transport_public).encrypt(base64.b64encode(auth.encode())).hex()
+                        value = {'code': code, 'message': None if code in (200, 2017) else '操作失败！',
+                                 'data': {'authCode': auth} if code in (200, 2017) else None}
+                elif parsed.path == '/api/cas/login/submit':
+                    payload = json.loads(body)
+                    owner.auth_inputs.append((parsed.path, dict(payload)))
+                    match = next((item for item in owner.customer_choices
+                                  if str(item.get('customerCode')) == str(payload.get('customerCode'))
+                                  and item.get('subAccountId') == payload.get('subAccountId')), None)
+                    if match is not None and owner.customer_selection is None:
+                        owner.customer_selection = dict(payload)
+                        code = owner.credential_code
+                        auth = 'offline-auth'
+                        if owner.encrypt_auth_response:
+                            auth = '{secret}' + SM2(pk=owner.transport_public).encrypt(base64.b64encode(auth.encode())).hex()
+                        value = {'code': code, 'message': None if code in (200, 2017) else '操作失败！',
+                                 'data': {'authCode': auth} if code in (200, 2017) else None}
+                    else:
+                        value = {'code': 500, 'message': '客编选择失败', 'data': None}
                 elif parsed.path == '/api/cas/login/get-init-session':
+                    owner.customer_selection = None
                     value = {'code': 200, 'data': None}
                 elif parsed.path == '/api/cas/sso/check-login':
                     value = {'code': 200, 'data': {'isLogin': owner.sso_valid, 'code': 'offline-sso' if owner.sso_valid else None}}
@@ -543,6 +568,11 @@ def start(window, destination):
                 gallery.grab().save(str(destination / '原图查看与放大-离线验证.png'))
                 gallery.close()
                 dialog.set_mode('favorites')
+                service.customer_choices = [
+                    {'customerCode': 'CUST-A', 'subAccountId': None, 'accountNameEncrypt': '个人账号',
+                     'subAccountNameEncrypt': '', 'subAccountRoleName': ''},
+                    {'customerCode': 'CUST-A', 'subAccountId': 1201, 'accountNameEncrypt': '企业账号',
+                     'subAccountNameEncrypt': '采购', 'subAccountRoleName': '管理员'}]
                 window.account_button.click()
                 state['phase'] = 'login-open'
             elif (state['phase'] == 'login-open' and dialog.login_dialog.isVisible()
@@ -562,11 +592,29 @@ def start(window, destination):
                     and '已扫码' in dialog.login_dialog.status.text()):
                 service.wechat_qr_state = 'SUCCESS'
                 state['phase'] = 'login-qr'
-            elif (state['phase'] == 'login-qr' and dialog.client.account and dialog.items
+            elif (state['phase'] == 'login-qr' and dialog.login_dialog.content_stack.currentWidget()
+                  is dialog.login_dialog.customer_page and dialog.login_dialog.customer_list.count() == 2):
+                login = dialog.login_dialog
+                assert not login.customer_list.selectedItems()
+                assert not login.customer_submit.isEnabled()
+                assert not login.method_bar.isVisible()
+                login.customer_list.setCurrentRow(1)
+                if not login.customer_list.selectedItems():
+                    login.customer_list.item(1).setSelected(True)
+                assert login.customer_submit.isEnabled()
+                login.grab().save(str(destination / '选择客编-离线验证.png'))
+                report['qr_customer_code_prompt'] = True
+                login.customer_submit.click()
+                state['phase'] = 'login-customer'
+            elif (state['phase'] == 'login-customer' and dialog.client.account and dialog.items
                     and not dialog.busy and not dialog.has_jobs()):
                 assert not any(r[1].endswith('/with-password') for r in service.requests)
                 assert any(r[1].endswith('/with-wechat') for r in service.requests)
+                assert any(r[1].endswith('/login/submit') for r in service.requests)
+                assert service.customer_selection == {'customerCode': 'CUST-A', 'subAccountId': 1201}
+                report['native_customer_code_selection'] = True
                 report['native_wechat_qr_login'] = True
+                service.customer_choices = []
                 state['phase'] = 'favorites'
             elif state['phase'] == 'favorites' and dialog.client.account and dialog.items and not dialog.busy and not dialog.has_jobs():
                 assert list(dialog.items) == ['C2040', 'C20197', 'C163691']
@@ -604,7 +652,7 @@ def start(window, destination):
                 assert vault.exists()
                 assert b'offline_account' not in vault.path.read_bytes()
                 report['encrypted_session'] = True
-                state['login_requests'] = sum(r[1].endswith(('/with-password', '/with-wechat', '/with-sms/check-code')) for r in service.requests)
+                state['login_requests'] = sum(r[1].endswith(('/with-password', '/with-wechat', '/with-sms/check-code', '/login/submit')) for r in service.requests)
                 dialog.set_mode('search')
                 dialog.search_input.setText('C2')
                 dialog.start_search()
@@ -693,7 +741,7 @@ def start(window, destination):
                 state['phase'] = 'restore'
             elif state['phase'] == 'restore' and dialog.client.account and dialog.items and not dialog.busy and not dialog.has_jobs():
                 assert list(dialog.items) == ['C2040', 'C20197', 'C163691']
-                assert sum(r[1].endswith(('/with-password', '/with-wechat', '/with-sms/check-code')) for r in service.requests) == state['login_requests']
+                assert sum(r[1].endswith(('/with-password', '/with-wechat', '/with-sms/check-code', '/login/submit')) for r in service.requests) == state['login_requests']
                 report['restore_saved_session'] = True
                 state['phase'] = 'logout'
                 dialog.clear_session()

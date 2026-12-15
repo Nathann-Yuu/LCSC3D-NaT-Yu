@@ -41,7 +41,7 @@ Material UI 使用 `qt-material==2.17`，公共控件在 `app/lcsc3d/ui/ui_compo
 
 Lib 模式专项回归为 `test_export_modes.py`，包含 136 组原有导出组合，以及自定义工程目录与库名、独立器件默认目录、设置迁移、配置页直接导入和故障保护检查。`test_export_integrity.py` 另覆盖 16 组共享封装合并/追加组合、原始 NONE 填充、同名异构、配套引用和无器件编号的 Lib 名称。冻结程序使用 `LCSC3D.exe --self-test-export <隔离目录>`：预先将 `app/tests/fixtures/` 中的 C2040、C20197、C2765186、C23922、C8734 JSON 复制到该目录的 `fixtures/`，并设置隔离 `LOCALAPPDATA`。此入口用固定离线资源执行 17 个实际按钮、合并、追加、工程和自定义目录流程，包含空列表与非空列表的配置页直接导入，输出 `export-verification.json` 和截图；公开网络模型及预览另用便携验证覆盖。
 
-运行 `app/build.ps1`，测试使用 `work/build-verification/` 下的隔离配置和临时目录；构建缓存放在 `work/pyinstaller/`，成品写到 `work/dist/LCSC3D.exe` 并自动同步 `outputs/LCSC3D.exe`。本地交付准备如下：
+开发迭代运行 `app/build.ps1` 进行定向回归快速构建：默认根据未提交改动（或 `-Base <rev>` 指定比较版本）由 `scripts/select_regression_tests.py` 选择相关测试模块，也可用 `-Tests test_theme,test_build_scripts` 显式指定，或 `-SkipTests` 仅构建。发布前运行 `app/build-release.ps1` 执行全量回归后再构建；两个入口共用 `app/build-common.ps1`，测试使用 `work/build-verification/` 下的隔离配置和临时目录，构建缓存放在 `work/pyinstaller/`，成品写到 `work/dist/LCSC3D.exe`、自动同步 `outputs/LCSC3D.exe` 并核对包内模块与工作区一致。本地交付准备如下：
 
 ```powershell
 New-Item -ItemType Directory -Path outputs -Force
@@ -77,7 +77,7 @@ python -m PyInstaller --noconfirm --clean --distpath outputs/demo-2.1.0-demo.5 -
 
 源码打包使用 `python scripts/package_source.py --output-dir outputs/demo-2.1.0-demo.5`，默认不传参数时仍打包到 `outputs/`。
 
-`LCSC3D.exe --self-test-store <目录>` 使用本地 HTTP 服务验证统一商城入口、独立原生窗口与预览后主窗口进入前台、默认不勾选、50 条分页与跨页勾选、详情和原图画廊、微信扫码登录页面与长轮询确认、账号密码与手机验证码三种原生登录及图片验证、账号收藏添加和取消、收藏导入，并验证 DPAPI 加密、重建窗口后的自动恢复及退出清除，输出 JSON 和截图。兼容旧参数 `--self-test-favorites`。开发时执行 `python app/main.py --self-test-store work/store-smoke` 可运行相同流程。验证时必须同时检查进程退出码与报告中的 `success`。
+`LCSC3D.exe --self-test-store <目录>` 使用本地 HTTP 服务验证统一商城入口、独立原生窗口与预览后主窗口进入前台、默认不勾选、50 条分页与跨页勾选、详情和原图画廊、微信扫码登录页面与长轮询确认、多客编选择、账号密码与手机验证码三种原生登录及图片验证、账号收藏添加和取消、收藏导入，并验证 DPAPI 加密、重建窗口后的自动恢复及退出清除，输出 JSON 和截图。兼容旧参数 `--self-test-favorites`。开发时执行 `python app/main.py --self-test-store work/store-smoke` 可运行相同流程。验证时必须同时检查进程退出码与报告中的 `success`。
 
 此项验证的会话文件位于给定的隔离目录，验证结束后清除，不接触用户真实会话。测试不联网、不使用真实账号；真实账号登录及收藏读取另行联调。微信扫码登录使用微信开放平台的 OAuth 二维码与官方 `with-wechat` 登录接口；只指向商城公众号的 `get-official-qrcode` 不用于登录。离线验证中的扫码、长轮询与登录均由本地模拟服务响应。不得把用户的 Cookie、授权码、账号资料或会话文件放入源码、日志及交付包。
 

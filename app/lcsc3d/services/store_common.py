@@ -20,6 +20,12 @@ class CaptchaRequired(StoreError):
         self.scene = scene
 
 
+class CustomerCodeRequired(StoreError):
+    def __init__(self, customers):
+        super().__init__('检测到多个客编，请选择需要使用的客编。', service_code=2015)
+        self.customers = tuple(customers)
+
+
 def check_cancelled(cancelled):
     if cancelled is not None and cancelled.is_set():
         raise Cancelled()

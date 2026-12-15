@@ -81,9 +81,9 @@ def foreground(background):
 
 
 def colors(dark=False, accent=DEFAULT_ACCENT, accent_text='auto'):
-    result = (dict(bg='#171e28', surface='#222c39', field='#1b2531', text='#e5edf5',
-                   muted='#a5b6c8', border='#435368', control_border='#9aacbf', hover='#303e50', disabled='#7f90a3',
-                   window_border='#63788f',
+    result = (dict(bg='#222b38', surface='#34435a', field='#293749', text='#e8eff7',
+                   muted='#b0c0d2', border='#51657d', control_border='#a3b6ca', hover='#3f5069', disabled='#8b9db0',
+                   window_border='#7187a1',
                    success='#6cddbc', warning='#f2c47a', error='#ff9c9c') if dark else
               dict(bg='#e9eff7', surface='#f5f8fc', field='#ebf1f9', text='#192638',
                    muted='#586b80', border='#c5d2e3', control_border='#5c7086', hover='#dfeaf8', disabled='#718196',

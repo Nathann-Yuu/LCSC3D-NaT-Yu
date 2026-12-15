@@ -154,6 +154,9 @@ QPushButton#loginMethod:checked { color:%(accent_ink)s; border-bottom:2px solid 
 QPushButton#loginMethod:focus { border-bottom:2px solid %(accent_ink)s; }
 QPushButton#loginMethod:disabled { color:%(disabled)s; }
 QLabel#qrImage { background:#ffffff; border:1px solid %(border)s; border-radius:10px; color:#6b7280; }
+QListWidget#customerList { background:%(field)s; border:1px solid %(border)s; border-radius:8px; padding:4px; }
+QListWidget#customerList::item { padding:9px 10px; border-radius:5px; }
+QListWidget#customerList::item:selected { background:%(hover)s; color:%(accent_ink)s; }
 QFrame#captchaPanel { background:%(field)s; border:1px solid %(border)s; border-radius:8px; }
 QDialog#loginDialog { background:%(bg)s; }
 

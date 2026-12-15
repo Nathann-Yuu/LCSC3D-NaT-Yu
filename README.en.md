@@ -100,7 +100,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe app/main.py
 ```
 
-Run `app/build.ps1` to run regression tests and build the portable application. See the [contribution guide (Chinese)](CONTRIBUTING.md) for development and release procedures.
+During development, run `app/build.ps1` to run targeted regression tests for the changed scope and build the portable application; before a release, run `app/build-release.ps1` to run the full regression suite and build. See the [contribution guide (Chinese)](CONTRIBUTING.md) for development and release procedures.
 
 ## License, data sources and feedback
 

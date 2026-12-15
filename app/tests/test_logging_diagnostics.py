@@ -24,7 +24,7 @@ from lcsc3d.core.errors import Cancelled, DownloadError
 from lcsc3d.ui.favorites import Jobs
 from lcsc3d.selftests.favorites_selftest import OfflineStore
 from lcsc3d.ui.library_preview import build_library_preview, SvgPreviewPage
-from lcsc3d.services.store import StoreClient, MemorySession, CaptchaRequired
+from lcsc3d.services.store import StoreClient, MemorySession, CaptchaRequired, CustomerCodeRequired
 from lcsc3d.services.store_session import SessionVault
 from test_backend import FakeApi, STEP, OBJ
 from test_altium import fixture
@@ -305,6 +305,24 @@ class DiagnosticTests(unittest.TestCase):
             service.client().send_sms('13800000000')
         self.assertTrue(self.entries('login.sms_send.challenge_required'))
         self.assertFalse(self.entries('login.sms_send.failed'))
+
+    def test_customer_code_selection_is_informational_and_never_logs_the_code(self):
+        service = OfflineStore()
+        self.addCleanup(service.close)
+        service.customer_choices = [
+            {'customerCode': 'CUST-PRIVATE', 'subAccountId': 1201, 'accountNameEncrypt': '测试账号',
+             'subAccountNameEncrypt': '采购', 'subAccountRoleName': '管理员'}]
+        client = service.client()
+        with self.assertRaises(CustomerCodeRequired):
+            client.login_password('OFFLINE', 'fixture-password')
+        self.assertTrue(self.entries('login.password.customer_code_required'))
+        self.assertFalse(self.entries('login.password.failed'))
+        client.submit_customer_code('CUST-PRIVATE', 1201)
+        events = {row['event'] for row in self.entries()}
+        self.assertIn('login.customer_code.finished', events)
+        self.assertFalse([row for row in self.entries() if row.get('level') == 'ERROR'])
+        for secret in ('CUST-PRIVATE', 'fixture-password', 'offline-auth'):
+            self.assert_private_absent(secret)
 
     def test_error_level_preserves_service_rejection_code(self):
         service = OfflineStore()

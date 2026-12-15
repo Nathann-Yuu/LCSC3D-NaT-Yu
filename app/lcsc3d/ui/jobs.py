@@ -6,7 +6,7 @@ from PySide6.QtCore import QObject, QThread, Signal, Slot
 from lcsc3d.core.app_logging import log_event, new_context, log_context, contextual, record_error
 from lcsc3d.core.errors import Cancelled
 from lcsc3d.core.i18n import message as ui_message, text as ui_text
-from lcsc3d.services.store_common import CaptchaRequired, StoreError
+from lcsc3d.services.store_common import CaptchaRequired, CustomerCodeRequired, StoreError
 from lcsc3d.services.store_diagnostics import record_request_error
 
 
@@ -37,6 +37,8 @@ class RequestWorker(QThread):
                 if isinstance(exc, StoreError):
                     if isinstance(exc, CaptchaRequired):
                         log_event('INFO', 'store.challenge_required', operation=self.channel)
+                    elif isinstance(exc, CustomerCodeRequired):
+                        log_event('INFO', 'store.customer_code_required', operation=self.channel)
                     else:
                         record_request_error(exc, self.channel)
                     error = exc
