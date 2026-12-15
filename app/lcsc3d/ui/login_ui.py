@@ -1,11 +1,12 @@
-"""Native LCSC account login flow with password and SMS verification pages."""
+"""Native LCSC account login flow with WeChat QR, password and SMS pages."""
 from __future__ import annotations
 
 import time
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QButtonGroup, QFrame, QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 from lcsc3d.core.app_logging import log_event
 from lcsc3d.core.i18n import text as ui_text
@@ -43,6 +44,10 @@ class LoginDialog(QDialog):
         self.captcha_scene, self.captcha_ticket_code = '', ''
         self.sms_sent_phone = ''
         self.sms_expires_at = 0
+        self.qr_token = ''
+        self.qr_last = ''
+        self.qr_expires_at = 0.0
+        self.qr_poll_busy = False
         self.setWindowTitle(ui_text('登录立创商城'))
         self.setObjectName('loginDialog')
         self.setWindowModality(Qt.WindowModal)
@@ -90,59 +95,51 @@ class LoginDialog(QDialog):
         panel.setObjectName('loginPanel')
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(34, 28, 34, 24)
-        layout.setSpacing(14)
+        layout.setSpacing(10)
+        layout.addWidget(_label(ui_text('登录立创商城'), 'loginTitle'))
+        self.page_subtitle = _label('', 'muted')
+        layout.addWidget(self.page_subtitle)
+
+        method_row = QHBoxLayout()
+        method_row.setSpacing(6)
+        self.method_group = QButtonGroup(self)
+        self.method_group.setExclusive(True)
+        self.qr_mode_button = self._method_button('微信扫码登录', 0)
+        self.password_mode_button = self._method_button('账号密码登录', 1)
+        self.sms_mode_button = self._method_button('手机验证码登录', 2)
+        method_row.addWidget(self.qr_mode_button, 1)
+        method_row.addWidget(self.password_mode_button, 1)
+        method_row.addWidget(self.sms_mode_button, 1)
+        layout.addLayout(method_row)
+        layout.addSpacing(4)
+
         self.login_tabs = QStackedWidget()
         self.login_tabs.setObjectName('loginPages')
 
-        # Page 0: choose login method. The official public-account QR is not a
-        # direct account login, so only the two verifiable native flows remain.
-        choose_page = QWidget()
-        choose = QVBoxLayout(choose_page)
-        choose.setContentsMargins(0, 0, 0, 0)
-        choose.setSpacing(14)
-        choose.addWidget(_label(ui_text('登录立创商城'), 'loginTitle'))
-        choose.addWidget(_label(ui_text('选择一种方式登录你的立创商城账号'), 'muted'))
-        choose.addSpacing(10)
-        password_choice = QFrame()
-        password_choice.setObjectName('loginChoiceCard')
-        password_box = QVBoxLayout(password_choice)
-        password_box.setContentsMargins(0, 0, 0, 0)
-        password_box.setSpacing(4)
-        self.password_mode_button = QPushButton(ui_text('账号密码登录'))
-        self.password_mode_button.setObjectName('loginChoice')
-        self.password_mode_button.clicked.connect(lambda: self.login_tabs.setCurrentIndex(1))
-        password_box.addWidget(self.password_mode_button)
-        password_box.addWidget(_label(ui_text('使用手机号 / 客户编号 / 邮箱和密码登录'), 'muted'))
-        choose.addWidget(password_choice)
-        sms_choice = QFrame()
-        sms_choice.setObjectName('loginChoiceCard')
-        sms_box = QVBoxLayout(sms_choice)
-        sms_box.setContentsMargins(0, 0, 0, 0)
-        sms_box.setSpacing(4)
-        self.sms_mode_button = QPushButton(ui_text('手机验证码登录'))
-        self.sms_mode_button.setObjectName('loginChoice')
-        self.sms_mode_button.clicked.connect(lambda: self.login_tabs.setCurrentIndex(2))
-        sms_box.addWidget(self.sms_mode_button)
-        sms_box.addWidget(_label(ui_text('使用绑定账号的手机号码，通过短信验证码登录'), 'muted'))
-        choose.addWidget(sms_choice)
-        choose.addStretch(1)
-        self.login_tabs.addWidget(choose_page)
+        # Page 0: WeChat Open Platform QR login.
+        qr_page = QWidget()
+        qr_layout = QVBoxLayout(qr_page)
+        qr_layout.setContentsMargins(0, 0, 0, 0)
+        qr_layout.setSpacing(10)
+        qr_layout.addStretch(1)
+        self.qr_image_label = ProductImage()
+        self.qr_image_label.setObjectName('qrImage')
+        self.qr_image_label.setFixedSize(196, 196)
+        self.qr_image_label.setText(ui_text('正在加载二维码…'))
+        qr_layout.addWidget(self.qr_image_label, 0, Qt.AlignHCenter)
+        self.qr_refresh_button = QPushButton(ui_text('刷新二维码'))
+        self.qr_refresh_button.setMinimumWidth(160)
+        self.qr_refresh_button.clicked.connect(self.refresh_qr)
+        self.qr_refresh_button.hide()
+        qr_layout.addWidget(self.qr_refresh_button, 0, Qt.AlignHCenter)
+        qr_layout.addStretch(1)
+        self.login_tabs.addWidget(qr_page)
 
         # Page 1: account and password.
         password_page = QWidget()
         password_layout = QVBoxLayout(password_page)
         password_layout.setContentsMargins(0, 0, 0, 0)
         password_layout.setSpacing(10)
-        password_head = QHBoxLayout()
-        self.password_back_button = QPushButton(ui_text('‹ 其他登录方式'))
-        self.password_back_button.setProperty('variant', 'text')
-        self.password_back_button.clicked.connect(lambda: self.login_tabs.setCurrentIndex(0))
-        password_head.addWidget(self.password_back_button)
-        password_head.addStretch(1)
-        password_layout.addLayout(password_head)
-        password_layout.addWidget(_label(ui_text('账号密码登录'), 'loginTitle'))
-        password_layout.addWidget(_label(ui_text('使用立创商城账号和密码登录'), 'muted'))
-        password_layout.addSpacing(4)
         password_layout.addWidget(_label(ui_text('账号'), 'loginFieldLabel'))
         self.account_input = QLineEdit()
         self.account_input.setMaxLength(160)
@@ -174,16 +171,6 @@ class LoginDialog(QDialog):
         sms_layout = QVBoxLayout(sms_page)
         sms_layout.setContentsMargins(0, 0, 0, 0)
         sms_layout.setSpacing(10)
-        sms_head = QHBoxLayout()
-        self.sms_back_button = QPushButton(ui_text('‹ 其他登录方式'))
-        self.sms_back_button.setProperty('variant', 'text')
-        self.sms_back_button.clicked.connect(lambda: self.login_tabs.setCurrentIndex(0))
-        sms_head.addWidget(self.sms_back_button)
-        sms_head.addStretch(1)
-        sms_layout.addLayout(sms_head)
-        sms_layout.addWidget(_label(ui_text('手机验证码登录'), 'loginTitle'))
-        sms_layout.addWidget(_label(ui_text('使用绑定账号的手机号码通过短信登录'), 'muted'))
-        sms_layout.addSpacing(4)
         sms_layout.addWidget(_label(ui_text('手机号码'), 'loginFieldLabel'))
         self.phone_input = QLineEdit()
         self.phone_input.setMaxLength(20)
@@ -259,11 +246,33 @@ class LoginDialog(QDialog):
         self.sms_cooldown = QTimer(self)
         self.sms_cooldown.setInterval(1000)
         self.sms_cooldown.timeout.connect(self.tick_sms)
+        self.qr_timer = QTimer(self)
+        self.qr_timer.setInterval(1000)
+        self.qr_timer.timeout.connect(self.qr_tick)
         self.login_tabs.currentChanged.connect(self.mode_changed)
+        self._sync_method_state()
+
+    def _method_button(self, title, index):
+        button = QPushButton(ui_text(title))
+        button.setObjectName('loginMethod')
+        button.setCheckable(True)
+        button.clicked.connect(lambda: self.login_tabs.setCurrentIndex(index))
+        self.method_group.addButton(button, index)
+        return button
+
+    def _sync_method_state(self):
+        index = self.login_tabs.currentIndex()
+        for button, position in ((self.qr_mode_button, 0), (self.password_mode_button, 1),
+                                 (self.sms_mode_button, 2)):
+            button.setChecked(position == index)
+        subtitles = ('使用微信扫一扫，在手机上确认登录', '使用立创商城账号和密码登录',
+                     '使用绑定账号的手机号码通过短信登录')
+        self.page_subtitle.setText(ui_text(subtitles[index]))
 
     def begin(self):
         self.active = True
         self.jobs.cancel_all()
+        self._stop_qr()
         self.sms_cooldown.stop()
         self.client = self.factory()
         self.pending_action = ''
@@ -274,10 +283,17 @@ class LoginDialog(QDialog):
         self.sms_expires_at = 0
         self.phone_input.setReadOnly(False)
         self.password_visible.setChecked(False)
+        self._sync_method_state()
         self.set_credential_busy(False)
         index = self.login_tabs.currentIndex()
-        self.status.setText(ui_text('请选择登录方式。') if index == 0 else
-                            ui_text('输入账号和密码后登录。') if index == 1 else ui_text('获取短信验证码后登录。'))
+        if index == 0:
+            self.qr_image_label.clear()
+            self.qr_image_label.setText(ui_text('正在加载二维码…'))
+            self.refresh_qr()
+        elif index == 1:
+            self.status.setText(ui_text('输入账号和密码后登录。'))
+        else:
+            self.status.setText(ui_text('获取短信验证码后登录。'))
 
     def mode_changed(self):
         self.password_input.clear()
@@ -285,11 +301,14 @@ class LoginDialog(QDialog):
         self.captcha_input.clear()
         if self.active:
             self.begin()
+        else:
+            self._sync_method_state()
 
     def set_credential_busy(self, busy):
         self.credential_busy = busy
-        for widget in (self.password_mode_button, self.sms_mode_button, self.account_input, self.password_input,
-                       self.password_visible, self.phone_input, self.sms_input):
+        for widget in (self.qr_mode_button, self.password_mode_button, self.sms_mode_button,
+                       self.account_input, self.password_input, self.password_visible,
+                       self.phone_input, self.sms_input, self.qr_refresh_button):
             widget.setEnabled(not busy)
         self.password_submit.setEnabled(not busy)
         self.sms_submit.setEnabled(not busy)
@@ -297,6 +316,116 @@ class LoginDialog(QDialog):
         self.captcha_refresh.setEnabled(not busy)
         self.remember_box.setEnabled(not busy)
         self.tick_sms()
+
+    def _stop_qr(self):
+        self.qr_timer.stop()
+        self.qr_token = ''
+        self.qr_last = ''
+        self.qr_expires_at = 0.0
+        self.qr_poll_busy = False
+        self.jobs.cancel('qr-poll')
+        self.jobs.cancel('qr')
+
+    def _qr_needs_refresh(self, message, placeholder):
+        self._stop_qr()
+        self.qr_image_label.clear()
+        self.qr_image_label.setText(ui_text(placeholder))
+        self.qr_refresh_button.show()
+        self.qr_refresh_button.setEnabled(not self.credential_busy)
+        self.status.setText(message)
+
+    def refresh_qr(self):
+        if not self.active or self.login_tabs.currentIndex() != 0 or self.credential_busy:
+            return
+        self._stop_qr()
+        self.qr_image_label.clear()
+        self.qr_image_label.setText(ui_text('正在加载二维码…'))
+        self.qr_refresh_button.hide()
+        self.status.setText(ui_text('正在获取登录二维码…'))
+        client = self.client
+        self.jobs.start('qr', lambda stop, progress: client.start_wechat_qr(stop),
+                        self.qr_loaded, self.qr_failed)
+
+    def qr_loaded(self, value):
+        if not self.active or self.login_tabs.currentIndex() != 0:
+            return
+        image = value.get('image') or b''
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(image):
+            log_event('ERROR', 'login.wechat_qr_decode_failed', bytes=len(image))
+            self._qr_needs_refresh(ui_text('二维码图片加载失败，请点击「刷新二维码」。'), '二维码加载失败')
+            return
+        self.qr_token = value['token']
+        self.qr_last = ''
+        self.qr_expires_at = time.monotonic() + float(value.get('expires') or 300)
+        self.qr_image_label.clear()
+        self.qr_image_label.set_image(pixmap)
+        self.qr_refresh_button.hide()
+        self.status.setText(ui_text('请使用微信扫描二维码登录。'))
+        self.qr_poll_busy = False
+        self.qr_timer.start()
+        self.poll_qr()
+
+    def qr_tick(self):
+        if not self.active or self.login_tabs.currentIndex() != 0 or not self.qr_token:
+            self.qr_timer.stop()
+            return
+        if time.monotonic() >= self.qr_expires_at:
+            self.qr_expired()
+            return
+        if not self.qr_poll_busy:
+            self.poll_qr()
+
+    def poll_qr(self):
+        if (not self.active or self.login_tabs.currentIndex() != 0 or not self.qr_token
+                or self.credential_busy or self.qr_poll_busy):
+            return
+        self.qr_poll_busy = True
+        token, last, client = self.qr_token, self.qr_last, self.client
+        self.jobs.start('qr-poll', lambda stop, progress: client.scan_wechat_qr(token, stop, last=last),
+                        self.qr_polled, self.qr_failed)
+
+    def qr_polled(self, value):
+        self.qr_poll_busy = False
+        if not self.active or self.login_tabs.currentIndex() != 0:
+            return
+        status = value.get('status')
+        if status == 'WAITING':
+            if not self.qr_last:
+                self.status.setText(ui_text('请使用微信扫描二维码登录。'))
+        elif status == 'SCANNED':
+            self.qr_last = '404'
+            self.status.setText(ui_text('已扫码，请在手机上确认登录。'))
+        elif status == 'CANCELLED':
+            self._qr_needs_refresh(ui_text('已取消扫码，请重新扫码。'), '请刷新二维码')
+        elif status == 'EXPIRED':
+            self.qr_expired()
+        elif status == 'SUCCESS':
+            code = value.get('code', '')
+            self.qr_timer.stop()
+            self.qr_token = ''
+            self.qr_last = ''
+            self.qr_expires_at = 0.0
+            self.qr_poll_busy = False
+            self.qr_refresh_button.hide()
+            self.pending_action = ''
+            client, remember = self.client, self.remember_box.isChecked()
+            self.set_credential_busy(True)
+            self.status.setText(ui_text('扫码已确认，正在登录商城…'))
+            self.jobs.start('credential',
+                            lambda stop, progress: client.finish_wechat_login(code, stop, remember=remember),
+                            lambda account: self.success(client), self.failed)
+
+    def qr_failed(self, error):
+        self.qr_poll_busy = False
+        if not self.active:
+            return
+        self._qr_needs_refresh(str(error), '二维码加载失败')
+
+    def qr_expired(self):
+        if not self.active:
+            return
+        self._qr_needs_refresh(ui_text('二维码已过期，请点击「刷新二维码」。'), '二维码已过期')
 
     def submit_password(self):
         self.credential_action('password')
@@ -403,7 +532,9 @@ class LoginDialog(QDialog):
         self.set_credential_busy(False)
         self.status.setText(str(error))
         self.remember_box.setEnabled(True)
-        if isinstance(error, CaptchaRequired):
+        if self.active and self.login_tabs.currentIndex() == 0:
+            self._qr_needs_refresh(str(error), '请刷新二维码')
+        if isinstance(error, CaptchaRequired) and self.pending_action in ('password', 'sms-send', 'sms-login'):
             self.captcha_scene = error.scene
             self.captcha_panel.show()
             self.refresh_captcha()
@@ -411,6 +542,7 @@ class LoginDialog(QDialog):
     def done(self, result):
         self.active = False
         self.sms_cooldown.stop()
+        self._stop_qr()
         self.jobs.cancel_all()
         self.password_input.clear()
         self.account_input.clear()
@@ -418,6 +550,8 @@ class LoginDialog(QDialog):
         self.sms_input.clear()
         self.captcha_input.clear()
         self.captcha_ticket_code = ''
+        self.qr_image_label.clear()
+        self.qr_refresh_button.hide()
         self.sms_sent_phone = ''
         self.pending_action = ''
         self.client = None

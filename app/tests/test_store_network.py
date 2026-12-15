@@ -146,6 +146,23 @@ class StoreNetworkTests(IsolatedDiagnostics):
             self.assertEqual(opened.call_count, 1)
         self.assertNotIn(sensitive, self.log.read_text(encoding='utf-8'))
 
+    def test_quiet_poll_timeout_is_not_logged_as_a_failure(self):
+        session = MemorySession()
+        captured = {}
+        def timed_out(req, timeout):
+            captured['timeout'] = timeout
+            raise urllib.error.URLError(TimeoutError('PRIVATE-TIMEOUT'))
+        with patch.object(session.opener, 'open', side_effect=timed_out):
+            self.assertEqual(session.request(PASSPORT + '/connect/l/qrconnect?uuid=abcdefgh',
+                                             timeout=5, quiet_timeout=True), (None, PASSPORT + '/connect/l/qrconnect?uuid=abcdefgh'))
+        self.assertEqual(captured['timeout'], 5)
+        entries = [json.loads(line) for line in self.log.read_text('utf-8').splitlines()]
+        self.assertFalse(any(entry.get('event') == 'request.failed' for entry in entries))
+        self.assertNotIn('PRIVATE-TIMEOUT', self.log.read_text('utf-8'))
+        with patch.object(session.opener, 'open', side_effect=timed_out), \
+                self.assertRaisesRegex(StoreError, '连接超时'):
+            session.request(PASSPORT, timeout=5)
+
     def test_cancellation_and_response_size_limit_remain_distinct(self):
         session = MemorySession()
         stop = threading.Event()

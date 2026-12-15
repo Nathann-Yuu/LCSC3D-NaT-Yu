@@ -29,7 +29,7 @@ Material UI 使用 `qt-material==2.17`，公共控件在 `app/lcsc3d/ui/ui_compo
 
 一体化标题栏位于 `app/lcsc3d/ui/window_chrome.py`。Windows 保留原生移动、缩放与系统菜单，仅替换标题栏绘制；原生命中测试使用物理坐标，Qt 控件使用逻辑坐标。修改窗口行为后运行 `test_window_chrome.py`，核对边角命中、按钮与拖动区分离、最大化工作区、还原尺寸、关闭事件与通知避让，并实测鼠标拖动和双击。`--self-test-material` 在实际 EXE 中验证最大化、最小化与还原后句柄和尺寸不变。
 
-`LCSC3D.exe --self-test-material <隔离目录>` 离线捕获明暗工作台、最小窗口/24px 英文界面、五个设置分类、登录方式选择/账号密码/手机验证码三个空白登录页面、追加和帮助窗口，并验证官方符号/封装预览。提前把 `C2040_svgs.json` 和 `C20197_svgs.json` 放入该目录的 `fixtures/`，设置隔离的 `LOCALAPPDATA`。它不恢复会话、不发起账号请求、不访问商城网络，输出 `material-verification.json` 和 PNG。
+`LCSC3D.exe --self-test-material <隔离目录>` 离线捕获明暗工作台、最小窗口/24px 英文界面、五个设置分类、微信扫码/账号密码/手机验证码三个空白登录页面、追加和帮助窗口，并验证官方符号/封装预览。提前把 `C2040_svgs.json` 和 `C20197_svgs.json` 放入该目录的 `fixtures/`，设置隔离的 `LOCALAPPDATA`。它不恢复会话、不发起账号请求、不访问商城网络，输出 `material-verification.json` 和 PNG。
 
 新 Logo 原始素材位于 `app/assets/branding/`，`scripts/make_assets.py` 只将给定的 PNG/ICO 同步到应用入口，不重绘 Logo。侧栏和关于页使用 SVG；新用户默认浅色、品牌蓝 `#087AF5`，已保存的主题保留。
 
@@ -77,9 +77,9 @@ python -m PyInstaller --noconfirm --clean --distpath outputs/demo-2.1.0-demo.5 -
 
 源码打包使用 `python scripts/package_source.py --output-dir outputs/demo-2.1.0-demo.5`，默认不传参数时仍打包到 `outputs/`。
 
-`LCSC3D.exe --self-test-store <目录>` 使用本地 HTTP 服务验证统一商城入口、独立原生窗口与预览后主窗口进入前台、默认不勾选、50 条分页与跨页勾选、详情和原图画廊、登录方式选择页面、账号密码与手机验证码两种原生登录及图片验证、账号收藏添加和取消、收藏导入，并验证 DPAPI 加密、重建窗口后的自动恢复及退出清除，输出 JSON 和截图。兼容旧参数 `--self-test-favorites`。开发时执行 `python app/main.py --self-test-store work/store-smoke` 可运行相同流程。验证时必须同时检查进程退出码与报告中的 `success`。
+`LCSC3D.exe --self-test-store <目录>` 使用本地 HTTP 服务验证统一商城入口、独立原生窗口与预览后主窗口进入前台、默认不勾选、50 条分页与跨页勾选、详情和原图画廊、微信扫码登录页面与长轮询确认、账号密码与手机验证码三种原生登录及图片验证、账号收藏添加和取消、收藏导入，并验证 DPAPI 加密、重建窗口后的自动恢复及退出清除，输出 JSON 和截图。兼容旧参数 `--self-test-favorites`。开发时执行 `python app/main.py --self-test-store work/store-smoke` 可运行相同流程。验证时必须同时检查进程退出码与报告中的 `success`。
 
-此项验证的会话文件位于给定的隔离目录，验证结束后清除，不接触用户真实会话。测试不联网、不使用真实账号；真实账号登录及收藏读取另行联调。官方二维码接口只返回商城公众号二维码，不代表账号登录，原生界面与客户端不提供扫码登录。不得把用户的 Cookie、授权码、账号资料或会话文件放入源码、日志及交付包。
+此项验证的会话文件位于给定的隔离目录，验证结束后清除，不接触用户真实会话。测试不联网、不使用真实账号；真实账号登录及收藏读取另行联调。微信扫码登录使用微信开放平台的 OAuth 二维码与官方 `with-wechat` 登录接口；只指向商城公众号的 `get-official-qrcode` 不用于登录。离线验证中的扫码、长轮询与登录均由本地模拟服务响应。不得把用户的 Cookie、授权码、账号资料或会话文件放入源码、日志及交付包。
 
 Demo.5 的商城离线验证还覆盖单价精度、库存与缺失值、最低起订量、独立梯度与翻页恢复、长文本换行和文字详情滚动，以及删除勾选器件后保留文件和未勾选的下载结果。实网验证额外查询 C499531，检查价格下拉框、库存及「功能特性」的完整内容。实网商城截图必须隐藏账号标签，报告不得包含账号身份。
 

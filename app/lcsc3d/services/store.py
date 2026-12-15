@@ -34,6 +34,12 @@ from lcsc3d.core.app_logging import log_event
 
 PASSPORT = 'https://passport.jlc.com'
 STOREFRONT = 'https://www.szlcsc.com'
+WECHAT_QR_APP_ID = 'wx7cbcbc6a6fa72713'
+WECHAT_QR_REDIRECT = 'https://passport.jlc.com/wechat/callback'
+WECHAT_QR_URL = 'https://open.weixin.qq.com/connect/qrconnect'
+WECHAT_QR_IMAGE = 'https://open.weixin.qq.com/connect/qrcode/'
+WECHAT_QR_POLL = 'https://long.open.weixin.qq.com/connect/l/qrconnect'
+WECHAT_QR_TIMEOUT = 5
 FAVORITES_URL = 'https://member.szlcsc.com/member/favorite.html'
 FAVORITES_API = 'https://member.szlcsc.com/member/favorite/v3'
 SEARCH_URL = 'https://pro.lceda.cn/api/szlcsc/eda/product/list'
@@ -408,10 +414,19 @@ def request_operation(url):
                 '/api/cas/login/with-sms/send-code': '发送短信验证码',
                 '/api/cas/login/with-sms/check-code': '验证短信验证码',
                 '/api/cas/login/with-password': '账号密码登录',
+                '/api/cas/login/with-wechat': '微信扫码登录',
                 '/api/cas/login/get-init-session': '初始化登录会话',
                 '/api/cas/captcha/get-static-verify-img': '获取图片验证码',
                 '/api/cas/captcha/check-static-verify-img': '验证图片验证码',
                 }.get(parsed.path, '登录服务请求')
+    if parsed.hostname == 'open.weixin.qq.com':
+        if parsed.path == '/connect/qrconnect':
+            return '获取微信登录二维码'
+        if parsed.path.startswith('/connect/qrcode/'):
+            return '加载微信登录二维码'
+        return '微信登录请求'
+    if parsed.hostname in ('long.open.weixin.qq.com', 'lp.open.weixin.qq.com'):
+        return '查询微信扫码状态'
     if parsed.hostname == 'cart-api.szlcsc.com':
         return {'/cart/quick': '加入购物车', '/cart/display': '读取购物车', '/cart/update': '修改购物车数量',
                 '/cart/delete': '移除购物车商品'}.get(parsed.path, '购物车请求')
@@ -475,7 +490,7 @@ class MemorySession:
 
     @traced('store.http', lambda self, url, **kw: {'host': network_target(url), 'operation': request_operation(url)})
     def request(self, url, *, method='GET', data=None, headers=None, cancelled=None, limit=8 * 1024 * 1024,
-                on_bytes=None, send_cookies=True):
+                on_bytes=None, send_cookies=True, timeout=12, quiet_timeout=False):
         check_cancelled(cancelled)
         operation = request_operation(url)
 
@@ -483,6 +498,12 @@ class MemorySession:
             check_cancelled(cancelled)
             record_request_error(error, operation)
             raise StoreError(f'{operation}失败：{message}') from None
+
+        def timed_out():
+            if quiet_timeout:
+                log_event('DEBUG', 'store.request_timeout', operation=operation)
+                return None, url
+            return None
 
         request_headers = {'User-Agent': USER_AGENT, 'Accept': 'application/json,text/html,*/*',
                            'Referer': FAVORITES_URL, 'Cache-Control': 'no-cache'}
@@ -505,7 +526,7 @@ class MemorySession:
                 started = time.monotonic()
                 log_event('DEBUG', 'store.request_started', operation=operation, method=method,
                           proxy_mode=proxy_mode('store'))
-                with opener.open(req, timeout=12) as response:
+                with opener.open(req, timeout=timeout) as response:
                     log_event('DEBUG', 'store.http_response', status=getattr(response, 'status', None))
                     chunks, size = io.BytesIO(), 0
                     total = None
@@ -556,6 +577,8 @@ class MemorySession:
                 failed(exc, '压缩响应损坏或不完整，请检查网络或代理后重试。')
             except urllib.error.URLError as exc:
                 reason = exc.reason
+                if quiet_timeout and isinstance(reason, TimeoutError):
+                    return timed_out()
                 if isinstance(reason, ssl.SSLCertVerificationError):
                     failed(exc, '安全证书校验失败，请检查系统时间及网络代理。')
                 if isinstance(reason, ssl.SSLError):
@@ -566,6 +589,8 @@ class MemorySession:
                     failed(exc, '连接超时，请检查网络后重试。')
                 failed(exc, '连接失败，请检查网络或代理后重试。')
             except TimeoutError as exc:
+                if quiet_timeout:
+                    return timed_out()
                 failed(exc, '连接超时，请检查网络后重试。')
             except StoreError:
                 raise
@@ -654,6 +679,78 @@ class StoreClient:
         if not isinstance(data, dict):
             raise StoreError('登录服务返回的数据格式异常，请重新登录。')
         return data
+
+    @traced('login.wechat_qr_create', level='INFO')
+    def start_wechat_qr(self, cancelled=None):
+        query = urlencode({'appid': WECHAT_QR_APP_ID, 'redirect_uri': WECHAT_QR_REDIRECT,
+                           'response_type': 'code', 'scope': 'snsapi_login',
+                           'state': str(int(time.time() * 1000)), 'self_redirect': 'true'})
+        page_url = WECHAT_QR_URL + '?' + query + '#wechat_redirect'
+        page, _ = self.session.request(page_url, cancelled=cancelled, limit=1024 * 1024,
+            headers={'Accept': 'text/html,application/xhtml+xml,*/*',
+                     'Referer': PASSPORT + '/login?appId=LC_PUB'})
+        html = page.decode('utf-8', 'replace')
+        match = re.search(r'/connect/qrcode/([A-Za-z0-9_-]{8,64})', html) or re.search(
+            r'[?&]uuid=([A-Za-z0-9_-]{8,64})', html)
+        if not match:
+            raise StoreError('未能获取微信登录二维码，请重试。')
+        token = match.group(1)
+        image, _ = self.session.request(WECHAT_QR_IMAGE + token, cancelled=cancelled, limit=2 * 1024 * 1024,
+            headers={'Accept': 'image/*', 'Referer': page_url})
+        if not (image.startswith(b'\xff\xd8') or image.startswith(b'\x89PNG')):
+            raise StoreError('未能获取微信登录二维码，请重试。')
+        return {'token': token, 'image': image, 'expires': 300}
+
+    def scan_wechat_qr(self, token, cancelled=None, *, last=''):
+        if not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9_-]{8,64}', token):
+            raise StoreError('微信登录二维码无效，请刷新后重试。')
+        params = {'uuid': token}
+        if last:
+            params['last'] = str(last)
+        body, _ = self.session.request(WECHAT_QR_POLL + '?' + urlencode(params), cancelled=cancelled,
+            limit=64 * 1024, timeout=WECHAT_QR_TIMEOUT, quiet_timeout=True,
+            headers={'Accept': 'application/javascript,*/*', 'Referer': WECHAT_QR_URL})
+        if body is None:
+            log_event('DEBUG', 'login.wechat_qr_state', state='waiting')
+            return {'status': 'WAITING', 'last': '', 'code': ''}
+        text = body.decode('utf-8', 'replace')
+        match = re.search(r'wx_errcode\s*=\s*(\d+)', text)
+        if not match:
+            raise StoreError('微信登录状态返回异常，请刷新二维码。')
+        errcode = match.group(1)
+        if errcode == '408':
+            log_event('DEBUG', 'login.wechat_qr_state', state='waiting')
+            return {'status': 'WAITING', 'last': '', 'code': ''}
+        if errcode == '404':
+            log_event('DEBUG', 'login.wechat_qr_state', state='scanned')
+            return {'status': 'SCANNED', 'last': '404', 'code': ''}
+        if errcode == '403':
+            log_event('DEBUG', 'login.wechat_qr_state', state='cancelled')
+            return {'status': 'CANCELLED', 'last': '403', 'code': ''}
+        if errcode == '402':
+            log_event('DEBUG', 'login.wechat_qr_state', state='expired')
+            return {'status': 'EXPIRED', 'last': '', 'code': ''}
+        if errcode == '405':
+            code_match = re.search(r'wx_code\s*=\s*[\"\']([^\"\']+)[\"\']', text)
+            code = code_match.group(1) if code_match else ''
+            if not re.fullmatch(r'[A-Za-z0-9_\-+=/]{4,512}', code):
+                raise StoreError('微信登录确认数据异常，请刷新二维码。')
+            log_event('DEBUG', 'login.wechat_qr_state', state='confirmed')
+            return {'status': 'SUCCESS', 'last': '', 'code': code}
+        raise StoreError('微信登录状态异常，请刷新二维码。')
+
+    @traced('login.wechat_qr', level='INFO')
+    def finish_wechat_login(self, code, cancelled=None, *, remember=False):
+        code = code.strip() if isinstance(code, str) else ''
+        if not re.fullmatch(r'[A-Za-z0-9_\-+=/]{4,512}', code):
+            raise StoreError('微信登录授权已失效，请重新扫码。')
+        self._prepare_credentials(cancelled)
+        self._cas('login/get-init-session', {'appId': 'LC_PUB', 'clientType': 'WEB'}, cancelled)
+        result = self._json(PASSPORT + '/api/cas/login/with-wechat',
+            payload={'wechatOAuthCode': code, 'isAutoLogin': bool(remember)}, cancelled=cancelled)
+        if result.get('code') in (2011, 2012, 2013, 2014, 2015, 2016, 2018, 20191):
+            return self._finish_auth(result, cancelled)
+        return self._finish_auth(self._credential_response(result, 'login'), cancelled)
 
     @traced('login.authorization_exchange')
     def _finish_auth(self, result, cancelled=None):

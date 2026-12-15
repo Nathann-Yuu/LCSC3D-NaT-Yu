@@ -263,9 +263,49 @@ class StoreProtocolTests(unittest.TestCase):
     def login(self):
         return self.client.login_password('OFFLINE', 'fixture-password')
 
-    def test_official_qr_login_is_not_exposed_by_the_native_client(self):
+    def test_wechat_qr_login_uses_open_platform_connect_and_requested_remember(self):
         for name in ('start_qr', 'scan_status', 'finish_login'):
             self.assertFalse(hasattr(self.client, name))
+        qr = self.client.start_wechat_qr()
+        self.assertEqual(qr['token'], 'offline-wechat-uuid')
+        self.assertTrue(qr['image'].startswith(b'\x89PNG'))
+        self.assertEqual(qr['expires'], 300)
+        connect = next(r for r in self.service.requests if r[1] == '/connect/qrconnect')
+        self.assertEqual(connect[2]['appid'], ['wx7cbcbc6a6fa72713'])
+        self.assertEqual(connect[2]['redirect_uri'], ['https://passport.jlc.com/wechat/callback'])
+        self.assertEqual(connect[2]['scope'], ['snsapi_login'])
+        self.assertEqual(self.client.scan_wechat_qr(qr['token'])['status'], 'WAITING')
+        self.service.wechat_qr_state = 'SCANNED'
+        scanned = self.client.scan_wechat_qr(qr['token'])
+        self.assertEqual((scanned['status'], scanned['last']), ('SCANNED', '404'))
+        self.service.wechat_qr_state = 'SUCCESS'
+        confirmed = self.client.scan_wechat_qr(qr['token'], last='404')
+        self.assertEqual(confirmed['status'], 'SUCCESS')
+        self.assertTrue(confirmed['code'])
+        polls = [r for r in self.service.requests if r[1] == '/connect/l/qrconnect']
+        self.assertEqual(polls[-1][2]['last'], ['404'])
+        account = self.client.finish_wechat_login(confirmed['code'], remember=True)
+        self.assertEqual(account['code'], 'OFFLINE')
+        paths = [r[1] for r in self.service.requests]
+        self.assertLess(paths.index('/api/cas/login/get-init-session'), paths.index('/api/cas/login/with-wechat'))
+        self.assertLess(paths.index('/api/cas/login/with-wechat'), paths.index('/cas/login'))
+        submission = next(json.loads(r[3]) for r in self.service.requests if r[1] == '/api/cas/login/with-wechat')
+        self.assertEqual(submission, {'wechatOAuthCode': confirmed['code'], 'isAutoLogin': True})
+
+    def test_wechat_qr_statuses_and_invalid_authorization_do_not_sign_in(self):
+        qr = self.client.start_wechat_qr()
+        for state, status, last in (('CANCELLED', 'CANCELLED', '403'), ('EXPIRED', 'EXPIRED', ''),
+                                    ('SCANNED', 'SCANNED', '404')):
+            self.service.wechat_qr_state = state
+            with self.subTest(state=state):
+                self.assertEqual(self.client.scan_wechat_qr(qr['token']),
+                                 {'status': status, 'last': last, 'code': ''})
+        with self.assertRaisesRegex(StoreError, '二维码无效'):
+            self.client.scan_wechat_qr('bad token')
+        with self.assertRaisesRegex(StoreError, '操作失败'):
+            self.client.finish_wechat_login('unknown-wechat-code')
+        self.assertIsNone(self.client.account)
+        self.assertFalse(any(r[1] == '/cas/login' for r in self.service.requests))
 
     def test_rejected_risk_check_never_submits_password_or_sends_sms(self):
         original = self.client._json
@@ -963,6 +1003,8 @@ class NativeStoreWindowTests(unittest.TestCase):
         login = self.dialog.login_dialog
         self.wait_until(login.isVisible)
         self.assertEqual(login.login_tabs.currentIndex(), 0)
+        self.assertTrue(login.qr_mode_button.isChecked())
+        self.assertTrue(login.qr_mode_button.isVisible())
         self.assertTrue(login.password_mode_button.isVisible())
         self.assertTrue(login.sms_mode_button.isVisible())
         self.assertFalse(login.findChildren(QWebEngineView))
@@ -1343,17 +1385,56 @@ class NativeStoreWindowTests(unittest.TestCase):
     def test_switching_login_modes_clears_entered_secrets(self):
         self.dialog.open_login()
         login = self.dialog.login_dialog
-        self.wait_until(login.isVisible)
+        self.wait_until(lambda: login.isVisible and bool(login.qr_token))
+        self.assertEqual(login.login_tabs.currentIndex(), 0)
         login.password_mode_button.click()
         self.assertEqual(login.login_tabs.currentIndex(), 1)
+        self.assertTrue(login.password_mode_button.isChecked())
+        self.assertFalse(login.qr_mode_button.isChecked())
         login.account_input.setText('OFFLINE')
         login.password_input.setText('fixture-password')
-        login.login_tabs.setCurrentIndex(2)
+        login.sms_mode_button.click()
+        self.assertEqual(login.login_tabs.currentIndex(), 2)
+        self.assertTrue(login.sms_mode_button.isChecked())
         self.assertEqual(login.password_input.text(), '')
         self.assertIn('短信', login.status.text())
-        login.sms_back_button.click()
+        login.qr_mode_button.click()
         self.assertEqual(login.login_tabs.currentIndex(), 0)
-        self.assertIn('选择登录方式', login.status.text())
+        self.wait_until(lambda: bool(login.qr_token) and not login.qr_image_label.pixmap().isNull())
+        self.assertIn('扫描二维码', login.status.text())
+
+    def test_wechat_qr_tab_scans_confirms_and_signs_in(self):
+        self.window.account_button.click()
+        login = self.dialog.login_dialog
+        self.wait_until(lambda: login.isVisible and bool(login.qr_token)
+                        and not login.qr_image_label.pixmap().isNull())
+        self.assertTrue(login.qr_image_label.pixmap().width() > 0)
+        self.assertIn('微信扫一扫', login.page_subtitle.text())
+        self.service.wechat_qr_state = 'SCANNED'
+        self.wait_until(lambda: login.qr_last == '404' and '已扫码' in login.status.text())
+        self.service.wechat_qr_state = 'SUCCESS'
+        self.wait_until(lambda: self.dialog.client.account and not self.dialog.has_jobs())
+        self.assertFalse(login.isVisible())
+        self.assertIn('账号：', self.window.account_button.text())
+        self.assertFalse(any(r[1].endswith('/with-password') for r in self.service.requests))
+        submission = next(json.loads(r[3]) for r in self.service.requests
+                          if r[1].endswith('/with-wechat'))
+        self.assertEqual(set(submission), {'wechatOAuthCode', 'isAutoLogin'})
+        self.assertTrue(submission['isAutoLogin'])
+
+    def test_expired_wechat_qr_can_be_refreshed_and_reloaded(self):
+        self.dialog.open_login()
+        login = self.dialog.login_dialog
+        self.wait_until(lambda: login.isVisible and bool(login.qr_token))
+        self.service.wechat_qr_state = 'EXPIRED'
+        self.wait_until(lambda: not login.qr_token and login.qr_refresh_button.isVisible())
+        self.assertIn('二维码已过期', login.status.text())
+        self.assertIn('二维码已过期', login.qr_image_label.text())
+        self.service.wechat_qr_state = 'WAITING'
+        login.qr_refresh_button.click()
+        self.wait_until(lambda: bool(login.qr_token) and not login.qr_image_label.pixmap().isNull()
+                        and not login.qr_refresh_button.isVisible())
+        self.assertIn('扫描二维码', login.status.text())
 
     def test_old_search_response_cannot_replace_the_new_search(self):
         release = threading.Event()

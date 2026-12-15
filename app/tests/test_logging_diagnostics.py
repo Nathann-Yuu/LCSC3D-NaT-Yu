@@ -284,13 +284,17 @@ class DiagnosticTests(unittest.TestCase):
         client.login_password('OFFLINE', 'fixture-password')
         client.send_sms('13800000000')
         client.login_sms('13800000000', '123456')
+        qr = client.start_wechat_qr()
+        service.wechat_qr_state = 'SUCCESS'
+        client.finish_wechat_login(client.scan_wechat_qr(qr['token'])['code'])
         client.clear()
         events = {row['event'] for row in self.entries()}
-        for name in ('login.password','login.sms_send',
+        for name in ('login.password','login.sms_send','login.wechat_qr_create','login.wechat_qr',
                      'login.sms_verify','catalog.search_page','catalog.detail','favorites.read','favorites.add',
                      'favorites.remove','image.fetch','session.logout'):
             self.assertIn(name+'.finished', events)
-        for secret in ('fixture-password','13800000000','123456','offline-auth'):
+        for secret in ('fixture-password','13800000000','123456','offline-auth',
+                       'offline-wechat-code','offline-wechat-uuid'):
             self.assert_private_absent(secret)
 
     def test_expected_captcha_is_not_logged_as_login_error(self):

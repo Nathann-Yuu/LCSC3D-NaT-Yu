@@ -154,8 +154,9 @@ def start(window, destination):
                 gallery.close()
                 login = LoginDialog(window)
                 dialog.login_dialog = login
-                login.login_tabs.setCurrentIndex(1)
                 login.show()
+                capture(login, 'login-qr')
+                login.login_tabs.setCurrentIndex(1)
                 login.begin()
                 state['phase'] = 'password'
             elif phase == 'password':

@@ -132,6 +132,8 @@ class OfflineStore:
         self.login_secret, self.login_public = SM2().generate_keypair()
         self.transport_secret, self.transport_public = SM2().generate_keypair()
         self.credential_code = 2017
+        self.wechat_qr_state = 'WAITING'
+        self.wechat_code = 'offline-wechat-code'
         self.risk_required = False
         self.encrypt_auth_response = False
         self.auth_inputs = []
@@ -151,7 +153,24 @@ class OfflineStore:
                 owner.requests.append((self.command, parsed.path, parse_qs(parsed.query), body))
                 headers = {}
                 mime = 'application/json'
-                if parsed.path == '/cart/quick':
+                if parsed.path == '/connect/qrconnect':
+                    value, mime = '<html><body><img src="/connect/qrcode/offline-wechat-uuid"></body></html>', 'text/html; charset=utf-8'
+                elif parsed.path == '/connect/qrcode/offline-wechat-uuid':
+                    value, mime = fixture_png(220, 220), 'image/png'
+                elif parsed.path == '/connect/l/qrconnect':
+                    query = parse_qs(parsed.query)
+                    if query.get('uuid', [''])[0] != 'offline-wechat-uuid':
+                        self.send_error(404)
+                        return
+                    states = {
+                        'WAITING': 'window.wx_errcode=408;',
+                        'SCANNED': 'window.wx_errcode=404;',
+                        'CANCELLED': 'window.wx_errcode=403;',
+                        'EXPIRED': 'window.wx_errcode=402;',
+                        'SUCCESS': 'window.wx_errcode=405;window.wx_code="' + owner.wechat_code + '";',
+                    }
+                    value, mime = states.get(owner.wechat_qr_state, states['WAITING']), 'application/javascript'
+                elif parsed.path == '/cart/quick':
                     fields = parse_qs(body.decode())
                     owner.cart_adds.append(fields)
                     reply = owner.cart_replies.get(fields['productCode'][0], {'code': owner.cart_code})
@@ -230,6 +249,15 @@ class OfflineStore:
                     payload = json.loads(body)
                     valid = payload.get('verifyCode') == '1234'
                     value = {'code':200,'data':{'checkSuccess':valid,'captchaTicket':'offline-captcha' if valid else ''}}
+                elif parsed.path == '/api/cas/login/with-wechat':
+                    payload = json.loads(body)
+                    owner.auth_inputs.append((parsed.path, dict(payload)))
+                    code = owner.credential_code if payload.get('wechatOAuthCode') == owner.wechat_code else 500
+                    auth = 'offline-auth'
+                    if owner.encrypt_auth_response:
+                        auth = '{secret}' + SM2(pk=owner.transport_public).encrypt(base64.b64encode(auth.encode())).hex()
+                    value = {'code': code, 'message': None if code in (200, 2017) else '操作失败！',
+                             'data': {'authCode': auth} if code in (200, 2017) else None}
                 elif parsed.path == '/api/cas/login/get-init-session':
                     value = {'code': 200, 'data': None}
                 elif parsed.path == '/api/cas/sso/check-login':
@@ -517,16 +545,28 @@ def start(window, destination):
                 dialog.set_mode('favorites')
                 window.account_button.click()
                 state['phase'] = 'login-open'
-            elif state['phase'] == 'login-open' and dialog.login_dialog.isVisible():
+            elif (state['phase'] == 'login-open' and dialog.login_dialog.isVisible()
+                    and dialog.login_dialog.qr_token == 'offline-wechat-uuid'
+                    and dialog.login_dialog.qr_image_label.pixmap()
+                    and not dialog.login_dialog.qr_image_label.pixmap().isNull()
+                    and '扫描二维码' in dialog.login_dialog.status.text()):
                 login = dialog.login_dialog
                 assert login.login_tabs.currentIndex() == 0
-                login.grab().save(str(destination / '选择登录方式-离线验证.png'))
-                report['login_method_chooser'] = True
-                login.password_mode_button.click()
-                login.account_input.setText('OFFLINE')
-                login.password_input.setText('fixture-password')
-                login.grab().save(str(destination / '账号密码登录-离线验证.png'))
-                login.password_submit.click()
+                assert login.qr_mode_button.isChecked()
+                assert login.qr_image_label.pixmap().width() > 0
+                login.grab().save(str(destination / '微信扫码登录-离线验证.png'))
+                report['qr_code_loaded'] = True
+                service.wechat_qr_state = 'SCANNED'
+                state['phase'] = 'login-scanned'
+            elif (state['phase'] == 'login-scanned' and dialog.login_dialog.qr_last == '404'
+                    and '已扫码' in dialog.login_dialog.status.text()):
+                service.wechat_qr_state = 'SUCCESS'
+                state['phase'] = 'login-qr'
+            elif (state['phase'] == 'login-qr' and dialog.client.account and dialog.items
+                    and not dialog.busy and not dialog.has_jobs()):
+                assert not any(r[1].endswith('/with-password') for r in service.requests)
+                assert any(r[1].endswith('/with-wechat') for r in service.requests)
+                report['native_wechat_qr_login'] = True
                 state['phase'] = 'favorites'
             elif state['phase'] == 'favorites' and dialog.client.account and dialog.items and not dialog.busy and not dialog.has_jobs():
                 assert list(dialog.items) == ['C2040', 'C20197', 'C163691']
@@ -564,7 +604,7 @@ def start(window, destination):
                 assert vault.exists()
                 assert b'offline_account' not in vault.path.read_bytes()
                 report['encrypted_session'] = True
-                state['login_requests'] = sum(r[1].endswith(('/with-password', '/with-sms/check-code')) for r in service.requests)
+                state['login_requests'] = sum(r[1].endswith(('/with-password', '/with-wechat', '/with-sms/check-code')) for r in service.requests)
                 dialog.set_mode('search')
                 dialog.search_input.setText('C2')
                 dialog.start_search()
@@ -653,7 +693,7 @@ def start(window, destination):
                 state['phase'] = 'restore'
             elif state['phase'] == 'restore' and dialog.client.account and dialog.items and not dialog.busy and not dialog.has_jobs():
                 assert list(dialog.items) == ['C2040', 'C20197', 'C163691']
-                assert sum(r[1].endswith(('/with-password', '/with-sms/check-code')) for r in service.requests) == state['login_requests']
+                assert sum(r[1].endswith(('/with-password', '/with-wechat', '/with-sms/check-code')) for r in service.requests) == state['login_requests']
                 report['restore_saved_session'] = True
                 state['phase'] = 'logout'
                 dialog.clear_session()

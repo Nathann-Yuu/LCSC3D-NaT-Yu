@@ -270,7 +270,7 @@ def start(window, folder):
             report['file_picker_library_filter_and_selection'] = True
             login = LoginDialog(window)
             login.show()  # Do not call begin(): no account requests.
-            for index, name in enumerate(('choose', 'password', 'sms')):
+            for index, name in enumerate(('qr', 'password', 'sms')):
                 login.login_tabs.setCurrentIndex(index)
                 capture(window, 'login-' + name)
             login.reject()

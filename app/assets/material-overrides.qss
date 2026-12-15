@@ -148,9 +148,12 @@ QLabel#loginTitle { font-size:%(title_font_size)spx; font-weight:700; }
 QLabel#loginFeature { color:%(muted)s; }
 QLabel#loginFieldLabel { color:%(text)s; font-weight:600; }
 QLabel#loginStatus { color:%(muted)s; }
-QPushButton#loginChoice { background:%(field)s; color:%(text)s; border:1px solid %(border)s; border-radius:8px; padding:10px 14px; text-align:left; height:%(control_height)spx; font-weight:600; }
-QPushButton#loginChoice:hover { background:%(hover)s; color:%(accent_ink)s; border-color:%(accent)s; }
-QPushButton#loginChoice:focus { border-color:%(accent_ink)s; }
+QPushButton#loginMethod { background:transparent; color:%(muted)s; border:0; border-bottom:2px solid transparent; border-radius:0; padding:8px 6px; height:%(control_height)spx; font-weight:600; }
+QPushButton#loginMethod:hover { color:%(text)s; }
+QPushButton#loginMethod:checked { color:%(accent_ink)s; border-bottom:2px solid %(accent)s; }
+QPushButton#loginMethod:focus { border-bottom:2px solid %(accent_ink)s; }
+QPushButton#loginMethod:disabled { color:%(disabled)s; }
+QLabel#qrImage { background:#ffffff; border:1px solid %(border)s; border-radius:10px; color:#6b7280; }
 QFrame#captchaPanel { background:%(field)s; border:1px solid %(border)s; border-radius:8px; }
 QDialog#loginDialog { background:%(bg)s; }
 
