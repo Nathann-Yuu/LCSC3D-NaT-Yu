@@ -129,7 +129,7 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(page.windowTitle(),'Messages')
         self.assertEqual(page.table.rowCount(),3)
         self.assertEqual([w for w in self.app.topLevelWidgets() if w.isVisible()],[self.window])
-        self.window.back_button.click()
+        self.window.workspace_button.click()
         self.assertIs(self.window._page_host.current_page(),self.window.content_scroll)
         self.window.messages_button.click()
         self.assertIs(self.window.messages_page,page)

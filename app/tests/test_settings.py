@@ -20,6 +20,7 @@ from lcsc3d.core.app_settings import Preferences, get_preferences, set_preferenc
 from lcsc3d.core.app_paths import data_directory, temporary_directory, replace_file
 from lcsc3d.services.store_session import SessionVault
 from lcsc3d.services.store import MemorySession
+from lcsc3d.core import file_io
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 from qt_wait import wait_until
@@ -263,8 +264,8 @@ class SettingsPersistenceTests(PreferencesTestCase):
             paths.append(Path(source))
             real_replace(source, destination)
 
-        with patch('lcsc3d.services.backend.replace_file', side_effect=inspect):
-            backend.atomic_write(output, b'public model')
+        with patch('lcsc3d.core.file_io.replace_file', side_effect=inspect):
+            file_io.atomic_write(output, b'public model')
         self.assertEqual(output.read_bytes(), b'public model')
         self.assertEqual(paths[0].parent, temporary_directory())
         self.assertEqual(list(output.parent.iterdir()), [output])

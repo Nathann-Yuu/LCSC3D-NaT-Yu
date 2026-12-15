@@ -12,7 +12,7 @@ try:
         from lcsc3d.services.updater import apply_update
         code = apply_update(sys.argv[2])
     else:
-        from lcsc3d.ui.main import main
+        from lcsc3d.cli import main
         code = main()
 except Exception as exc:
     record_request_error(exc, '启动应用', level='CRITICAL')

@@ -21,7 +21,9 @@ import urllib.request
 from urllib.parse import urlencode, urlsplit
 import zlib
 
-from lcsc3d.services.backend import shared_ssl_context
+from lcsc3d.services.http import shared_ssl_context
+from lcsc3d.services.store_common import (StoreError, SessionExpired, CaptchaRequired, check_cancelled, text,
+                                             product_id, decimal_number, quantity)
 from lcsc3d.services.pooled_http import PooledHandler
 from lcsc3d.services.response_data import decompress_gzip, ResponseTooLarge
 from lcsc3d.core.errors import Cancelled
@@ -46,33 +48,8 @@ MAX_PARTS, MAX_PAGES = 10000, 200
 PART = re.compile(r'C[0-9]{1,18}\Z', re.I)
 
 
-class StoreError(ValueError):
-    def __init__(self, message, *, service_code=None):
-        super().__init__(message)
-        self.service_code = service_code if type(service_code) is int else None
-
-
-class SessionExpired(StoreError):
-    pass
-
-
 class _SearchAuthRequired(StoreError):
     """The search endpoint rejected access to the catalog."""
-
-
-class CaptchaRequired(StoreError):
-    def __init__(self, scene):
-        super().__init__('请完成图片验证码后继续登录。')
-        self.scene = scene
-
-
-def check_cancelled(cancelled):
-    if cancelled is not None and cancelled.is_set():
-        raise Cancelled()
-
-
-def text(value, limit=240):
-    return value[:limit].strip() if isinstance(value, str) else ''
 
 
 def is_favorites_url(url):
@@ -173,29 +150,6 @@ def original_image(url):
     if urlsplit(url).hostname == 'alimg.szlcsc.com':
         return url.replace('/product/breviary/', '/product/source/')
     return url
-
-
-def product_id(value):
-    value = str(value) if isinstance(value, (str, int)) and not isinstance(value, bool) else ''
-    return value if value.isdigit() and len(value) <= 18 else ''
-
-
-def decimal_number(value):
-    if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
-        return None
-    raw = str(value).strip()
-    if not raw or len(raw) > 64:
-        return None
-    try:
-        number = Decimal(raw)
-        return number if number.is_finite() and number >= 0 and -30 <= number.adjusted() <= 18 else None
-    except InvalidOperation:
-        return None
-
-
-def quantity(value):
-    number = decimal_number(value)
-    return int(number) if number is not None and number == number.to_integral_value() else None
 
 
 def commercial_data(raw):
@@ -447,9 +401,7 @@ def request_operation(url):
     except ValueError:
         return '商城请求'
     if parsed.hostname == 'passport.jlc.com':
-        return {'/api/cas/login/get-official-qrcode': '获取登录二维码',
-                '/api/cas/login/get-official-scan-result': '查询扫码状态',
-                '/api/cas/config/get-public-key': '获取登录加密配置',
+        return {'/api/cas/config/get-public-key': '获取登录加密配置',
                 '/api/cas/secret/update': '初始化登录加密通道',
                 '/api/cas/secure/check-login-risk': '账号登录前校验',
                 '/api/cas/secure/check-sms-risk': '短信发送前校验',
@@ -457,12 +409,9 @@ def request_operation(url):
                 '/api/cas/login/with-sms/check-code': '验证短信验证码',
                 '/api/cas/login/with-password': '账号密码登录',
                 '/api/cas/login/get-init-session': '初始化登录会话',
-                '/api/cas/login/with-official-qrcode': '确认扫码登录',
                 '/api/cas/captcha/get-static-verify-img': '获取图片验证码',
                 '/api/cas/captcha/check-static-verify-img': '验证图片验证码',
                 }.get(parsed.path, '登录服务请求')
-    if parsed.hostname == 'mp.weixin.qq.com':
-        return '加载二维码图片'
     if parsed.hostname == 'cart-api.szlcsc.com':
         return {'/cart/quick': '加入购物车', '/cart/display': '读取购物车', '/cart/update': '修改购物车数量',
                 '/cart/delete': '移除购物车商品'}.get(parsed.path, '购物车请求')
@@ -705,38 +654,6 @@ class StoreClient:
         if not isinstance(data, dict):
             raise StoreError('登录服务返回的数据格式异常，请重新登录。')
         return data
-
-    @traced('login.qr_create', level='INFO')
-    def start_qr(self, cancelled=None):
-        result = self._cas('login/get-official-qrcode', {'appId': 'LC_PUB'}, cancelled)
-        token, url = result.get('token'), public_url(result.get('url'))
-        if not isinstance(token, str) or not token or not url or urlsplit(url).hostname != 'mp.weixin.qq.com':
-            raise StoreError('未能获取官方登录二维码，请重试。')
-        try:
-            expires = max(1, min(int(result.get('expireSeconds') or 300), 600))
-        except (ValueError, TypeError, OverflowError):
-            raise StoreError('登录二维码有效期数据异常，请刷新重试。') from None
-        image, _ = self.session.request(url, cancelled=cancelled, limit=2 * 1024 * 1024)
-        return {'token': token, 'image': image, 'expires': expires}
-
-    @traced('login.qr_poll')
-    def scan_status(self, token, cancelled=None):
-        result = self._cas('login/get-official-scan-result', {'token': token}, cancelled)
-        status = result.get('status')
-        log_event('DEBUG', 'login.qr_state', state=status if status in ('CREATED', 'SCANNED', 'EXPIRED', 'SUCCESS', 'LOGIN_SUCCESS', 'REGISTER_SUCCESS') else 'unknown')
-        if status == 'SUCCESS':
-            return 'LOGIN_SUCCESS'
-        if status not in ('CREATED', 'SCANNED', 'EXPIRED', 'LOGIN_SUCCESS', 'REGISTER_SUCCESS'):
-            raise StoreError('无法识别扫码状态，请刷新二维码。')
-        return status
-
-    @traced('login.qr_confirm', level='INFO')
-    def finish_login(self, token, cancelled=None, *, remember=False):
-        # The official form creates its flow session immediately before submitting.
-        self._cas('login/get-init-session', {'appId': 'LC_PUB', 'clientType': 'WEB'}, cancelled)
-        result = self._json(PASSPORT + '/api/cas/login/with-official-qrcode',
-                            payload={'token': token, 'isAutoLogin': bool(remember)}, cancelled=cancelled)
-        return self._finish_auth(result, cancelled)
 
     @traced('login.authorization_exchange')
     def _finish_auth(self, result, cancelled=None):

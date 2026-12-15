@@ -159,12 +159,13 @@ class PDFTests(unittest.TestCase):
         path = self.report().parent / 'C2040_Model-C2040.pdf'
         path.write_bytes(pdf_bytes('previous'))
         self.products['C20197']['datasheets'] = []
-        original = backend.atomic_write
+        from lcsc3d.core import file_io
+        original = file_io.atomic_write
         def write(path, data):
             original(path, data)
             if path.name == MISSING_REPORT:
                 self.stop.set()
-        with patch.object(backend, 'atomic_write', side_effect=write):
+        with patch.object(file_io, 'atomic_write', side_effect=write):
             rows = self.run_batch()
         self.assertTrue(all(row.status == '已取消' and not row.files and not row.pdf_status for row in rows))
         self.assertEqual(path.read_bytes(), pdf_bytes('previous'))
@@ -172,12 +173,13 @@ class PDFTests(unittest.TestCase):
 
     def test_report_write_failure_is_visible_and_logged(self):
         self.products['C20197']['datasheets'] = []
-        original = backend.atomic_write
+        from lcsc3d.core import file_io
+        original = file_io.atomic_write
         def write(path, data):
             if path.name == MISSING_REPORT:
                 raise PermissionError('PRIVATE report path')
             original(path, data)
-        with patch.object(backend, 'atomic_write', side_effect=write):
+        with patch.object(file_io, 'atomic_write', side_effect=write):
             rows = self.run_batch()
         self.assertEqual([row.status for row in rows], ['部分完成','失败'])
         events = (get_log_directory() / 'LCSC3D.log').read_text('utf-8')

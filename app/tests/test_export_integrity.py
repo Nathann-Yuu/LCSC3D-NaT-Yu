@@ -18,6 +18,7 @@ from lcsc3d.core.app_logging import close_logging
 from lcsc3d.eda.compound_storage import compound_file
 from lcsc3d.core.errors import DownloadError
 from lcsc3d.eda.library_merge import LibraryIndex, append_library, footprint_signature, component_section, Reader, parameters
+from lcsc3d.core import file_io
 from test_backend import STEP
 
 
@@ -279,12 +280,12 @@ class ExportIntegrityTests(unittest.TestCase):
     def test_individual_write_failure_still_reports_partial_after_successful_shared_export(self):
         options = backend.Options(self.root / 'out', ('SCHLIB', 'PCBLIB'), True, True,
                                   keep_schlib=True, keep_pcblib=True, bind_3d_models=False)
-        original_write = backend.atomic_write
+        original_write = file_io.atomic_write
         def write(path, payload):
             if path.parent.name.endswith('_C8734') and path.suffix == '.SchLib':
                 raise PermissionError('locked')
             original_write(path, payload)
-        with patch('lcsc3d.services.backend.atomic_write', side_effect=write):
+        with patch('lcsc3d.core.file_io.atomic_write', side_effect=write):
             rows = backend.download_batch(['C23922', 'C8734'], options, api=self.api)
         self.assertEqual([row.status for row in rows], ['成功', '部分完成'])
         self.assertEqual(len(self.names(options.merged_paths()['PCBLIB'], 'PCBLIB')), 1)

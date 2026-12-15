@@ -222,7 +222,7 @@ class MaterialUiTests(unittest.TestCase):
             page = d.pages.widget(index)
             self.assertEqual(page.horizontalScrollBar().maximum(), 0)
             heights[index] = d.height()
-        self.assertLess(heights[1], heights[0])
+        self.assertEqual(len(set(heights.values())), 1)
         for _ in range(200):
             if d.worker is None:
                 break

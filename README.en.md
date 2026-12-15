@@ -50,7 +50,7 @@ This fork keeps the core capabilities of upstream LCSC3D while focusing on inter
 Storefront pages cover **product search, categories and filters, favorites, cart and orders**, plus **importing parts into the download list**:
 
 - **Search products**: search by C-number, MPN or keyword; browse official categories; filter by brand, package, component parameters, price and stock; inspect photos, full specifications, datasheets and price tiers while keeping checks across pages.
-- **Favorites**: sign in to read account favorites, search saved parts, add or remove favorites, and add checked parts to the download list or cart.
+- **Favorites**: sign in with your account password or an SMS code to read account favorites, search saved parts, add or remove favorites, and add checked parts to the download list or cart.
 - **Cart**: inspect photos, quantities, unit prices, subtotals and stock status; edit quantities in the table with automatic saving, remove items or add parts to the download list, and open the official cart in your browser to check out.
 - **Orders**: search orders by keyword and status; view parts and other items with photos, quantities, prices and amounts in the table area. Add checked parts to the download list and return with filters, page and position preserved.
 - Chinese mode uses the mainland LCSC storefront and CNY data; English mode uses LCSC International search with English descriptions and USD prices. International accounts are managed on LCSC.com.

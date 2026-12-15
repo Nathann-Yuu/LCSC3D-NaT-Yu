@@ -12,7 +12,8 @@ from lcsc3d.core.errors import DownloadError
 from lcsc3d.eda.kicad import (FORMATS, build_library, footprint_definition, identifier,
                              library_name, q, symbol_definition, symbol_library)
 from lcsc3d.eda.kicad_sexpr import Atom, Document, Node
-from lcsc3d.services.output_transaction import checked_path, output_change
+from lcsc3d.core import file_io
+from lcsc3d.core.output_transaction import checked_path, output_change
 
 MAX_LIBRARY_BYTES = 256 * 1024 * 1024
 
@@ -121,7 +122,6 @@ def publish_files(updates, originals, check=lambda: None):
     """Publish a small change set with backups, exclusive creation and rollback."""
     from lcsc3d.eda.altium_project import commit_user_file
     from lcsc3d.eda.library_files import _move_new
-    from lcsc3d.services.backend import atomic_write
     updates = {checked_path(path): payload for path, payload in updates.items()}
     originals = {checked_path(path): payload for path, payload in originals.items()}
     if any(len(payload) > MAX_LIBRARY_BYTES for payload in updates.values()):
@@ -173,7 +173,7 @@ def publish_files(updates, originals, check=lambda: None):
                         with output_change(path, None):
                             path.unlink()
                     else:
-                        atomic_write(path, original)
+                        file_io.atomic_write(path, original)
                 except Exception as rollback_error:
                     record_error(rollback_error, 'library.kicad_rollback_file_failed', stage='rollback')
                     failures.append(path)

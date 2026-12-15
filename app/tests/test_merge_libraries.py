@@ -17,6 +17,7 @@ from lcsc3d.eda.altium import export_schlib, export_pcblib, MergedLibrary
 from lcsc3d.services.backend import NetworkApi, Options, download_batch, library_filename
 from lcsc3d.core.errors import DownloadError
 from lcsc3d.core.app_logging import close_logging
+from lcsc3d.core import file_io
 from altium_inspect import schematic, pcb, Reader, parameters, merged_pcb_section
 import olefile
 
@@ -172,7 +173,7 @@ class MergeTests(unittest.TestCase):
             if path.suffix == '.PcbLib':
                 raise PermissionError('locked')
             atomic_write(path, data)
-        with patch('lcsc3d.services.backend.atomic_write', side_effect=write):
+        with patch('lcsc3d.core.file_io.atomic_write', side_effect=write):
             results = self.batch()
         self.assertEqual([r.status for r in results], ['部分完成'] * 3)
         self.assertTrue(all('合并失败' in r.message and len(r.files) == 1 for r in results))

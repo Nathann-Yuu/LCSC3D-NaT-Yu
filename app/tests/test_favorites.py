@@ -261,24 +261,11 @@ class StoreProtocolTests(unittest.TestCase):
         self.client = self.service.client()
 
     def login(self):
-        return self.client.finish_login('offline-token')
+        return self.client.login_password('OFFLINE', 'fixture-password')
 
-    def test_native_qr_fetch_and_official_success_status(self):
-        qr = self.client.start_qr()
-        self.assertTrue(qr['image'].startswith(b'\x89PNG'))
-        self.assertEqual(self.client.scan_status(qr['token']), 'CREATED')
-        self.service.scan_state = 'SUCCESS'
-        self.assertEqual(self.client.scan_status(qr['token']), 'LOGIN_SUCCESS')
-
-    def test_malformed_qr_fields_are_reported_without_an_uncaught_exception(self):
-        for data in ('unexpected response', ['unexpected'],
-                     {'token': 'offline-token', 'url': 'https://mp.weixin.qq.com/offline.png', 'expireSeconds': 'invalid'},
-                     {'token': {'invalid': True}, 'url': 'https://mp.weixin.qq.com/offline.png'}):
-            with self.subTest(data=data), \
-                    patch.object(self.client, '_json', return_value={'code': 200, 'data': data}), \
-                    self.assertRaises(StoreError):
-                self.client.start_qr()
-        self.assertFalse(self.service.requests)
+    def test_official_qr_login_is_not_exposed_by_the_native_client(self):
+        for name in ('start_qr', 'scan_status', 'finish_login'):
+            self.assertFalse(hasattr(self.client, name))
 
     def test_rejected_risk_check_never_submits_password_or_sends_sms(self):
         original = self.client._json
@@ -305,39 +292,31 @@ class StoreProtocolTests(unittest.TestCase):
         self.assertIsNone(self.client.account)
         self.assertFalse(self.service.requests)
 
-    def test_scan_expiry_and_unknown_state_do_not_complete_login(self):
-        self.service.scan_state = 'EXPIRED'
-        self.assertEqual(self.client.scan_status('offline-token'), 'EXPIRED')
-        self.service.scan_state = 'UNRECOGNIZED'
-        with self.assertRaises(StoreError):
-            self.client.scan_status('offline-token')
-        self.assertIsNone(self.client.account)
-
     def test_authorization_is_exchanged_and_account_is_verified(self):
         self.assertEqual(self.login()['code'], 'OFFLINE')
         paths = [r[1] for r in self.service.requests]
-        self.assertLess(paths.index('/api/cas/login/get-init-session'), paths.index('/api/cas/login/with-official-qrcode'))
+        self.assertLess(paths.index('/api/cas/login/get-init-session'), paths.index('/api/cas/login/with-password'))
         self.assertLess(paths.index('/cas/login'), paths.index('/cas/user/info'))
-        submission = next(json.loads(r[3]) for r in self.service.requests if r[1].endswith('with-official-qrcode'))
+        submission = next(json.loads(r[3]) for r in self.service.requests if r[1].endswith('with-password'))
         self.assertFalse(submission['isAutoLogin'])
 
     def test_additional_identity_verification_is_not_reported_as_logged_in(self):
-        self.service.flow_code = 2014
+        self.service.credential_code = 2014
         with self.assertRaises(StoreError):
             self.login()
         self.assertIsNone(self.client.account)
         self.assertFalse(any(r[1] == '/cas/login' for r in self.service.requests))
 
     def test_remember_login_requests_the_official_persistent_session(self):
-        self.client.finish_login('offline-token', remember=True)
-        submission = next(json.loads(r[3]) for r in self.service.requests if r[1].endswith('with-official-qrcode'))
+        self.client.login_password('OFFLINE', 'fixture-password', remember=True)
+        submission = next(json.loads(r[3]) for r in self.service.requests if r[1].endswith('with-password'))
         self.assertTrue(submission['isAutoLogin'])
 
-    def test_valid_sso_renews_an_expired_store_session_without_qr(self):
+    def test_valid_sso_renews_an_expired_store_session_without_credentials(self):
         self.service.account_valid = False
         self.service.sso_valid = True
         self.assertEqual(self.client.restore_account()['code'], 'OFFLINE')
-        self.assertFalse(any(r[1].endswith('get-official-qrcode') for r in self.service.requests))
+        self.assertFalse(any(r[1].endswith(('/with-password', '/with-sms/check-code')) for r in self.service.requests))
 
     def test_account_verification_failure_does_not_promote_session(self):
         self.service.account_valid = False
@@ -964,10 +943,14 @@ class NativeStoreWindowTests(unittest.TestCase):
     def login(self):
         self.dialog.set_mode('favorites')
         self.dialog.open_login()
-        self.wait_until(lambda: bool(self.dialog.login_dialog.token))
-        self.service.scan_state = 'SUCCESS'
-        self.dialog.login_dialog.poll_status()
-        self.wait_until(lambda: bool(self.dialog.client.account) and not self.dialog.busy)
+        login = self.dialog.login_dialog
+        self.wait_until(login.isVisible)
+        login.login_tabs.setCurrentIndex(1)
+        login.account_input.setText('OFFLINE')
+        login.password_input.setText('fixture-password')
+        login.password_submit.click()
+        self.wait_until(lambda: bool(self.dialog.client.account) and not self.dialog.busy
+                        and not self.dialog.has_jobs() and self.dialog.tabs.currentIndex() == 1)
 
     def test_search_details_and_login_use_native_widgets(self):
         self.dialog.search_input.setText('C2040')
@@ -977,9 +960,13 @@ class NativeStoreWindowTests(unittest.TestCase):
         self.assertGreaterEqual(self.dialog.parameters.rowCount(), 2)
         self.assertFalse(self.dialog.findChildren(QWebEngineView))
         self.dialog.open_login()
-        self.wait_until(lambda: bool(self.dialog.login_dialog.token))
-        self.assertFalse(self.dialog.login_dialog.findChildren(QWebEngineView))
-        self.assertTrue(self.dialog.login_dialog.remember_box.isChecked())
+        login = self.dialog.login_dialog
+        self.wait_until(login.isVisible)
+        self.assertEqual(login.login_tabs.currentIndex(), 0)
+        self.assertTrue(login.password_mode_button.isVisible())
+        self.assertTrue(login.sms_mode_button.isVisible())
+        self.assertFalse(login.findChildren(QWebEngineView))
+        self.assertTrue(login.remember_box.isChecked())
 
     def search_ready(self, keyword='C2040'):
         self.dialog.set_mode('search')
@@ -1015,11 +1002,14 @@ class NativeStoreWindowTests(unittest.TestCase):
         self.assertTrue(self.window.navigation.isAncestorOf(self.window.settings_button))
         self.assertFalse(self.window.navigation.isAncestorOf(self.window.account_button))
         self.window.account_button.click()
-        self.wait_until(lambda: self.dialog.login_dialog and self.dialog.login_dialog.token)
-        self.assertIs(self.dialog.login_dialog._page_owner, self.dialog)
-        self.assertIs(self.dialog.login_dialog.window(), self.window)
-        self.service.scan_state = 'SUCCESS'
-        self.dialog.login_dialog.poll_status()
+        login = self.dialog.login_dialog
+        self.wait_until(lambda: login is not None and login.isVisible())
+        self.assertIs(login._page_owner, self.dialog)
+        self.assertIs(login.window(), self.window)
+        login.login_tabs.setCurrentIndex(1)
+        login.account_input.setText('OFFLINE')
+        login.password_input.setText('fixture-password')
+        login.password_submit.click()
         self.wait_until(lambda: self.dialog.client.account and not self.dialog.has_jobs())
         self.assertIn('账号：', self.window.account_button.text())
         self.assertIn('已登录', self.dialog.account_label.text())
@@ -1050,11 +1040,15 @@ class NativeStoreWindowTests(unittest.TestCase):
                 patch('urllib.request.OpenerDirector.open',
                       side_effect=http.client.IncompleteRead(b'', 16)):
             self.dialog.open_login()
-            self.wait_until(lambda: not self.dialog.has_jobs())
             login = self.dialog.login_dialog
+            self.wait_until(login.isVisible)
+            login.login_tabs.setCurrentIndex(1)
+            login.account_input.setText('OFFLINE')
+            login.password_input.setText('fixture-password')
+            login.password_submit.click()
+            self.wait_until(lambda: not self.dialog.has_jobs())
             self.assertIn('网络响应异常或不完整', login.status.text())
-            self.assertFalse(login.token)
-            self.assertTrue(login.refresh_button.isEnabled())
+            self.assertTrue(login.password_submit.isEnabled())
             login.login_tabs.setCurrentIndex(2)
             login.phone_input.setText('13800000000')
             login.sms_send_button.click()
@@ -1063,9 +1057,7 @@ class NativeStoreWindowTests(unittest.TestCase):
             self.assertTrue(login.sms_send_button.isEnabled())
             self.assertFalse(login.sms_sent_phone)
             self.assertEqual(self.service.sms_sends, 0)
-        login.login_tabs.setCurrentIndex(0)
-        self.wait_until(lambda: bool(login.token))
-        self.assertIn('等待扫码', login.status.text())
+        self.assertIsNone(self.dialog.client.account)
 
     def test_sms_tab_sends_once_during_cooldown_and_authenticates(self):
         self.window.account_button.click()
@@ -1335,23 +1327,33 @@ class NativeStoreWindowTests(unittest.TestCase):
         self.dialog.import_selected()
         self.assertEqual(self.window.ids, ['C163691'])
 
-    def test_cancelling_login_discards_late_qr_response(self):
-        self.dialog.open_login()
-        self.dialog.login_dialog.reject()
-        self.wait_until(lambda: not self.dialog.login_dialog.jobs.workers)
-        self.assertFalse(self.dialog.login_dialog.token)
-        self.assertIsNone(self.dialog.client.account)
-
-    def test_expired_qr_stops_polling_and_can_be_refreshed(self):
+    def test_cancelling_login_closes_the_form_without_an_account(self):
         self.dialog.open_login()
         login = self.dialog.login_dialog
-        self.wait_until(lambda: bool(login.token))
-        login.expires_at = 1
-        login.tick()
-        self.assertFalse(login.token)
-        self.assertFalse(login.poll.isActive())
-        login.begin()
-        self.wait_until(lambda: bool(login.token))
+        self.wait_until(login.isVisible)
+        login.login_tabs.setCurrentIndex(1)
+        login.account_input.setText('OFFLINE')
+        login.password_input.setText('fixture-password')
+        login.reject()
+        self.wait_until(lambda: not login.jobs.workers)
+        self.assertFalse(login.active)
+        self.assertFalse(login.password_input.text())
+        self.assertIsNone(self.dialog.client.account)
+
+    def test_switching_login_modes_clears_entered_secrets(self):
+        self.dialog.open_login()
+        login = self.dialog.login_dialog
+        self.wait_until(login.isVisible)
+        login.password_mode_button.click()
+        self.assertEqual(login.login_tabs.currentIndex(), 1)
+        login.account_input.setText('OFFLINE')
+        login.password_input.setText('fixture-password')
+        login.login_tabs.setCurrentIndex(2)
+        self.assertEqual(login.password_input.text(), '')
+        self.assertIn('短信', login.status.text())
+        login.sms_back_button.click()
+        self.assertEqual(login.login_tabs.currentIndex(), 0)
+        self.assertIn('选择登录方式', login.status.text())
 
     def test_old_search_response_cannot_replace_the_new_search(self):
         release = threading.Event()
@@ -1420,13 +1422,13 @@ class NativeStoreWindowTests(unittest.TestCase):
         release.set()
         self.wait_until(lambda: not self.dialog.has_jobs() and not self.window.isVisible())
 
-    def test_persisted_session_restores_without_creating_another_qr(self):
+    def test_persisted_session_restores_without_creating_another_login(self):
         with tempfile.TemporaryDirectory() as folder:
             vault = SessionVault(Path(folder)/'session.bin', domains=('127.0.0.1',))
             client = self.service.client()
-            client.finish_login('offline-token')
+            client.login_password('OFFLINE', 'fixture-password')
             vault.save(client, vault.generation)
-            before = sum(r[1].endswith('get-official-qrcode') for r in self.service.requests)
+            before = sum(r[1].endswith('/with-password') for r in self.service.requests)
             old = self.dialog
             old.close()
             self.dialog = FavoritesDialog(self.window, client_factory=self.service.client, vault=vault)
@@ -1435,7 +1437,7 @@ class NativeStoreWindowTests(unittest.TestCase):
             self.dialog.set_mode('favorites')
             self.dialog.show()
             self.wait_until(lambda: bool(self.dialog.client.account) and bool(self.dialog.items) and not self.dialog.has_jobs())
-            self.assertEqual(sum(r[1].endswith('get-official-qrcode') for r in self.service.requests), before)
+            self.assertEqual(sum(r[1].endswith('/with-password') for r in self.service.requests), before)
             self.dialog.clear_session()
             self.wait_until(lambda: not self.dialog.has_jobs())
             self.assertFalse(vault.exists())
@@ -1444,7 +1446,7 @@ class NativeStoreWindowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             vault = SessionVault(Path(folder)/'session.bin', domains=('127.0.0.1',))
             client = self.service.client()
-            client.finish_login('offline-token')
+            client.login_password('OFFLINE', 'fixture-password')
             vault.save(client, vault.generation)
             self.service.account_valid = False
             self.dialog.close()

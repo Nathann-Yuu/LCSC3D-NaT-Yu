@@ -36,7 +36,7 @@
 
 过程材料位于已忽略的 `work/frameless-verification/`。验证使用隔离的 `LOCALAPPDATA`，不读取真实登录会话。
 
-![深色主题的一体化标题栏与窗口按钮](images/material/workspace-dark.png)
+![深色主题的一体化标题栏与窗口按钮](../images/material/workspace-dark.png)
 
 ## 框内标题调整（上一轮）
 
@@ -62,21 +62,21 @@
 - `scripts/verify_app_data.py`：全新配置和旧配置迁移两个普通启动场景均退出 0；EXE 目录清洁，配置、日志及运行时解压均在隔离 AppData 下。
 - `scripts/verify_bundle.py`：逐个比较全部应用模块及本地资源/许可证与工作区源码；检查 Qt Material 依赖、模板与 SVG 已打包，并逐文件比较源码 ZIP。
 
-过程材料保存在已忽略的 `work/single-window/`，全量构建记录为 `work/single-window-build.txt`。本次使用本机模拟服务和已有官方离线样本，没有把它当作真实商城账号、实时价格或 Altium Designer 实机操作验证；旧版业务验证记录保留在 [验证记录](验证记录.md)。
+过程材料保存在已忽略的 `work/single-window/`，全量构建记录为 `work/single-window-build.txt`。本次使用本机模拟服务和已有官方离线样本，没有把它当作真实商城账号、实时价格或 Altium Designer 实机操作验证；旧版业务验证记录保留在 [验证记录](../验证记录.md)。
 
 ## 正式 EXE 截图
 
-![单窗口工作台与符号预览](images/material/workspace-symbol-light.png)
+![单窗口工作台与符号预览](../images/material/workspace-symbol-light.png)
 
-![商城、圆角勾选框与共用分隔条](images/material/store-dark.png)
+![商城、圆角勾选框与共用分隔条](../images/material/store-dark.png)
 
-![右上角滑入通知](images/material/notification.png)
+![右上角滑入通知](../images/material/notification.png)
 
-![控件下方等宽下拉列表](images/material/color-dropdown.png)
+![控件下方等宽下拉列表](../images/material/color-dropdown.png)
 
-![框内左上角标题与支持文案](images/material/settings-about.png)
+![框内左上角标题与支持文案](../images/material/settings-about.png)
 
-![等宽账号菜单，使用离线示例账号](images/material/account-menu.png)
+![等宽账号菜单，使用离线示例账号](../images/material/account-menu.png)
 
 ## 本地交付
 

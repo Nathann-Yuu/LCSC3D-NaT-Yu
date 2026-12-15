@@ -5,7 +5,6 @@ import io
 import json
 import os
 import re
-import ssl
 import tempfile
 import threading
 import time
@@ -20,7 +19,7 @@ from urllib.parse import urlsplit, unquote
 
 from lcsc3d.core.errors import Cancelled, DownloadError
 from lcsc3d.services.download_progress import BatchProgress
-from lcsc3d.services.output_transaction import OutputTransaction, track_file_write
+from lcsc3d.core.output_transaction import OutputTransaction
 from lcsc3d.services.pdf_download import DatasheetBatch, write_missing_report
 from lcsc3d.core.app_settings import proxy_for_url, proxy_mode
 from lcsc3d.eda.symbol_style import normalize_symbol_style
@@ -28,6 +27,9 @@ from lcsc3d.core.app_logging import (log_event, record_error, traced, log_contex
                          safe_part, network_target)
 from lcsc3d.services.store_diagnostics import record_request_error
 from lcsc3d.core.app_paths import temporary_directory, replace_file
+from lcsc3d.core import file_io
+from lcsc3d.services.http import connection_pool, shared_ssl_context
+from lcsc3d.services.results import Result
 from lcsc3d.models.model3d import (ModelReference, document, model_reference,
                      model_library_reference, model_library_asset)
 from lcsc3d.models.model_cache import cached_model, reuse_models
@@ -38,7 +40,6 @@ from lcsc3d.eda.altium_project import commit_user_file, add_libraries_to_project
 from lcsc3d.eda.easyeda_import import parse_component
 from lcsc3d.eda.kicad import FORMATS as KICAD_FORMATS, library_name as kicad_library_name
 from lcsc3d.eda.kicad_export import export_batch as export_kicad_batch
-import certifi
 import zlib
 import urllib3
 from urllib3.util import Retry, Timeout
@@ -58,6 +59,10 @@ RESOURCE_REQUEST_ATTEMPTS = 5
 RESOURCE_RETRY_BACKOFF = 5.0
 RESOURCE_MAX_AUTOMATIC_WAIT = 120.0
 MAX_RESOURCE_BYTES = 64 * 1024 * 1024
+
+
+atomic_write = file_io.atomic_write
+safe_filename = file_io.safe_filename
 
 
 class ResourceCooldowns:
@@ -134,26 +139,6 @@ class PayloadCache:
 PAYLOAD_CACHE = PayloadCache()
 
 
-@lru_cache(maxsize=1)
-def shared_ssl_context():
-    context = ssl.create_default_context()
-    context.load_verify_locations(cafile=certifi.where())
-    return context
-
-
-@lru_cache(maxsize=4)
-def connection_pool(proxy=None):
-    kwargs = dict(num_pools=8, maxsize=6, block=True, ssl_context=shared_ssl_context())
-    if not proxy:
-        return urllib3.PoolManager(**kwargs)
-    proxy = proxy if '://' in proxy else 'http://' + proxy
-    parsed = urlsplit(proxy)
-    if parsed.username is not None:
-        credentials = unquote(parsed.username) + ':' + unquote(parsed.password or '')
-        kwargs['proxy_headers'] = urllib3.util.make_headers(proxy_basic_auth=credentials)
-    return urllib3.ProxyManager(proxy, **kwargs)
-
-
 def parse_part_numbers(text: str) -> tuple[list[str], list[str], int]:
     """Accept multiline/comma/space-separated IDs; preserve order, deduplicate."""
     ids, invalid, seen = [], [], set()
@@ -173,33 +158,6 @@ def parse_part_numbers(text: str) -> tuple[list[str], list[str], int]:
             seen.add(part)
             ids.append(part)
     return ids, invalid, duplicates
-
-
-def safe_filename(name: str) -> str:
-    clean = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', name).strip(' .')[:115].rstrip(' .')
-    if not clean:
-        return 'model'
-    if re.fullmatch(r'(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])',
-                    clean.split('.')[0].rstrip(' '), re.I):
-        return '_' + clean[:114].rstrip(' .')
-    return clean
-
-
-@traced('file.write', lambda path, data: {'format': path.suffix.lower(), 'bytes': len(data)})
-@track_file_write
-def atomic_write(path: Path, data: bytes) -> None:
-    """Replace complete files only. Partial downloads never become final files."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(prefix='.lcsc-', suffix='.tmp', dir=temporary_directory())
-    try:
-        with os.fdopen(fd, 'wb') as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        replace_file(name, path)
-    finally:
-        if os.path.exists(name):
-            os.unlink(name)
 
 
 class NetworkApi:
@@ -605,7 +563,7 @@ class Options:
 
     def existing_targets(self):
         if self.export_target == 'kicad':
-            from lcsc3d.services.output_transaction import checked_path
+            from lcsc3d.core.output_transaction import checked_path
             return {fmt: checked_path(Path(path).expanduser()) for fmt, path in (
                 ('KICAD_SYMBOL', self.kicad_symbol_target), ('KICAD_FOOTPRINT', self.kicad_footprint_target)) if path}
         return {fmt: Path(path).expanduser().resolve()
@@ -742,26 +700,6 @@ def import_existing_libraries(options, check_cancelled=lambda: None):
     return result
 
 
-@dataclass
-class Result:
-    part: str
-    status: str
-    title: str = ''
-    model: str = ''
-    message: str = ''
-    files: list[str] = field(default_factory=list)
-    folder: str = ''
-    store_url: str = ''
-    pending_formats: list[str] = field(default_factory=list)
-    completed_formats: list[str] = field(default_factory=list)
-    export_errors: list[str] = field(default_factory=list)
-    model_diagnostics: list[dict] = field(default_factory=list)
-    brand: str = ''
-    pdf_status: str = ''
-    pdf_report: str = ''
-    pdf_model: str = ''
-
-
 @traced('component.lookup', lambda part, api: {'part': safe_part(part)})
 def get_component_metadata(part: str, api: NetworkApi) -> dict:
     """Read part title, brand, stock, unit price and model name without model downloads."""
@@ -854,7 +792,7 @@ def download_part(part: str, options: Options, api: NetworkApi,
     store_url = f'https://item.szlcsc.com/{product_id}.html' if product_id else f'https://so.szlcsc.com/global.html?k={part}'
     result = Result(part, '失败', title=title, store_url=store_url)
     api.check_cancelled()
-    component_name = safe_filename(title or '未命名器件')
+    component_name = file_io.safe_filename(title or '未命名器件')
     folder = options.output_root() / f'{component_name}_{part}'
     model_folder = options.model_folder(folder)
     result.folder = str(folder)
@@ -876,7 +814,7 @@ def download_part(part: str, options: Options, api: NetworkApi,
         return result
     result.model = model.name if model else ''
 
-    basename = f'{part}_{safe_filename(model.name)}' if model else part
+    basename = f'{part}_{file_io.safe_filename(model.name)}' if model else part
     paths = {fmt: (folder / f'{component_name}.SchLib' if fmt == 'SCHLIB' else
                    folder / f'{component_name}.PcbLib' if fmt == 'PCBLIB' else
                    model_folder / f'{basename}.{fmt.lower()}') for fmt in options.formats if fmt not in KICAD_FORMATS}
@@ -971,7 +909,7 @@ def download_part(part: str, options: Options, api: NetworkApi,
                 else:
                     stage = 'write'
                     with log_context(format=fmt):
-                        atomic_write(path, payload)
+                        file_io.atomic_write(path, payload)
                     completed.append(fmt)
                     result.files.append(str(path))
                     result.folder = str(path.parent)
@@ -1194,7 +1132,7 @@ def _download_batch(parts, options, cancelled=None, progress=None, on_result=Non
             else:
                 if options.append_mode and path.exists():
                     raise DownloadError('目标库在处理期间已出现，请重新执行追加；保留当前文件')
-                atomic_write(path, payload)
+                file_io.atomic_write(path, payload)
             log_event('INFO', 'download.library_committed', format=fmt, mode='append' if fmt in originals else 'merge',
                       count=len(members), skipped=len(skipped), bytes=len(payload))
         except Cancelled:
@@ -1236,7 +1174,7 @@ def _download_batch(parts, options, cancelled=None, progress=None, on_result=Non
                 api.check_cancelled()
                 stage = 'write'
                 with log_context(part=safe_part(result.part), format=fmt):
-                    atomic_write(path, payload)
+                    file_io.atomic_write(path, payload)
                 tracker.advance(result.part, .96)
                 result.files.append(str(path))
                 result.folder = str(path.parent)

@@ -18,6 +18,7 @@ from lcsc3d.core.app_logging import close_logging
 from lcsc3d.services.backups import (backup_directory, create_backup, list_backups, prepare_restore,
                      restore_backup, clear_backups)
 from lcsc3d.core.errors import DownloadError, Cancelled
+from lcsc3d.core import file_io
 from qt_wait import wait_until
 
 
@@ -114,12 +115,12 @@ class BackupTests(unittest.TestCase):
                 prepare_restore(row.id, target)
 
     def test_cannot_write_backup_prevents_modification_and_incomplete_backup_is_removed(self):
-        original_write = backend.atomic_write
+        original_write = file_io.atomic_write
         def fail_metadata(path, payload):
             if path.name == 'metadata.json':
                 raise PermissionError('locked')
             original_write(path, payload)
-        with patch('lcsc3d.services.backend.atomic_write', side_effect=fail_metadata), self.assertRaises(PermissionError):
+        with patch('lcsc3d.core.file_io.atomic_write', side_effect=fail_metadata), self.assertRaises(PermissionError):
             commit_user_file(self.target, self.original, self.changed)
         self.assertEqual(self.target.read_bytes(), self.original)
         self.assertEqual(list(backup_directory().iterdir()), [])
@@ -127,12 +128,12 @@ class BackupTests(unittest.TestCase):
     def test_failed_restore_preserves_target_and_safety_backup(self):
         row = self.make_backup()
         plan = prepare_restore(row.id, self.target)
-        original_write = backend.atomic_write
+        original_write = file_io.atomic_write
         def fail_target(path, payload):
             if path == self.target:
                 raise PermissionError('locked')
             original_write(path, payload)
-        with patch('lcsc3d.services.backend.atomic_write', side_effect=fail_target), self.assertRaises(PermissionError):
+        with patch('lcsc3d.core.file_io.atomic_write', side_effect=fail_target), self.assertRaises(PermissionError):
             restore_backup(plan)
         self.assertEqual(self.target.read_bytes(), self.changed)
         self.assertEqual(len(list_backups()), 2)

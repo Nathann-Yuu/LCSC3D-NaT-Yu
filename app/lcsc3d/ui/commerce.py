@@ -8,7 +8,7 @@ from lcsc3d.core.i18n import text as tr, message as msg
 from lcsc3d.services.commerce import MAX_CART_QUANTITY
 from lcsc3d.ui.localized_widgets import QLabel, QPushButton, QTableWidget, QTableWidgetItem, QLineEdit, QComboBox
 from lcsc3d.ui.ui_components import surface
-from lcsc3d.ui.table_utils import FlexibleTable
+from lcsc3d.ui.table_utils import FlexibleTable, native_table, table_cell
 from lcsc3d.ui.pagination import PaginationBar
 from lcsc3d.ui.product_summary import ProductSummaryDelegate, set_product_summary
 
@@ -86,30 +86,6 @@ class PriceTierBox(QComboBox):
 
     def wheelEvent(self, event):
         event.ignore()
-
-
-def native_table(headers, stretch):
-    table = FlexibleTable(0, len(headers), stretch_column=stretch)
-    table.setHorizontalHeaderLabels([tr(title) for title in headers])
-    table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-    table.setSelectionBehavior(QAbstractItemView.SelectRows)
-    table.setSelectionMode(QAbstractItemView.SingleSelection)
-    table.setAlternatingRowColors(True)
-    table.setShowGrid(False)
-    table.setWordWrap(False)
-    table.verticalHeader().hide()
-    table.verticalHeader().setDefaultSectionSize(54)
-    table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
-    return table
-
-
-def table_cell(table, row, column, value, right=False):
-    item = QTableWidgetItem(str(value))
-    item.setToolTip(str(value))
-    if right:
-        item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-    table.setItem(row, column, item)
-    return item
 
 
 class CartPanel(QWidget):

@@ -8,7 +8,7 @@ from lcsc3d.core.errors import DownloadError
 from lcsc3d.eda.kicad import q
 from lcsc3d.eda.kicad_append import publish_files, read_bytes, read_target
 from lcsc3d.eda.kicad_sexpr import Document
-from lcsc3d.services.output_transaction import checked_path
+from lcsc3d.core.output_transaction import checked_path
 
 
 def read_project(path):

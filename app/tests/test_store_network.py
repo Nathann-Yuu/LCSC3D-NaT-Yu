@@ -101,27 +101,27 @@ class StoreNetworkTests(IsolatedDiagnostics):
 
         return LoopbackSession, requests
 
-    def test_incomplete_http_response_is_reported_for_qr_and_sms_without_retry(self):
+    def test_incomplete_http_response_is_reported_for_login_and_sms_without_retry(self):
         session_type, requests = self.start_broken_server('chunked')
-        for action in ('qr', 'sms'):
+        for action in ('password', 'sms'):
             client = StoreClient(session_type())
             with self.subTest(action=action), self.assertRaisesRegex(StoreError, '网络响应异常或不完整'):
-                if action == 'qr':
-                    client.start_qr()
+                if action == 'password':
+                    client.login_password('OFFLINE', 'fixture-password')
                 else:
                     client.send_sms('13800000000')
             self.assertIsNone(client.account)
-        self.assertEqual(requests, ['/api/cas/login/get-official-qrcode', '/api/cas/config/get-public-key'])
+        self.assertEqual(requests, ['/api/cas/config/get-public-key', '/api/cas/config/get-public-key'])
         entries = [json.loads(line) for line in self.log.read_text(encoding='utf-8').splitlines()]
         self.assertEqual([entry['error'] for entry in entries if entry['event'] == 'request.failed'],
                          ['IncompleteRead', 'IncompleteRead'])
         self.assertTrue(any(entry['event'] == 'login.sms_send.failed' for entry in entries))
-        self.assertTrue(any(entry['event'] == 'login.qr_create.failed' for entry in entries))
+        self.assertTrue(any(entry['event'] == 'login.password.failed' for entry in entries))
 
     def test_truncated_gzip_reply_has_a_specific_message(self):
         session_type, requests = self.start_broken_server('gzip')
         with self.assertRaisesRegex(StoreError, '压缩响应损坏或不完整'):
-            StoreClient(session_type()).start_qr()
+            StoreClient(session_type()).login_password('OFFLINE', 'fixture-password')
         self.assertEqual(len(requests), 1)
 
     def test_network_failures_identify_the_login_stage_and_hide_private_details(self):
@@ -138,9 +138,9 @@ class StoreNetworkTests(IsolatedDiagnostics):
             with self.subTest(error=type(error).__name__), \
                     patch.object(session.opener, 'open', side_effect=error) as opened, \
                     self.assertRaises(StoreError) as caught:
-                session.request(PASSPORT + '/api/cas/login/get-official-qrcode?code=' + sensitive,
+                session.request(PASSPORT + '/api/cas/login/with-password?code=' + sensitive,
                                 method='POST', data=b'{}')
-            self.assertIn('获取登录二维码失败', str(caught.exception))
+            self.assertIn('账号密码登录失败', str(caught.exception))
             self.assertIn(expected, str(caught.exception))
             self.assertNotIn(sensitive, str(caught.exception))
             self.assertEqual(opened.call_count, 1)

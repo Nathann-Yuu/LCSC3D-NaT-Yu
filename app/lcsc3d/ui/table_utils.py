@@ -1,7 +1,7 @@
 """Resizable table columns with a flexible default and explicit user overrides."""
 from PySide6.QtCore import QEvent, QTimer, Qt
-from PySide6.QtWidgets import QHeaderView, QWidget, QVBoxLayout
-from lcsc3d.ui.localized_widgets import QTableWidget
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QWidget, QVBoxLayout
+from lcsc3d.ui.localized_widgets import QTableWidget, QTableWidgetItem
 from lcsc3d.core.i18n import text as tr
 
 
@@ -65,3 +65,27 @@ class FlexibleTable(QTableWidget):
         self.fitting = True
         self.setColumnWidth(self.stretch_column, max(self.minimum_flexible_width, self.viewport().width() - other))
         self.fitting = False
+
+
+def native_table(headers, stretch):
+    table = FlexibleTable(0, len(headers), stretch_column=stretch)
+    table.setHorizontalHeaderLabels([str(tr(title)) for title in headers])
+    table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+    table.setSelectionBehavior(QAbstractItemView.SelectRows)
+    table.setSelectionMode(QAbstractItemView.SingleSelection)
+    table.setAlternatingRowColors(True)
+    table.setShowGrid(False)
+    table.setWordWrap(False)
+    table.verticalHeader().hide()
+    table.verticalHeader().setDefaultSectionSize(54)
+    table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+    return table
+
+
+def table_cell(table, row, column, value, right=False):
+    item = QTableWidgetItem(str(value))
+    item.setToolTip(str(value))
+    if right:
+        item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+    table.setItem(row, column, item)
+    return item

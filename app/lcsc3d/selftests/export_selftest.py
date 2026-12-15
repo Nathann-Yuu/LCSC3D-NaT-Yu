@@ -9,7 +9,7 @@ from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QApplication
 
 from lcsc3d.eda.altium import MergedLibrary
-from lcsc3d.services.backend import safe_filename
+from lcsc3d.core.file_io import safe_filename
 from lcsc3d.ui.export_targets import ExportTargetsDialog
 from lcsc3d.eda.library_merge import LibraryIndex
 

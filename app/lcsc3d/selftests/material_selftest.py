@@ -269,8 +269,8 @@ def start(window, folder):
             assert [Path(value).resolve() for value in selected] == [library.resolve()]
             report['file_picker_library_filter_and_selection'] = True
             login = LoginDialog(window)
-            login.show()  # Do not call begin(): no QR or account requests.
-            for index, name in enumerate(('qr', 'password', 'sms')):
+            login.show()  # Do not call begin(): no account requests.
+            for index, name in enumerate(('choose', 'password', 'sms')):
                 login.login_tabs.setCurrentIndex(index)
                 capture(window, 'login-' + name)
             login.reject()

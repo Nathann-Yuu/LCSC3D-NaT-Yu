@@ -1,0 +1,429 @@
+"""Native LCSC account login flow with password and SMS verification pages."""
+from __future__ import annotations
+
+import time
+
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
+
+from lcsc3d.core.app_logging import log_event
+from lcsc3d.core.i18n import text as ui_text
+from lcsc3d.core.versions import APP_NAME
+from lcsc3d.services.store import StoreClient
+from lcsc3d.services.store_common import CaptchaRequired, StoreError
+from lcsc3d.ui.branding import BrandLogo
+from lcsc3d.ui.jobs import Jobs
+from lcsc3d.ui.localized_widgets import QCheckBox, QDialog, QLabel, QLineEdit, QPushButton
+from lcsc3d.ui.store_images import ProductImage
+
+
+def _label(value='', role=None, *, wrap=True):
+    label = QLabel(value)
+    label.setTextFormat(Qt.PlainText)
+    label.setWordWrap(wrap)
+    if role:
+        label.setObjectName(role)
+    return label
+
+
+class LoginDialog(QDialog):
+    logged_in = Signal(object)
+    activity_finished = Signal()
+
+    def __init__(self, parent, client_factory=StoreClient):
+        super().__init__(parent)
+        self.factory = client_factory
+        self.jobs = Jobs(self)
+        self.jobs.idle.connect(self.activity_finished)
+        self.active = False
+        self.client = None
+        self.credential_busy = False
+        self.pending_action = ''
+        self.captcha_scene, self.captcha_ticket_code = '', ''
+        self.sms_sent_phone = ''
+        self.sms_expires_at = 0
+        self.setWindowTitle(ui_text('登录立创商城'))
+        self.setObjectName('loginDialog')
+        self.setWindowModality(Qt.WindowModal)
+        self.resize(960, 640)
+        self.setMinimumSize(720, 540)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(24, 16, 24, 16)
+        outer.setSpacing(0)
+        outer.addStretch(1)
+        card_row = QHBoxLayout()
+        card_row.addStretch(1)
+        card = QFrame()
+        card.setObjectName('loginCard')
+        card.setMinimumWidth(620)
+        card.setMinimumHeight(520)
+        card.setMaximumWidth(880)
+        card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        card_layout = QHBoxLayout(card)
+        card_layout.setContentsMargins(0, 0, 0, 0)
+        card_layout.setSpacing(0)
+        card_row.addWidget(card, 4)
+        card_row.addStretch(1)
+        outer.addLayout(card_row, 1)
+        outer.addStretch(1)
+
+        sidebar = QFrame()
+        sidebar.setObjectName('loginSidebar')
+        sidebar.setFixedWidth(264)
+        side = QVBoxLayout(sidebar)
+        side.setContentsMargins(28, 28, 24, 24)
+        side.setSpacing(12)
+        side.addWidget(BrandLogo())
+        side.addSpacing(8)
+        brand_title = _label(APP_NAME, 'loginBrandTitle')
+        side.addWidget(brand_title)
+        side.addWidget(_label(ui_text('连接你的元件收藏'), 'muted'))
+        side.addSpacing(18)
+        side.addWidget(_label(ui_text('同步账号收藏\n批量导入下载列表\n安全保存登录状态'), 'loginFeature'))
+        side.addStretch(1)
+        side.addWidget(_label(ui_text('使用立创商城官方账号登录'), 'muted'))
+        card_layout.addWidget(sidebar)
+
+        panel = QFrame()
+        panel.setObjectName('loginPanel')
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(34, 28, 34, 24)
+        layout.setSpacing(14)
+        self.login_tabs = QStackedWidget()
+        self.login_tabs.setObjectName('loginPages')
+
+        # Page 0: choose login method. The official public-account QR is not a
+        # direct account login, so only the two verifiable native flows remain.
+        choose_page = QWidget()
+        choose = QVBoxLayout(choose_page)
+        choose.setContentsMargins(0, 0, 0, 0)
+        choose.setSpacing(14)
+        choose.addWidget(_label(ui_text('登录立创商城'), 'loginTitle'))
+        choose.addWidget(_label(ui_text('选择一种方式登录你的立创商城账号'), 'muted'))
+        choose.addSpacing(10)
+        password_choice = QFrame()
+        password_choice.setObjectName('loginChoiceCard')
+        password_box = QVBoxLayout(password_choice)
+        password_box.setContentsMargins(0, 0, 0, 0)
+        password_box.setSpacing(4)
+        self.password_mode_button = QPushButton(ui_text('账号密码登录'))
+        self.password_mode_button.setObjectName('loginChoice')
+        self.password_mode_button.clicked.connect(lambda: self.login_tabs.setCurrentIndex(1))
+        password_box.addWidget(self.password_mode_button)
+        password_box.addWidget(_label(ui_text('使用手机号 / 客户编号 / 邮箱和密码登录'), 'muted'))
+        choose.addWidget(password_choice)
+        sms_choice = QFrame()
+        sms_choice.setObjectName('loginChoiceCard')
+        sms_box = QVBoxLayout(sms_choice)
+        sms_box.setContentsMargins(0, 0, 0, 0)
+        sms_box.setSpacing(4)
+        self.sms_mode_button = QPushButton(ui_text('手机验证码登录'))
+        self.sms_mode_button.setObjectName('loginChoice')
+        self.sms_mode_button.clicked.connect(lambda: self.login_tabs.setCurrentIndex(2))
+        sms_box.addWidget(self.sms_mode_button)
+        sms_box.addWidget(_label(ui_text('使用绑定账号的手机号码，通过短信验证码登录'), 'muted'))
+        choose.addWidget(sms_choice)
+        choose.addStretch(1)
+        self.login_tabs.addWidget(choose_page)
+
+        # Page 1: account and password.
+        password_page = QWidget()
+        password_layout = QVBoxLayout(password_page)
+        password_layout.setContentsMargins(0, 0, 0, 0)
+        password_layout.setSpacing(10)
+        password_head = QHBoxLayout()
+        self.password_back_button = QPushButton(ui_text('‹ 其他登录方式'))
+        self.password_back_button.setProperty('variant', 'text')
+        self.password_back_button.clicked.connect(lambda: self.login_tabs.setCurrentIndex(0))
+        password_head.addWidget(self.password_back_button)
+        password_head.addStretch(1)
+        password_layout.addLayout(password_head)
+        password_layout.addWidget(_label(ui_text('账号密码登录'), 'loginTitle'))
+        password_layout.addWidget(_label(ui_text('使用立创商城账号和密码登录'), 'muted'))
+        password_layout.addSpacing(4)
+        password_layout.addWidget(_label(ui_text('账号'), 'loginFieldLabel'))
+        self.account_input = QLineEdit()
+        self.account_input.setMaxLength(160)
+        self.account_input.setPlaceholderText(ui_text('手机号 / 客户编号 / 邮箱'))
+        self.account_input.returnPressed.connect(lambda: self.password_input.setFocus())
+        password_layout.addWidget(self.account_input)
+        password_layout.addWidget(_label(ui_text('密码'), 'loginFieldLabel'))
+        self.password_input = QLineEdit()
+        self.password_input.setMaxLength(128)
+        self.password_input.setEchoMode(QLineEdit.Password)
+        self.password_input.setPlaceholderText(ui_text('请输入登录密码'))
+        self.password_input.returnPressed.connect(self.submit_password)
+        password_layout.addWidget(self.password_input)
+        self.password_visible = QCheckBox(ui_text('显示密码'))
+        self.password_visible.toggled.connect(
+            lambda checked: self.password_input.setEchoMode(QLineEdit.Normal if checked else QLineEdit.Password))
+        password_layout.addWidget(self.password_visible)
+        password_layout.addSpacing(2)
+        self.password_submit = QPushButton(ui_text('登录'))
+        self.password_submit.setObjectName('primary')
+        self.password_submit.setMinimumHeight(36)
+        self.password_submit.clicked.connect(self.submit_password)
+        password_layout.addWidget(self.password_submit)
+        password_layout.addStretch(1)
+        self.login_tabs.addWidget(password_page)
+
+        # Page 2: phone number and SMS code.
+        sms_page = QWidget()
+        sms_layout = QVBoxLayout(sms_page)
+        sms_layout.setContentsMargins(0, 0, 0, 0)
+        sms_layout.setSpacing(10)
+        sms_head = QHBoxLayout()
+        self.sms_back_button = QPushButton(ui_text('‹ 其他登录方式'))
+        self.sms_back_button.setProperty('variant', 'text')
+        self.sms_back_button.clicked.connect(lambda: self.login_tabs.setCurrentIndex(0))
+        sms_head.addWidget(self.sms_back_button)
+        sms_head.addStretch(1)
+        sms_layout.addLayout(sms_head)
+        sms_layout.addWidget(_label(ui_text('手机验证码登录'), 'loginTitle'))
+        sms_layout.addWidget(_label(ui_text('使用绑定账号的手机号码通过短信登录'), 'muted'))
+        sms_layout.addSpacing(4)
+        sms_layout.addWidget(_label(ui_text('手机号码'), 'loginFieldLabel'))
+        self.phone_input = QLineEdit()
+        self.phone_input.setMaxLength(20)
+        self.phone_input.setPlaceholderText(ui_text('请输入绑定账号的手机号码'))
+        self.phone_input.returnPressed.connect(lambda: self.sms_input.setFocus())
+        sms_layout.addWidget(self.phone_input)
+        sms_layout.addWidget(_label(ui_text('短信验证码'), 'loginFieldLabel'))
+        code_row = QHBoxLayout()
+        code_row.setSpacing(8)
+        self.sms_input = QLineEdit()
+        self.sms_input.setMaxLength(8)
+        self.sms_input.setPlaceholderText(ui_text('请输入收到的验证码'))
+        self.sms_input.returnPressed.connect(self.submit_sms)
+        code_row.addWidget(self.sms_input, 1)
+        self.sms_send_button = QPushButton(ui_text('获取验证码'))
+        self.sms_send_button.setMinimumWidth(108)
+        self.sms_send_button.clicked.connect(lambda: self.credential_action('sms-send'))
+        code_row.addWidget(self.sms_send_button)
+        sms_layout.addLayout(code_row)
+        sms_layout.addSpacing(2)
+        self.sms_submit = QPushButton(ui_text('登录'))
+        self.sms_submit.setObjectName('primary')
+        self.sms_submit.setMinimumHeight(36)
+        self.sms_submit.clicked.connect(self.submit_sms)
+        sms_layout.addWidget(self.sms_submit)
+        sms_layout.addStretch(1)
+        self.login_tabs.addWidget(sms_page)
+        layout.addWidget(self.login_tabs, 1)
+
+        self.captcha_panel = QFrame()
+        self.captcha_panel.setObjectName('captchaPanel')
+        captcha_layout = QVBoxLayout(self.captcha_panel)
+        captcha_layout.setContentsMargins(10, 8, 10, 10)
+        captcha_layout.setSpacing(6)
+        captcha_layout.addWidget(_label(ui_text('图片验证码'), 'loginFieldLabel'))
+        captcha_row = QHBoxLayout()
+        captcha_row.setSpacing(8)
+        self.captcha_image_label = ProductImage()
+        self.captcha_image_label.setFixedSize(170, 64)
+        self.captcha_image_label.clicked.connect(self.refresh_captcha)
+        captcha_row.addWidget(self.captcha_image_label)
+        self.captcha_input = QLineEdit()
+        self.captcha_input.setMaxLength(12)
+        self.captcha_input.setPlaceholderText(ui_text('输入图中字符'))
+        self.captcha_input.returnPressed.connect(self.verify_captcha)
+        captcha_row.addWidget(self.captcha_input, 1)
+        self.captcha_refresh = QPushButton(ui_text('换一张'))
+        self.captcha_refresh.clicked.connect(self.refresh_captcha)
+        captcha_row.addWidget(self.captcha_refresh)
+        captcha_layout.addLayout(captcha_row)
+        self.captcha_verify_button = QPushButton(ui_text('验证并继续'))
+        self.captcha_verify_button.clicked.connect(self.verify_captcha)
+        captcha_layout.addWidget(self.captcha_verify_button)
+        self.captcha_panel.hide()
+        layout.addWidget(self.captcha_panel)
+
+        self.status = _label('')
+        self.status.setObjectName('loginStatus')
+        self.status.setMinimumHeight(38)
+        layout.addWidget(self.status)
+        footer = QHBoxLayout()
+        footer.setSpacing(8)
+        self.remember_box = QCheckBox(ui_text('记住登录，下次启动自动恢复'))
+        self.remember_box.setChecked(True)
+        footer.addWidget(self.remember_box)
+        footer.addStretch(1)
+        cancel = QPushButton(ui_text('取消'))
+        cancel.clicked.connect(self.reject)
+        footer.addWidget(cancel)
+        layout.addLayout(footer)
+        card_layout.addWidget(panel, 1)
+
+        self.sms_cooldown = QTimer(self)
+        self.sms_cooldown.setInterval(1000)
+        self.sms_cooldown.timeout.connect(self.tick_sms)
+        self.login_tabs.currentChanged.connect(self.mode_changed)
+
+    def begin(self):
+        self.active = True
+        self.jobs.cancel_all()
+        self.sms_cooldown.stop()
+        self.client = self.factory()
+        self.pending_action = ''
+        self.captcha_scene = ''
+        self.captcha_ticket_code = ''
+        self.captcha_panel.hide()
+        self.sms_sent_phone = ''
+        self.sms_expires_at = 0
+        self.phone_input.setReadOnly(False)
+        self.password_visible.setChecked(False)
+        self.set_credential_busy(False)
+        index = self.login_tabs.currentIndex()
+        self.status.setText(ui_text('请选择登录方式。') if index == 0 else
+                            ui_text('输入账号和密码后登录。') if index == 1 else ui_text('获取短信验证码后登录。'))
+
+    def mode_changed(self):
+        self.password_input.clear()
+        self.sms_input.clear()
+        self.captcha_input.clear()
+        if self.active:
+            self.begin()
+
+    def set_credential_busy(self, busy):
+        self.credential_busy = busy
+        for widget in (self.password_mode_button, self.sms_mode_button, self.account_input, self.password_input,
+                       self.password_visible, self.phone_input, self.sms_input):
+            widget.setEnabled(not busy)
+        self.password_submit.setEnabled(not busy)
+        self.sms_submit.setEnabled(not busy)
+        self.captcha_verify_button.setEnabled(not busy)
+        self.captcha_refresh.setEnabled(not busy)
+        self.remember_box.setEnabled(not busy)
+        self.tick_sms()
+
+    def submit_password(self):
+        self.credential_action('password')
+
+    def submit_sms(self):
+        if not self.sms_sent_phone:
+            self.status.setText(ui_text('请先点击「获取验证码」。'))
+            return
+        self.credential_action('sms-login')
+
+    def credential_action(self, action, captcha_ticket=''):
+        if not self.active or self.credential_busy:
+            return
+        client, remember = self.client, self.remember_box.isChecked()
+        username, password = self.account_input.text(), self.password_input.text()
+        phone, code = self.phone_input.text(), self.sms_input.text()
+        if action == 'password' and (not username.strip() or not password):
+            self.status.setText(ui_text('请输入账号和密码。'))
+            return
+        if action.startswith('sms'):
+            try:
+                phone = client._phone_number(phone)
+            except StoreError as error:
+                self.status.setText(str(error))
+                return
+            if action == 'sms-send' and time.monotonic() < self.sms_expires_at:
+                return
+            if action == 'sms-login' and phone != self.sms_sent_phone:
+                self.status.setText(ui_text('手机号已修改，请重新获取验证码。'))
+                return
+        self.pending_action = action
+        self.set_credential_busy(True)
+        self.status.setText(ui_text('正在发送短信验证码…') if action == 'sms-send' else ui_text('正在验证账号并登录商城…'))
+        if action == 'password':
+            operation = lambda stop, progress: client.login_password(username, password, stop, remember=remember, captcha_ticket=captcha_ticket)
+        elif action == 'sms-send':
+            operation = lambda stop, progress: client.send_sms(phone, stop, captcha_ticket=captcha_ticket)
+        else:
+            operation = lambda stop, progress: client.login_sms(phone, code, stop, remember=remember, captcha_ticket=captcha_ticket)
+        success = (lambda value: self.sms_sent(phone)) if action == 'sms-send' else (lambda account: self.success(client))
+        self.jobs.start('credential', operation, success, self.failed)
+
+    def sms_sent(self, phone):
+        self.pending_action = ''
+        self.captcha_panel.hide()
+        self.sms_sent_phone = phone
+        self.sms_expires_at = time.monotonic() + 60
+        self.set_credential_busy(False)
+        self.phone_input.setReadOnly(True)
+        self.sms_cooldown.start()
+        self.tick_sms()
+        self.status.setText(ui_text('短信已发送，请输入收到的验证码。'))
+        self.sms_input.setFocus()
+
+    def tick_sms(self):
+        seconds = max(0, int(self.sms_expires_at - time.monotonic()) + 1) if self.sms_expires_at else 0
+        self.sms_send_button.setText(ui_text('{0} 秒后重试').format(seconds) if seconds else ui_text('获取验证码'))
+        self.sms_send_button.setEnabled(not self.credential_busy and seconds == 0)
+        if not seconds:
+            self.phone_input.setReadOnly(False)
+            self.sms_cooldown.stop()
+
+    def refresh_captcha(self):
+        if not self.active or not self.captcha_scene or self.credential_busy:
+            return
+        self.captcha_ticket_code = ''
+        self.captcha_input.clear()
+        self.captcha_image_label.clear()
+        self.captcha_image_label.setText(ui_text('正在加载…'))
+        client, scene = self.client, self.captcha_scene
+        self.jobs.start('captcha', lambda stop, progress: client.captcha_image(scene, stop), self.captcha_loaded, self.failed)
+
+    def captcha_loaded(self, value):
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(value['image']):
+            log_event('ERROR', 'login.captcha_image_decode_failed', bytes=len(value['image']))
+            self.status.setText(ui_text('验证码图片加载失败，请点击「换一张」。'))
+            return
+        self.captcha_ticket_code = value['ticket_code']
+        self.captcha_image_label.set_image(pixmap)
+        self.captcha_input.setFocus()
+
+    def verify_captcha(self):
+        if not self.captcha_ticket_code or not self.captcha_input.text().strip() or self.credential_busy:
+            self.status.setText(ui_text('请输入图片验证码。'))
+            return
+        self.set_credential_busy(True)
+        client, scene, ticket, code = self.client, self.captcha_scene, self.captcha_ticket_code, self.captcha_input.text()
+        self.jobs.start('captcha-check', lambda stop, progress: client.check_captcha(scene, ticket, code, stop),
+                        self.captcha_verified, self.failed)
+
+    def captcha_verified(self, ticket):
+        self.set_credential_busy(False)
+        self.captcha_panel.hide()
+        self.credential_action(self.pending_action, ticket)
+
+    def success(self, client):
+        if not self.active:
+            return
+        self.logged_in.emit(client)
+        self.accept()
+
+    def failed(self, error):
+        self.set_credential_busy(False)
+        self.status.setText(str(error))
+        self.remember_box.setEnabled(True)
+        if isinstance(error, CaptchaRequired):
+            self.captcha_scene = error.scene
+            self.captcha_panel.show()
+            self.refresh_captcha()
+
+    def done(self, result):
+        self.active = False
+        self.sms_cooldown.stop()
+        self.jobs.cancel_all()
+        self.password_input.clear()
+        self.account_input.clear()
+        self.phone_input.clear()
+        self.sms_input.clear()
+        self.captcha_input.clear()
+        self.captcha_ticket_code = ''
+        self.sms_sent_phone = ''
+        self.pending_action = ''
+        self.client = None
+        self.set_credential_busy(False)
+        super().done(result)
+
+    def closeEvent(self, event):
+        self.reject()
+        event.accept()

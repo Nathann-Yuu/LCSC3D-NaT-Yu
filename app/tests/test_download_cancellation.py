@@ -7,8 +7,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lcsc3d.services import backend
-from lcsc3d.services.output_transaction import OutputTransaction, BatchCancellation
+from lcsc3d.core.output_transaction import OutputTransaction, BatchCancellation
 from lcsc3d.core import app_logging as logs
+from lcsc3d.core import file_io
 from lcsc3d.eda import kicad_export
 from test_export_modes import ExportFixture
 
@@ -54,11 +55,11 @@ class DownloadCancellationTests(ExportFixture):
             if path.is_file():
                 path.write_bytes(b'previous user file')
         before = snapshot(root)
-        original = backend.atomic_write
+        original = file_io.atomic_write
         def write(path, payload):
             original(path, payload)
             self.api.cancelled.set()
-        with patch.object(backend, 'atomic_write', side_effect=write):
+        with patch.object(file_io, 'atomic_write', side_effect=write):
             self.assert_cancelled(self.run_batch(options))
         self.assertEqual(snapshot(root), before)
 
@@ -76,14 +77,14 @@ class DownloadCancellationTests(ExportFixture):
                     keep_schlib=keep, keep_pcblib=keep, keep_individual=keep,
                     bind_3d_models=False, **kwargs)
                 before = snapshot(root)
-                original = backend.atomic_write
+                original = file_io.atomic_write
                 written = []
                 def write(path, payload):
                     original(path, payload)
                     if Path(path).is_relative_to(root):
                         written.append(path)
                         self.api.cancelled.set()
-                with patch.object(backend, 'atomic_write', side_effect=write):
+                with patch.object(file_io, 'atomic_write', side_effect=write):
                     self.assert_cancelled(self.run_batch(options))
                 self.assertTrue(written)
                 self.assertEqual(snapshot(root), before)
@@ -125,12 +126,12 @@ class DownloadCancellationTests(ExportFixture):
                                   project_path=str(project), import_existing_to_project=True,
                                   bind_3d_models=False, **targets)
         before = snapshot(root)
-        original = backend.atomic_write
+        original = file_io.atomic_write
         def write(path, payload):
             original(path, payload)
             if Path(path) == project:
                 self.api.cancelled.set()
-        with patch.object(backend, 'atomic_write', side_effect=write):
+        with patch.object(file_io, 'atomic_write', side_effect=write):
             self.assert_cancelled(self.run_batch(options))
         self.assertTrue(self.api.cancelled.is_set())
         self.assertEqual(snapshot(root), before)
@@ -143,14 +144,14 @@ class DownloadCancellationTests(ExportFixture):
                 formats = ('PCBLIB',) if target == 'ad' else ('KICAD_FOOTPRINT',)
                 options = backend.Options(root, formats, bind_3d_models=True,
                     kicad_3d_mode='external' if target == 'external' else 'embedded')
-                original = backend.atomic_write if target == 'ad' else kicad_export.commit_library
+                original = file_io.atomic_write if target == 'ad' else kicad_export.commit_library
                 captured = []
                 def commit(*args, **kwargs):
                     result = original(*args, **kwargs)
                     captured.extend(p.suffix for p in root.rglob('*') if p.is_file())
                     self.api.cancelled.set()
                     return result
-                module, name = (backend, 'atomic_write') if target == 'ad' else (kicad_export, 'commit_library')
+                module, name = (file_io, 'atomic_write') if target == 'ad' else (kicad_export, 'commit_library')
                 with patch.object(module, name, side_effect=commit):
                     self.assert_cancelled(self.run_batch(options))
                 self.assertTrue(captured)
@@ -161,7 +162,7 @@ class DownloadCancellationTests(ExportFixture):
     def test_external_file_added_to_new_directory_is_not_deleted(self):
         root = self.root / 'new-output'
         with OutputTransaction() as transaction:
-            backend.atomic_write(root / 'component.step', b'batch model')
+            file_io.atomic_write(root / 'component.step', b'batch model')
             (root / 'user.txt').write_bytes(b'external note')
             self.assertEqual(transaction.rollback(), [root])
         self.assertEqual(snapshot(root), {'user.txt': b'external note'})
@@ -170,30 +171,31 @@ class DownloadCancellationTests(ExportFixture):
         path = self.root / 'original.step'
         path.write_bytes(b'original')
         with OutputTransaction() as transaction:
-            backend.atomic_write(path, b'new')
+            file_io.atomic_write(path, b'new')
             transaction.files[path]['backup'].write_bytes(b'corrupt')
             self.assertEqual(transaction.rollback(), [path])
         self.assertEqual(path.read_bytes(), b'new')
 
     def test_external_edit_during_write_is_not_adopted_as_batch_content(self):
         path = self.root / 'output.step'
-        original = backend.replace_file
+        from lcsc3d.core import file_io
+        original = file_io.replace_file
         def replace(source, target):
             original(source, target)
             Path(target).write_bytes(b'external edit')
         with OutputTransaction() as transaction:
-            with patch.object(backend, 'replace_file', side_effect=replace):
-                backend.atomic_write(path, b'batch data')
+            with patch.object(file_io, 'replace_file', side_effect=replace):
+                file_io.atomic_write(path, b'batch data')
             self.assertEqual(transaction.rollback(), [path])
         self.assertEqual(path.read_bytes(), b'external edit')
 
     def test_external_edit_between_writes_is_not_overwritten_or_deleted(self):
         path = self.root / 'output.step'
         with OutputTransaction() as transaction:
-            backend.atomic_write(path, b'first batch write')
+            file_io.atomic_write(path, b'first batch write')
             path.write_bytes(b'external edit')
             with self.assertRaises(OSError):
-                backend.atomic_write(path, b'second batch write')
+                file_io.atomic_write(path, b'second batch write')
             self.assertEqual(transaction.rollback(), [path])
         self.assertEqual(path.read_bytes(), b'external edit')
 
@@ -234,8 +236,8 @@ class DownloadCancellationTests(ExportFixture):
         path = self.root / 'previous.step'
         path.write_bytes(b'original')
         with OutputTransaction() as transaction:
-            backend.atomic_write(path, b'new')
-            with patch('lcsc3d.services.output_transaction.replace_file', side_effect=PermissionError('private path')):
+            file_io.atomic_write(path, b'new')
+            with patch('lcsc3d.core.output_transaction.replace_file', side_effect=PermissionError('private path')):
                 self.assertEqual(transaction.rollback(), [path])
             self.assertEqual(transaction.files[path]['backup'].read_bytes(), b'original')
             recovery = transaction.recovery
@@ -244,10 +246,11 @@ class DownloadCancellationTests(ExportFixture):
     def test_write_error_before_publication_does_not_remove_original(self):
         path = self.root / 'original.step'
         path.write_bytes(b'original')
+        from lcsc3d.core import file_io
         with OutputTransaction() as transaction:
-            with patch.object(backend, 'replace_file', side_effect=OSError('write failed')):
+            with patch.object(file_io, 'replace_file', side_effect=OSError('write failed')):
                 with self.assertRaises(OSError):
-                    backend.atomic_write(path, b'new')
+                    file_io.atomic_write(path, b'new')
             self.assertFalse(transaction.rollback())
         self.assertEqual(path.read_bytes(), b'original')
 
@@ -257,9 +260,9 @@ class DownloadCancellationTests(ExportFixture):
         old = root / 'old.step'
         old.write_bytes(b'original')
         with OutputTransaction() as transaction:
-            backend.atomic_write(old, b'first')
-            backend.atomic_write(old, b'second')
-            backend.atomic_write(root / 'new/sub/file.obj', b'new model')
+            file_io.atomic_write(old, b'first')
+            file_io.atomic_write(old, b'second')
+            file_io.atomic_write(root / 'new/sub/file.obj', b'new model')
             self.assertFalse(transaction.rollback())
         self.assertEqual(snapshot(root), {'old.step': b'original'})
         self.assertFalse((root / 'new').exists())

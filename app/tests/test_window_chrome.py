@@ -252,14 +252,17 @@ class WindowChromeTests(unittest.TestCase):
             point = widget.mapTo(w, widget.rect().center())
             return hit(rect.left + round(point.x() * ratio), rect.top + round(point.y() * ratio))
 
-        self.assertEqual(widget_hit(w.page_caption), 2)
+        title_point = w.title_bar.mapTo(w, w.title_bar.rect().center())
+        self.assertEqual(hit(rect.left + round(title_point.x() * ratio),
+                             rect.top + round(title_point.y() * ratio)), 2)
         for widget in (w.account_button, w.theme_button, w.title_bar.maximize_button, w.title_bar.close_button, w.input):
             self.assertEqual(widget_hit(widget), 1)
-        # A long page title or a live theme change must not turn buttons into a drag region.
+        # A live theme change must not turn title-bar buttons into a drag region.
         w.open_settings()
         self.settle()
-        self.assertEqual(widget_hit(w.back_button), 1)
-        self.assertEqual(widget_hit(w.page_caption), 2)
+        self.assertEqual(hit(rect.left + round(title_point.x() * ratio),
+                             rect.top + round(title_point.y() * ratio)), 2)
+        self.assertEqual(widget_hit(w.theme_button), 1)
 
 
 if __name__ == '__main__':

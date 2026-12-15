@@ -1,39 +1,16 @@
 """Versioned library/project backups, explicit restoration and bounded cleanup."""
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import hashlib
 import json
 from pathlib import Path
 import re
-import threading
-import uuid
 
-from lcsc3d.core.app_paths import data_directory
 from lcsc3d.core.app_logging import log_event, record_error
+from lcsc3d.core.backup import (SUFFIXES, MAX_BYTES, LOCK, backup_suffix, backup_directory, linked, digest,
+                                create_backup)
 from lcsc3d.core.errors import DownloadError
 from lcsc3d.core.i18n import text as ui_text
-
-SUFFIXES = {'.schlib', '.pcblib', '.prjpcb', '.kicad_sym', '.kicad_mod', '.kicad_pro',
-            '.sym-lib-table', '.fp-lib-table'}
-MAX_BYTES = 512 * 1024 * 1024
-LOCK = threading.RLock()
-
-
-def backup_suffix(path):
-    name = path.name.lower()
-    return '.' + name if name in ('sym-lib-table', 'fp-lib-table') else path.suffix.lower()
-
-
-def backup_directory():
-    return data_directory() / 'backups'
-
-
-def linked(path):
-    return path.is_symlink() or path.is_junction()
-
-
-def digest(payload):
-    return hashlib.sha256(payload).hexdigest()
+from lcsc3d.core import file_io
 
 
 def read_payload(path):
@@ -109,39 +86,6 @@ def list_backups():
     return sorted(result, key=lambda row: (row.created, row.id), reverse=True)
 
 
-def create_backup(path, payload, *, reason='automatic'):
-    from lcsc3d.services.backend import atomic_write
-    from lcsc3d.services.output_transaction import suspend_output_tracking
-    path = Path(path).resolve()
-    if backup_suffix(path) not in SUFFIXES or len(payload) > MAX_BYTES:
-        raise DownloadError(ui_text('仅支持备份不超过 512 MiB 的 AD / KiCad 元件库、工程和工程库表文件。'))
-    root = backup_directory()
-    if linked(root):
-        raise DownloadError(ui_text('备份目录不能是链接，请检查应用数据目录。'))
-    with LOCK:
-        root.mkdir(parents=True, exist_ok=True)
-        key = uuid.uuid4().hex
-        stage, destination = root / ('.pending-' + key), root / key
-        stage.mkdir()
-        data = stage / ('original' + backup_suffix(path))
-        metadata = stage / 'metadata.json'
-        try:
-            with suspend_output_tracking():
-                atomic_write(data, payload)
-            value = dict(version=1, original_path=str(path), created=datetime.now(timezone.utc).isoformat(),
-                         size=len(payload), sha256=digest(payload), reason=reason)
-            with suspend_output_tracking():
-                atomic_write(metadata, json.dumps(value, ensure_ascii=False, indent=2).encode('utf-8'))
-            stage.rename(destination)
-        finally:
-            if stage.exists():
-                data.unlink(missing_ok=True)
-                metadata.unlink(missing_ok=True)
-                stage.rmdir()
-        log_event('INFO', 'backup.created', format=path.suffix.lower(), bytes=len(payload), reason=reason)
-        return destination / data.name
-
-
 def get_backup(key):
     row = next((row for row in list_backups() if row.id == key), None)
     if row is None or row.error:
@@ -201,7 +145,6 @@ def prepare_restore(key, target):
 
 
 def restore_backup(plan):
-    from lcsc3d.services.backend import atomic_write
     with LOCK:
         row = get_backup(plan.backup_id)
         payload = verified_payload(row)
@@ -216,7 +159,7 @@ def restore_backup(plan):
         current = target_payload(plan.target)
         if current != original:
             raise DownloadError(ui_text('目标文件在确认后已变化，请重新确认；未覆盖当前文件。'))
-        atomic_write(plan.target, payload)
+        file_io.atomic_write(plan.target, payload)
         log_event('INFO', 'backup.restored', format=plan.target.suffix.lower(), bytes=len(payload), backed_up=safety is not None)
         return dict(path=str(plan.target), changed=True, safety_backup=str(safety) if safety else '')
 

@@ -19,7 +19,7 @@ from urllib.parse import quote, urljoin, urlsplit
 import urllib3
 from urllib3.util import Retry, Timeout
 
-from lcsc3d.services.backend import connection_pool
+from lcsc3d.services.http import connection_pool
 from lcsc3d.core.errors import Cancelled
 from lcsc3d.core.versions import APP_NAME, UpdateError, version_order, version_tuple
 from lcsc3d.core.app_settings import proxy_for_url, proxy_mode, initial_log_level

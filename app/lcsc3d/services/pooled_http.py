@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 import urllib3
 from urllib3.util import Timeout
 
-from lcsc3d.services.backend import connection_pool
+from lcsc3d.services.http import connection_pool
 
 
 def translate_error(error):

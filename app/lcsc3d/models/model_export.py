@@ -2,7 +2,7 @@
 from dataclasses import replace
 import hashlib
 
-from lcsc3d.eda.eda_ir import D, ModelAsset, Diagnostic
+from lcsc3d.domain import D, ModelAsset, Diagnostic
 from lcsc3d.core.errors import DownloadError, Cancelled
 from lcsc3d.models.model3d import ModelReference
 from lcsc3d.models.model_geometry import rotation_zxy

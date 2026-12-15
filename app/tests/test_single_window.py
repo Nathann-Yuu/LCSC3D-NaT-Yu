@@ -112,7 +112,7 @@ class SingleWindowTests(unittest.TestCase):
         w.open_account()
         self.assertIs(w._page_host.current_page(), w.favorites_dialog.login_dialog)
         self.assert_one_window()
-        w.back_button.click()
+        w._page_host.back()
         w.configure_export_targets()
         self.assert_one_window()
         w.export_dialog.reject()

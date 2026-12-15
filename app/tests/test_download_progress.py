@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -190,7 +191,9 @@ class ProgressTests(unittest.TestCase):
             self.assertNotEqual(w.progress_bar.target, 9900)
             self.assertNotEqual(getattr(w.results.get('C2040'), 'status', ''), '已取消')
             self.assertTrue(w.worker.wait(3000))
-            QTest.qWait(400)
+            deadline = time.monotonic() + 3
+            while w.progress_bar.value() != 10000 and time.monotonic() < deadline:
+                QTest.qWait(20)
             self.assertEqual(w.results['C2040'].status, '成功')
             self.assertEqual(w.progress_bar.value(), 10000)
         self.assertFalse(w.batch_running)

@@ -11,7 +11,7 @@ import tempfile
 from lcsc3d.core.app_paths import temporary_directory, replace_file
 from lcsc3d.core.errors import DownloadError
 from lcsc3d.core.app_logging import log_event, traced
-from lcsc3d.services.output_transaction import output_change, output_directory_removal
+from lcsc3d.core.output_transaction import output_change, output_directory_removal
 
 
 def _move_new(source, target):

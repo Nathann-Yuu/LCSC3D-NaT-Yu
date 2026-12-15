@@ -155,7 +155,7 @@ class DiagnosticTests(unittest.TestCase):
     def test_file_permission_failure_is_distinct_from_conversion_failure(self):
         api = FakeApi(step=STEP)
         with patch('lcsc3d.services.backend.model_reference', return_value=SimpleNamespace(name='model', uuid='synthetic')), \
-                patch('lcsc3d.services.backend.replace_file', side_effect=PermissionError(errno.EACCES, 'PRIVATE-directory')):
+                patch('lcsc3d.core.file_io.replace_file', side_effect=PermissionError(errno.EACCES, 'PRIVATE-directory')):
             result = backend.download_part('C2040', backend.Options(self.directory, ('STEP',), bind_3d_models=False), api)
         self.assertEqual(result.status, '失败')
         row = self.entries('download.format_failed')[0]
@@ -274,9 +274,7 @@ class DiagnosticTests(unittest.TestCase):
         service = OfflineStore()
         self.addCleanup(service.close)
         client = service.client()
-        qr = client.start_qr()
-        client.scan_status(qr['token'])
-        client.finish_login(qr['token'])
+        client.login_password('OFFLINE', 'fixture-password')
         client.search_results_page('C2040')
         product = client.product('C2040')
         client.favorites()
@@ -288,11 +286,11 @@ class DiagnosticTests(unittest.TestCase):
         client.login_sms('13800000000', '123456')
         client.clear()
         events = {row['event'] for row in self.entries()}
-        for name in ('login.qr_create','login.qr_poll','login.qr_confirm','login.password','login.sms_send',
+        for name in ('login.password','login.sms_send',
                      'login.sms_verify','catalog.search_page','catalog.detail','favorites.read','favorites.add',
                      'favorites.remove','image.fetch','session.logout'):
             self.assertIn(name+'.finished', events)
-        for secret in ('fixture-password','13800000000','123456','offline-token','offline-auth'):
+        for secret in ('fixture-password','13800000000','123456','offline-auth'):
             self.assert_private_absent(secret)
 
     def test_expected_captcha_is_not_logged_as_login_error(self):
@@ -363,11 +361,11 @@ faulthandler._sigsegv()
         client = StoreClient()
         with patch.object(client.session.opener, 'open', side_effect=http.client.IncompleteRead(b'PRIVATE', 90)), \
                 self.assertRaises(Exception):
-            client.start_qr()
-        row = self.entries('login.qr_create.failed')[0]
+            client.login_password('OFFLINE', 'fixture-password')
+        row = self.entries('login.password.failed')[0]
         cause = self.assert_cause(row, 'IncompleteRead')
         self.assertEqual((cause['received_bytes'], cause['expected']), (7,90))
-        self.assertTrue(any(row.get('operation') == '获取登录二维码' for row in self.entries()))
+        self.assertTrue(any(row.get('operation') == '获取登录加密配置' for row in self.entries()))
         self.assert_private_absent('PRIVATE')
 
     def test_model_parser_failure_keeps_worker_part_and_code_location(self):

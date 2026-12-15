@@ -23,6 +23,7 @@ from lcsc3d.eda.kicad_append import read_target, publish_files
 from lcsc3d.eda.kicad_project import add_libraries_to_project, read_project
 from lcsc3d.eda.kicad_sexpr import Document
 from lcsc3d.services import backend, backups
+from lcsc3d.core import file_io
 from test_eda_ir import fixture
 from test_export_modes import STEP, OBJ
 from test_kicad import sexpr, child, children
@@ -187,12 +188,13 @@ class KiCadAppendTests(unittest.TestCase):
     def test_write_failure_rolls_back_footprints_and_preserves_symbol(self):
         targets = self.targets(self.root / 'libs')
         before = self.snapshot(self.root / 'libs')
-        write = backend.atomic_write
+        write = file_io.atomic_write
+        from lcsc3d.eda import kicad_append
         def fail(path, payload):
             if Path(path) == Path(targets['kicad_symbol_target']):
                 raise PermissionError('injected write failure')
             return write(path, payload)
-        with patch.object(backend, 'atomic_write', side_effect=fail):
+        with patch.object(file_io, 'atomic_write', side_effect=fail):
             row = backend.download_part('C2040', self.options(targets), self.api)
         self.assertEqual(row.status, '失败', row.message)
         self.assertEqual(self.snapshot(self.root / 'libs'), before)
@@ -367,12 +369,13 @@ class KiCadAppendTests(unittest.TestCase):
         app_logging.start_crash_capture()
         self.addCleanup(app_logging.stop_crash_capture)
         targets = self.targets(self.root / 'libs')
-        write = backend.atomic_write
+        write = file_io.atomic_write
+        from lcsc3d.eda import kicad_append
         def fail(path, payload):
             if Path(path) == Path(targets['kicad_symbol_target']):
                 raise PermissionError('PRIVATE-write-failure')
             return write(path, payload)
-        with patch.object(backend, 'atomic_write', side_effect=fail):
+        with patch.object(file_io, 'atomic_write', side_effect=fail):
             row = backend.download_part('C2040', self.options(targets), self.api)
         self.assertEqual(row.status, '失败')
         entries = [json.loads(line) for line in (log_dir / 'LCSC3D.log').read_text('utf-8').splitlines()]

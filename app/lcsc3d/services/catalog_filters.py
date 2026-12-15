@@ -4,7 +4,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from urllib.parse import quote, urlsplit
 
-from lcsc3d.services.store import StoreError, text, product_id, decimal_number, quantity, check_cancelled
+from lcsc3d.services.store_common import StoreError, text, product_id, decimal_number, quantity, check_cancelled
 from lcsc3d.core.app_logging import traced, log_event
 
 CATEGORIES_URL = 'https://staticdata.szlcsc.com/common/data/resource-catalog-list-new.json'

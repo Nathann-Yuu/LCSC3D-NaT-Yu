@@ -10,7 +10,7 @@ from lcsc3d.core.app_logging import log_event, network_target, record_error, saf
 from lcsc3d.core.errors import Cancelled, DownloadError
 from lcsc3d.core.i18n import message
 from lcsc3d.services.network_retry import retry_call
-from lcsc3d.services.output_transaction import output_change
+from lcsc3d.core.output_transaction import output_change
 
 
 MAX_PDF_BYTES = 64 * 1024 * 1024
@@ -132,7 +132,8 @@ class DatasheetBatch:
                 continue
 
     def download(self, part, root, notify=lambda *a: None, advance=lambda value: None):
-        from lcsc3d.services.backend import Result, safe_filename, atomic_write
+        from lcsc3d.core.file_io import atomic_write, safe_filename
+        from lcsc3d.services.results import Result
         result = Result(part, '失败', pdf_status='failed')
         try:
             self.check()
@@ -188,7 +189,7 @@ class DatasheetBatch:
 
 
 def write_missing_report(results, root):
-    from lcsc3d.services.backend import atomic_write
+    from lcsc3d.core.file_io import atomic_write
     path = Path(root) / 'PDF' / MISSING_REPORT
     missing = [row for row in results if row.pdf_status == 'missing']
     if missing:

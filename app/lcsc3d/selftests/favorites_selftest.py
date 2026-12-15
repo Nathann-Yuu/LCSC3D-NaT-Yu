@@ -106,8 +106,6 @@ def fixture_order_detail(order):
 class OfflineStore:
     def __init__(self):
         self.requests = []
-        self.scan_state = 'CREATED'
-        self.flow_code = 2017
         self.account_valid = True
         self.sso_valid = False
         self.search_pages = {}
@@ -232,18 +230,12 @@ class OfflineStore:
                     payload = json.loads(body)
                     valid = payload.get('verifyCode') == '1234'
                     value = {'code':200,'data':{'checkSuccess':valid,'captchaTicket':'offline-captcha' if valid else ''}}
-                elif parsed.path == '/api/cas/login/get-official-qrcode':
-                    value = {'code': 200, 'data': {'token': 'offline-token', 'url': 'https://mp.weixin.qq.com/offline.png', 'expireSeconds': 300}}
-                elif parsed.path == '/api/cas/login/get-official-scan-result':
-                    value = {'code': 200, 'data': {'status': owner.scan_state}}
                 elif parsed.path == '/api/cas/login/get-init-session':
                     value = {'code': 200, 'data': None}
                 elif parsed.path == '/api/cas/sso/check-login':
                     value = {'code': 200, 'data': {'isLogin': owner.sso_valid, 'code': 'offline-sso' if owner.sso_valid else None}}
                 elif parsed.path == '/api/cas/login/auto-login-with-cookie':
                     value = {'code': 401, 'data': None}
-                elif parsed.path == '/api/cas/login/with-official-qrcode':
-                    value = {'code': owner.flow_code, 'data': {'authCode': 'offline-auth'}}
                 elif parsed.path == '/cas/login':
                     headers['Set-Cookie'] = 'offline_account=1; Path=/; HttpOnly'
                     if owner.sso_valid:
@@ -524,13 +516,17 @@ def start(window, destination):
                 gallery.close()
                 dialog.set_mode('favorites')
                 window.account_button.click()
-                state['phase'] = 'qr'
-            elif state['phase'] == 'qr' and dialog.login_dialog.token:
-                report['qr_native'] = True
-                dialog.login_dialog.status.setText('本地模拟二维码，不用于真实微信扫码。')
-                dialog.login_dialog.grab().save(str(destination / '原生扫码-离线验证.png'))
-                service.scan_state = 'SUCCESS'
-                dialog.login_dialog.poll_status()
+                state['phase'] = 'login-open'
+            elif state['phase'] == 'login-open' and dialog.login_dialog.isVisible():
+                login = dialog.login_dialog
+                assert login.login_tabs.currentIndex() == 0
+                login.grab().save(str(destination / '选择登录方式-离线验证.png'))
+                report['login_method_chooser'] = True
+                login.password_mode_button.click()
+                login.account_input.setText('OFFLINE')
+                login.password_input.setText('fixture-password')
+                login.grab().save(str(destination / '账号密码登录-离线验证.png'))
+                login.password_submit.click()
                 state['phase'] = 'favorites'
             elif state['phase'] == 'favorites' and dialog.client.account and dialog.items and not dialog.busy and not dialog.has_jobs():
                 assert list(dialog.items) == ['C2040', 'C20197', 'C163691']
@@ -568,7 +564,7 @@ def start(window, destination):
                 assert vault.exists()
                 assert b'offline_account' not in vault.path.read_bytes()
                 report['encrypted_session'] = True
-                state['qr_requests'] = sum(r[1].endswith('get-official-qrcode') for r in service.requests)
+                state['login_requests'] = sum(r[1].endswith(('/with-password', '/with-sms/check-code')) for r in service.requests)
                 dialog.set_mode('search')
                 dialog.search_input.setText('C2')
                 dialog.start_search()
@@ -657,8 +653,8 @@ def start(window, destination):
                 state['phase'] = 'restore'
             elif state['phase'] == 'restore' and dialog.client.account and dialog.items and not dialog.busy and not dialog.has_jobs():
                 assert list(dialog.items) == ['C2040', 'C20197', 'C163691']
-                assert sum(r[1].endswith('get-official-qrcode') for r in service.requests) == state['qr_requests']
-                report['restore_without_qr'] = True
+                assert sum(r[1].endswith(('/with-password', '/with-sms/check-code')) for r in service.requests) == state['login_requests']
+                report['restore_saved_session'] = True
                 state['phase'] = 'logout'
                 dialog.clear_session()
             elif state['phase'] == 'logout' and not dialog.has_jobs():

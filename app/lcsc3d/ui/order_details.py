@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from PySide6.QtCore import Qt, Signal, QSize, QEvent, QTimer
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout
+from lcsc3d.ui.table_utils import native_table, table_cell
 from lcsc3d.core.i18n import text as tr, message as msg
 from lcsc3d.ui.localized_widgets import QLabel, QPushButton, QTableWidgetItem
 from lcsc3d.ui.ui_components import surface
@@ -19,7 +20,6 @@ class OrderDetailPanel(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        from lcsc3d.ui.commerce import native_table
         self.order = None
         self.rows = []
         self.loaded = False
@@ -78,7 +78,6 @@ class OrderDetailPanel(QWidget):
         self.details.setEnabled(True)
 
     def show_result(self, result):
-        from lcsc3d.ui.commerce import table_cell
         self.rows = result['items']
         self.table.blockSignals(True); self.table.setRowCount(len(self.rows))
         for index, row in enumerate(self.rows):

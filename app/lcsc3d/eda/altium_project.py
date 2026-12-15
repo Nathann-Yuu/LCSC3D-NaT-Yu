@@ -12,15 +12,15 @@ from lcsc3d.core.errors import DownloadError
 
 def commit_user_file(path, original, payload, check_cancelled=lambda: None):
     """Back up user data in AppData and refuse stale read/modify/write results."""
-    from lcsc3d.services.backups import LOCK
+    from lcsc3d.core.backup import LOCK
     with LOCK:
         return _commit_user_file(path, original, payload, check_cancelled)
 
 
 def _commit_user_file(path, original, payload, check_cancelled):
-    from lcsc3d.services.backend import atomic_write
     from lcsc3d.core.app_settings import get_preferences
-    from lcsc3d.services.backups import create_backup
+    from lcsc3d.core.backup import create_backup
+    from lcsc3d.core.file_io import atomic_write
     path = Path(path)
     check_cancelled()
     if path.read_bytes() != original:

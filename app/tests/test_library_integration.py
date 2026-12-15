@@ -16,6 +16,7 @@ from lcsc3d.eda.compound_storage import compound_file
 from lcsc3d.eda.library_merge import append_library, LibraryIndex, Reader, parameters
 from lcsc3d.eda.altium_project import add_libraries_to_project, commit_user_file
 from lcsc3d.core.app_logging import close_logging
+from lcsc3d.core import file_io
 from lcsc3d.core.errors import DownloadError, Cancelled
 from altium_inspect import schematic, pcb, merged_pcb_section
 import olefile
@@ -180,12 +181,12 @@ class LibraryIntegrationTests(unittest.TestCase):
         api = backend.NetworkApi()
         api.get_cad_data_of_component = lambda part: self.data[part]
         options = backend.Options(self.root/'out', ('SCHLIB',), True, keep_schlib=True, bind_3d_models=False)
-        original_write = backend.atomic_write
+        original_write = file_io.atomic_write
         def write(path, payload):
             if path.parent.name.endswith('C2040'):
                 raise PermissionError('locked')
             original_write(path, payload)
-        with patch('lcsc3d.services.backend.atomic_write', side_effect=write):
+        with patch('lcsc3d.core.file_io.atomic_write', side_effect=write):
             result = backend.download_batch(['C2040'], options, api=api)[0]
         self.assertEqual(result.status, '部分完成')
         self.assertEqual(len(result.files), 1)
@@ -229,12 +230,13 @@ class LibraryIntegrationTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), b'[Design]\nNew=user change\n')
         lib = self.root/'library.SchLib'
         lib.write_bytes(self.library('SCHLIB', 'C2040'))
-        original_write = backend.atomic_write
+        from lcsc3d.core import file_io
+        original_write = file_io.atomic_write
         def write(path, payload):
             if path == target:
                 raise PermissionError('locked')
             original_write(path, payload)
-        with patch('lcsc3d.services.backend.atomic_write', side_effect=write), self.assertRaises(PermissionError):
+        with patch('lcsc3d.core.file_io.atomic_write', side_effect=write), self.assertRaises(PermissionError):
             add_libraries_to_project(target, [lib])
         self.assertEqual(target.read_bytes(), b'[Design]\nNew=user change\n')
 

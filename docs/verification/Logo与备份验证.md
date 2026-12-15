@@ -25,10 +25,10 @@
 - EXE 内 44 个应用模块与 33 个资源文件逐一匹配工作区，PNG/ICO 入口及品牌源素材与提供的 Logo 文件一致。
 - 自检工作目录与 EXE 目录未新增配置、日志或缓存；成品 EXE、源码 ZIP、使用说明、验证记录及 SHA-256 校验和同步到 `outputs/` 和 `outputs/v2.2.1/`。
 
-![新 Logo 与默认浅色品牌蓝](images/backup-management/workspace-light.png)
+![新 Logo 与默认浅色品牌蓝](../images/backup-management/workspace-light.png)
 
-![备份设置与占用空间](images/backup-management/backups-light.png)
+![备份设置与占用空间](../images/backup-management/backups-light.png)
 
-![恢复目标确认](images/backup-management/restore-confirmation.png)
+![恢复目标确认](../images/backup-management/restore-confirmation.png)
 
-操作方法见 [使用说明：备份与恢复](../app/README.md#备份与恢复)。
+操作方法见 [使用说明：备份与恢复](../../app/README.md#备份与恢复)。

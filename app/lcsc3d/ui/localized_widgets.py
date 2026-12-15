@@ -6,7 +6,8 @@ Only explicit Message values and exact catalog messages are rendered.
 from PySide6 import QtWidgets as W
 from PySide6.QtCore import QSignalBlocker
 from lcsc3d.core.i18n import register, render
-from lcsc3d.ui.shell_ui import PageDialog, AnchoredComboBox
+from lcsc3d.ui.pages import PageDialog
+from lcsc3d.ui.anchored import AnchoredComboBox
 
 
 class Localized:

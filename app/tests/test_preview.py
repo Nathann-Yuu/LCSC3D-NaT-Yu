@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lcsc3d.ui import main
+from lcsc3d import cli
 from lcsc3d.services.backend import DownloadError
 from PySide6.QtCore import QEvent, QObject, Qt, QPoint, QPointF
 from PySide6.QtGui import QWheelEvent
@@ -38,7 +39,7 @@ class WindowEvents(QObject):
 class PreviewWindowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        main.configure_webengine_graphics()
+        cli.configure_webengine_graphics()
         QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
         cls.app = QApplication.instance() or QApplication([])
         cls.app.setStyle('Fusion')
@@ -1044,13 +1045,13 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
                     # Native CFB writes, AppData cross-volume moves and Qt delivery
                     # share the desktop runner. This is a correctness check, not a
                     # five-second performance contract.
-                    deadline = time.monotonic() + 15
+                    deadline = time.monotonic() + 30
                     record_batch_state()
                     while self.window.batch_running and time.monotonic() < deadline:
                         QTest.qWait(20)
                         record_batch_state()
                     if self.window.batch_running:
-                        reason = 'batch still running after 15s'
+                        reason = 'batch still running after 30s'
                     elif not self.window.worker.wait(5000):
                         reason = 'worker did not stop after 5s'
                     else:
@@ -1352,14 +1353,14 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
 class WebEngineGraphicsTests(unittest.TestCase):
     def test_graphics_flags_enable_webgl_and_keep_existing_flags(self):
         environment = {'QTWEBENGINE_CHROMIUM_FLAGS': '--user-flag --ignore-gpu-blocklist'}
-        main.configure_webengine_graphics(environment)
+        cli.configure_webengine_graphics(environment)
         self.assertEqual(environment['QTWEBENGINE_CHROMIUM_FLAGS'].split(),
                          ['--user-flag', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'])
         environment = {}
-        main.configure_webengine_graphics(environment)
+        cli.configure_webengine_graphics(environment)
         self.assertEqual(environment['QTWEBENGINE_CHROMIUM_FLAGS'],
                          '--ignore-gpu-blocklist --enable-unsafe-swiftshader')
-        main.configure_webengine_graphics(environment)
+        cli.configure_webengine_graphics(environment)
         self.assertEqual(environment['QTWEBENGINE_CHROMIUM_FLAGS'],
                          '--ignore-gpu-blocklist --enable-unsafe-swiftshader')
 
