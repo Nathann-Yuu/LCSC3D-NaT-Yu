@@ -21,7 +21,8 @@ from lcsc3d.ui.backup_ui import BackupPanel
 from lcsc3d.ui.branding import BrandLogo
 
 
-REPOSITORY_URL = 'https://github.com/Nathann-Yuu/LCSC3D-NaT-Y'
+REPOSITORY_URL = 'https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu'
+UPSTREAM_URL = 'https://github.com/Travelerrrrrr/LCSC3D'
 
 
 class LogPackageWorker(QThread):
@@ -390,7 +391,8 @@ class SettingsDialog(QDialog):
             support_layout.addWidget(button)
         support_layout.addStretch(1)
         page_layouts[3].addWidget(support_group)
-        credit = QLabel('LCSC3D · AGPL-3.0<br>UI: <a href="https://github.com/UN-GCPDS/qt-material">UN-GCPDS / qt-material</a> · BSD-2-Clause')
+        credit = QLabel('LCSC3D · AGPL-3.0 · Based on <a href="' + UPSTREAM_URL + '">Travelerrrrrr/LCSC3D</a>'
+                        '<br>UI: <a href="https://github.com/UN-GCPDS/qt-material">UN-GCPDS / qt-material</a> · BSD-2-Clause')
         credit.setObjectName('muted')
         credit.setOpenExternalLinks(True)
         credit.setWordWrap(True)

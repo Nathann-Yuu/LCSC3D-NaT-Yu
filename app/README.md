@@ -51,3 +51,7 @@ LCSC3D 是面向硬件开发与 PCB 设计的 Windows 便携工具：从立创�
 ## 使用范围
 
 下载、商城和在线预览需要联网，3D 预览需要支持 WebGL 的显卡驱动。已验证 KiCad 8 / 9 / 10；预览和导出用于辅助选型与设计，生产使用前仍需按数据手册核对引脚、电气类型、尺寸和封装。
+
+## 来源与许可
+
+LCSC3D 原作者为 [@Travelerrrrrr](https://github.com/Travelerrrrrr)，上游仓库为 [Travelerrrrrr/LCSC3D](https://github.com/Travelerrrrrr/LCSC3D)。本仓库 [Nathann-Yuu/LCSC3D-NaT-Yu](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu) 是基于上游代码的私有修改分支，不是原作者官方发布。原项目版权归原作者及贡献者所有；本分支保留上游 AGPL-3.0-or-later 许可证、版权和第三方声明，修改部分同样遵循该许可证。分发程序时请同时提供对应源码并保留相关声明。

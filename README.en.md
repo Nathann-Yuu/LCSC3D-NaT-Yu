@@ -9,16 +9,22 @@
 
 # LCSC3D: Symbol Library and 3D Model Exporter
 
-[![Release](docs/images/release-badge.svg)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/releases/latest)
-[![Windows build](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/actions/workflows/windows.yml/badge.svg)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/actions/workflows/windows.yml)
-[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/releases/latest)
+[![Release](docs/images/release-badge.svg)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest)
+[![Windows build](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/actions/workflows/windows.yml/badge.svg)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/actions/workflows/windows.yml)
+[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
+
+> **Original Author and Project Origin**
+>
+> LCSC3D was originally created by [@Travelerrrrrr](https://github.com/Travelerrrrrr); the upstream repository is [Travelerrrrrr/LCSC3D](https://github.com/Travelerrrrrr/LCSC3D). This repository, [Nathann-Yuu/LCSC3D-NaT-Yu](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu), is a privately maintained derivative of the upstream project, not an official release by the original author.
+>
+> Copyright in the upstream code, documentation and related resources remains with the original author and contributors. This fork retains the upstream [AGPL-3.0-or-later](LICENSE) license, copyright notices and [third-party notices](app/licenses/THIRD-PARTY.md); modifications are likewise provided under AGPL-3.0-or-later. When using, distributing or modifying this project, comply with the license requirements to make corresponding source available and preserve notices. For official releases or upstream support, please visit the upstream repository.
 
 **A portable Windows tool for hardware and PCB design: find parts through LCSC or by C-number, preview 3D models, symbols, footprints, product photos and datasheets, and batch-export Altium Designer / KiCad libraries with 3D models plus STEP / OBJ / PDF files.**
 
 Run `LCSC3D.exe` directly; no Python installation or target EDA installation is required. 3D models are attached to footprints by default: AD PcbLib and KiCad 9/10 footprints embed STEP models, while KiCad 8 uses portable external models.
 
-**[Download for Windows](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/releases/latest/download/LCSC3D.exe)** · [Full source package](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/releases/latest/download/LCSC3D.zip) · [User guide (Chinese)](app/README.md) · [Report an issue](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/issues)
+**[Download for Windows](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LCSC3D.exe)** · [Full source package](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LCSC3D.zip) · [User guide (Chinese)](app/README.md) · [Report an issue](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues)
 
 ## Main features
 
@@ -77,8 +83,8 @@ Storefront pages cover **product search, categories and filters, favorites, cart
 Development environment: Windows x64 and Python 3.12+.
 
 ```powershell
-git clone https://github.com/Nathann-Yuu/LCSC3D-NaT-Y.git
-cd LCSC3D-NaT-Y
+git clone https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu.git
+cd LCSC3D-NaT-Yu
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r app/requirements-test.txt
 .\.venv\Scripts\python.exe app/main.py
@@ -88,10 +94,10 @@ Run `app/build.ps1` to run regression tests and build the portable application. 
 
 ## License, data sources and feedback
 
-Project code uses [AGPL-3.0-or-later](LICENSE); dependency attribution is in the [third-party notices](app/licenses/THIRD-PARTY.md). Symbols, footprints and models come from the [JLCEDA Official Library](https://lceda.cn/) and the [EasyEDA Official Library](https://easyeda.com/). The software license does not replace the component data's copyright or usage terms.
+Project code uses [AGPL-3.0-or-later](LICENSE). Copyright in the upstream project belongs to [@Travelerrrrrr](https://github.com/Travelerrrrrr) and upstream contributors; modifications in this fork are provided under the same license. Dependency attribution is in the [third-party notices](app/licenses/THIRD-PARTY.md). Symbols, footprints and models come from the [JLCEDA Official Library](https://lceda.cn/) and the [EasyEDA Official Library](https://easyeda.com/). The software license does not replace the component data's copyright or usage terms.
 
-Report issues through [Issues](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/issues) with the C-number, LCSC3D version, AD / KiCad version, selected formats, error messages and screenshots. For logs, package diagnostics from **Settings → Logs & diagnostics**.
+Report issues through [Issues](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues) with the C-number, LCSC3D version, AD / KiCad version, selected formats, error messages and screenshots. For logs, package diagnostics from **Settings → Logs & diagnostics**.
 
 ## Acknowledgments
 
-Thanks to [uPesy/easyeda2kicad.py](https://github.com/uPesy/easyeda2kicad.py) for ideas and reference material on converting EasyEDA / LCSC components to KiCad.
+First, thanks to the original author [@Travelerrrrrr](https://github.com/Travelerrrrrr) for creating and open-sourcing [LCSC3D](https://github.com/Travelerrrrrr/LCSC3D), and to all upstream contributors. Thanks also to [uPesy/easyeda2kicad.py](https://github.com/uPesy/easyeda2kicad.py) for ideas and reference material on converting EasyEDA / LCSC components to KiCad.

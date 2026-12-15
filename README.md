@@ -9,16 +9,22 @@
 
 # LCSC3D：元件库与 3D 模型导出工具
 
-[![Release](docs/images/release-badge.svg)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/releases/latest)
-[![Windows build](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/actions/workflows/windows.yml/badge.svg)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/actions/workflows/windows.yml)
-[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/releases/latest)
+[![Release](docs/images/release-badge.svg)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest)
+[![Windows build](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/actions/workflows/windows.yml/badge.svg)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/actions/workflows/windows.yml)
+[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
+
+> **原作者与项目来源**
+>
+> 本项目的原作者是 [@Travelerrrrrr](https://github.com/Travelerrrrrr)，上游仓库为 [Travelerrrrrr/LCSC3D](https://github.com/Travelerrrrrr/LCSC3D)。本仓库 [Nathann-Yuu/LCSC3D-NaT-Yu](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu) 是基于上游代码的私有修改分支，不是原作者的官方发布。
+>
+> 原项目的代码、文档及相关资源版权归原作者及贡献者所有。本分支保留上游的 [AGPL-3.0-or-later](LICENSE) 许可证、版权声明和 [第三方声明](app/licenses/THIRD-PARTY.md)，修改部分同样按 AGPL-3.0-or-later 提供。使用、分发或修改本项目时，请同时遵守许可证中的源码提供和版权声明保留要求；如需官方版本或上游支持，请访问上游仓库。
 
 **面向硬件开发与 PCB 设计的 Windows 便携工具：从立创商城或 C 编号获取元件，预览 3D 模型、符号、封装、商品图片和数据手册，并批量导出带 3D 模型的 Altium Designer / KiCad 元件库及 STEP / OBJ / PDF 文件。**
 
 下载 `LCSC3D.exe` 即可运行，无须安装 Python，也无须安装目标 EDA 软件。默认开启封装关联 3D 模型：AD PcbLib 与 KiCad 9/10 封装内嵌 STEP，KiCad 8 提供外置模型模式。
 
-**[下载 Windows 程序](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/releases/latest/download/LCSC3D.exe)** · [完整源码包](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/releases/latest/download/LCSC3D.zip) · [使用说明](app/README.md) · [问题反馈](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/issues)
+**[下载 Windows 程序](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LCSC3D.exe)** · [完整源码包](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LCSC3D.zip) · [使用说明](app/README.md) · [问题反馈](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues)
 
 ## 主要功能
 
@@ -77,8 +83,8 @@
 开发环境为 Windows x64、Python 3.12+。
 
 ```powershell
-git clone https://github.com/Nathann-Yuu/LCSC3D-NaT-Y.git
-cd LCSC3D-NaT-Y
+git clone https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu.git
+cd LCSC3D-NaT-Yu
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r app/requirements-test.txt
 .\.venv\Scripts\python.exe app/main.py
@@ -88,10 +94,10 @@ python -m venv .venv
 
 ## 许可证、数据来源与反馈
 
-项目代码采用 [AGPL-3.0-or-later](LICENSE)，依赖声明见 [第三方声明](app/licenses/THIRD-PARTY.md)。符号、封装和模型来自 [嘉立创EDA / JLCEDA 官方库](https://lceda.cn/) 与 [EasyEDA 官方库](https://easyeda.com/)；软件许可证不替代元件数据自身的版权与使用条件。
+项目代码采用 [AGPL-3.0-or-later](LICENSE)，原项目版权归 [@Travelerrrrrr](https://github.com/Travelerrrrrr) 及上游贡献者所有；本分支的修改同样遵循该许可证。依赖声明见 [第三方声明](app/licenses/THIRD-PARTY.md)。符号、封装和模型来自 [嘉立创EDA / JLCEDA 官方库](https://lceda.cn/) 与 [EasyEDA 官方库](https://easyeda.com/)；软件许可证不替代元件数据自身的版权与使用条件。
 
-问题反馈请前往 [Issues](https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/issues)，建议附上 C 编号、LCSC3D 版本、AD / KiCad 版本、所选格式、错误提示与截图；如需日志，可在 **设置 → 日志与诊断** 打包诊断文件。
+问题反馈请前往 [Issues](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues)，建议附上 C 编号、LCSC3D 版本、AD / KiCad 版本、所选格式、错误提示与截图；如需日志，可在 **设置 → 日志与诊断** 打包诊断文件。
 
 ## 鸣谢
 
-感谢 [uPesy/easyeda2kicad.py](https://github.com/uPesy/easyeda2kicad.py) 为 EasyEDA / LCSC 元件到 KiCad 的转换提供思路和参考。
+首先感谢原作者 [@Travelerrrrrr](https://github.com/Travelerrrrrr) 创建并开源 [LCSC3D](https://github.com/Travelerrrrrr/LCSC3D)，以及上游所有贡献者的工作。也感谢 [uPesy/easyeda2kicad.py](https://github.com/uPesy/easyeda2kicad.py) 为 EasyEDA / LCSC 元件到 KiCad 的转换提供思路和参考。

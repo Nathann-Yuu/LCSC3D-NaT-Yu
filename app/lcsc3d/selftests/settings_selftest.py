@@ -224,10 +224,10 @@ def start(window, destination):
             assert dialog.star_button.isVisible() and dialog.feedback_button.isVisible()
             assert not hasattr(dialog, 'sponsor_button') and not hasattr(dialog, 'sponsorship_dialog')
             dialog.star_button.click()
-            assert report['opened_repository'] == 'https://github.com/Nathann-Yuu/LCSC3D-NaT-Y'
+            assert report['opened_repository'] == 'https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu'
             dialog.store_proxy_combo.setCurrentIndex(1)
             dialog.feedback_button.click()
-            assert report['opened_issues'] == 'https://github.com/Nathann-Yuu/LCSC3D-NaT-Y/issues'
+            assert report['opened_issues'] == 'https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues'
             assert dialog.isVisible()
             assert dialog.store_proxy_combo.currentData() == 'direct'
             assert get_preferences() == Preferences()
