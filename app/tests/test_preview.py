@@ -386,6 +386,7 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
         self.window.show()
         self.window.input.setPlainText('C163691')
         self.window.load_queue()
+        self.window.table.selectRow(self.window.ids.index('C163691'))
         with patch('lcsc3d.ui.main.NetworkApi', return_value=api) as network:
             self.window.preview_mode_buttons['symbol'].click()
             self.wait_for_library()
@@ -730,15 +731,24 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
         self.wait_for_preview('C20197')
         self.assert_stable(hwnd, events, geometry, maximized=True)
 
-    def test_replacing_queue_automatically_previews_new_first_part(self):
+    def test_adding_to_queue_appends_new_parts_and_keeps_existing_results_and_preview(self):
         self.window.show()
         self.wait_for_preview('C2040')
-        self.window.input.setPlainText('C20197')
+        previous = main.Result('C2040', '成功', message='done')
+        self.window.results['C2040'] = previous
+        self.window.table.item(0, main.RESULT_COLUMN).setText('成功')
+        self.window.table.item(1, main.DOWNLOAD_COLUMN).setCheckState(Qt.Unchecked)
+        self.window.input.setPlainText('C20197\nC163691\nC2040')
         self.assertTrue(self.window.load_queue())
-        self.wait_for_preview('C20197')
-        self.window.input.setPlainText('C2040\nC20197')
-        self.assertTrue(self.window.load_queue())
-        self.wait_for_preview('C2040')
+        self.assertEqual(self.window.ids, ['C2040', 'C20197', 'C163691'])
+        self.assertEqual(self.window.input.toPlainText(), 'C2040\nC20197\nC163691')
+        self.assertIs(self.window.results['C2040'], previous)
+        self.assertEqual(self.window.table.item(0, main.RESULT_COLUMN).text(), '成功')
+        self.assertEqual(self.window.table.item(1, main.DOWNLOAD_COLUMN).checkState(), Qt.Unchecked)
+        self.assertEqual(self.window.table.item(2, main.DOWNLOAD_COLUMN).checkState(), Qt.Checked)
+        self.assertEqual(self.window.current_preview, 'C2040')
+        self.assertEqual(self.window.table.currentRow(), 0)
+        self.assertIn('已添加 1 个器件', self.window.run_status.text())
 
     def test_result_updates_keep_preview_interactive_without_reloading(self):
         self.window.show()
@@ -1100,12 +1110,14 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
             self.assertIn(infos[part]['model'], item.toolTip())
             self.assertEqual(self.window.table.item(row, main.RESULT_COLUMN).text(), '等待下载')
 
-    def test_replacing_queue_ignores_old_metadata_and_queries_latest_parts(self):
+    def test_adding_to_pending_queue_ignores_old_metadata_and_queries_all_parts(self):
         self.info_patch.stop()
         started, release = threading.Event(), threading.Event()
+        calls = []
 
         def query(part, api):
-            if part == 'C2040':
+            calls.append(part)
+            if part == 'C2040' and len(calls) == 1:
                 started.set()
                 release.wait(3)
                 return {'title': 'Old queue', 'model': ''}
@@ -1119,14 +1131,15 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
                 self.assertTrue(started.wait(1))
                 self.window.input.setPlainText('C20197\nC163691')
                 self.window.load_queue()
+                self.assertEqual(self.window.ids, ['C2040', 'C20197', 'C163691'])
                 self.window.update_component_info(old_revision, 'C20197', {'title': 'Old response'}, '')
-                self.assertEqual(self.window.table.item(0, main.MODEL_COLUMN).text(), '查询中…')
+                self.assertNotEqual(self.window.table.item(1, main.MODEL_COLUMN).text(), 'Old response')
             finally:
                 release.set()
             self.wait_for_component_info()
-        self.assertEqual(self.window.table.item(0, main.MODEL_COLUMN).text(), 'C20197 current')
-        self.assertEqual(self.window.table.item(1, main.MODEL_COLUMN).text(), 'C163691 current')
-        self.assertNotIn('C2040', self.window.component_info)
+        for row, part in enumerate(('C2040', 'C20197', 'C163691')):
+            self.assertEqual(self.window.table.item(row, main.MODEL_COLUMN).text(), part + ' current')
+        self.assertEqual(self.window.component_info['C163691']['title'], 'C163691 current')
 
     def test_failed_metadata_query_can_retry_without_affecting_download_selection(self):
         self.info_patch.stop()
@@ -1205,13 +1218,14 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
         self.assertEqual(self.window.checked_rows(), [])
         self.assertEqual(self.window.current_preview, 'C20197')
 
-    def test_reloading_queue_preserves_checks_by_part_and_checks_new_parts(self):
+    def test_adding_to_queue_preserves_checks_by_part_and_checks_new_parts(self):
         self.window.table.item(1, main.DOWNLOAD_COLUMN).setCheckState(Qt.Unchecked)
         self.window.input.setPlainText('c20197, C2040, C163691, C20197')
         self.assertTrue(self.window.load_queue())
-        self.assertEqual(self.window.ids, ['C20197', 'C2040', 'C163691'])
-        self.assertEqual(self.window.checked_rows(), [1, 2])
+        self.assertEqual(self.window.ids, ['C2040', 'C20197', 'C163691'])
+        self.assertEqual(self.window.checked_rows(), [0, 2])
         self.assertEqual(self.window.selection_summary.text(), '已勾选 2 / 3')
+        self.assertEqual(self.window.input.toPlainText(), 'C2040\nC20197\nC163691')
 
     def test_empty_download_selection_does_not_start_or_create_directory(self):
         destination = Path(self.directory.name) / 'not-created'

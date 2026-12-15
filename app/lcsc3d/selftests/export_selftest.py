@@ -138,6 +138,9 @@ def start(window, folder):
             window.remove_checked_downloads()
             assert not window.ids and not window.input.toPlainText().strip()
         else:
+            if window.ids:
+                window.select_all_downloads()
+                window.remove_checked_downloads()
             window.input.setPlainText('C23922\nC8734' if state['shared'] else 'C2040\nC20197')
             window.load_queue()
         if mode == 'merge':

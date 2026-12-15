@@ -11,11 +11,12 @@ import threading
 import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal, QEvent
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QHeaderView, QProgressBar, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QVBoxLayout, QWidget, QAbstractItemView)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QProgressBar, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QVBoxLayout, QWidget, QAbstractItemView)
 from lcsc3d.ui.localized_widgets import (QCheckBox, QComboBox, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem)
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -405,11 +406,16 @@ class MainWindow(FramelessMainWindow):
         self.back_button.setProperty('titleAction', True)
         self.page_caption = label('', 'muted')
         self.page_caption.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.theme_button = IconButton('', 'moon', role='titleIcon')
+        self.theme_button.setMinimumSize(28, 28)
+        self.theme_button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.theme_button.clicked.connect(self.toggle_theme)
         self.account_button = IconButton(ui_text('账号登录'), 'user')
         self.account_button.setProperty('titleAction', True)
         self.account_button.clicked.connect(self.open_account)
         self.title_bar = TitleBar(self, self.back_button, self.page_caption, self.account_button,
-                                  navigation_toggle=self.navigation_toggle, brand=brand)
+                                  navigation_toggle=self.navigation_toggle, theme_toggle=self.theme_button, brand=brand)
+        self.refresh_theme_toggle()
         shell_layout.addWidget(self.title_bar)
         body = QWidget()
         body_layout = QHBoxLayout(body)
@@ -418,7 +424,7 @@ class MainWindow(FramelessMainWindow):
         self.navigation = QFrame()
         self.navigation.setObjectName('navigation')
         nav = QVBoxLayout(self.navigation)
-        nav.setContentsMargins(6, 8, 6, 10)
+        nav.setContentsMargins(4, 8, 4, 10)
         nav.setSpacing(4)
         self.workspace_button = IconButton(ui_text('工作台'), 'workspace', role='navButton')
         self.workspace_button.setCheckable(True)
@@ -512,8 +518,10 @@ class MainWindow(FramelessMainWindow):
         left_layout.addWidget(input_card)
 
         output_card, output_layout = card()
-        output_layout.setSpacing(4)
+        output_layout.setContentsMargins(16, 12, 16, 12)
+        output_layout.setSpacing(8)
         path_row = QHBoxLayout()
+        path_row.setSpacing(8)
         path_row.addWidget(label(ui_text('导出设置'), 'section'))
         self.path_input = QLineEdit()
         self.path_input.setPlaceholderText(ui_text('选择资源保存目录'))
@@ -525,58 +533,63 @@ class MainWindow(FramelessMainWindow):
         open_button.clicked.connect(self.open_output)
         path_row.addWidget(open_button)
         output_layout.addLayout(path_row)
-        option_row = QHBoxLayout()
-        option_row.addWidget(label(ui_text('3D 模型'), 'muted'))
+
+        export_body = QHBoxLayout()
+        export_body.setSpacing(14)
+        options_grid = QGridLayout()
+        options_grid.setContentsMargins(0, 0, 0, 0)
+        options_grid.setHorizontalSpacing(10)
+        options_grid.setVerticalSpacing(6)
+        options_grid.setColumnStretch(1, 1)
+
+        target_row = QHBoxLayout()
+        target_row.setContentsMargins(0, 0, 0, 0)
+        target_row.setSpacing(8)
+        self.export_target_box = QComboBox()
+        self.export_target_box.setAccessibleName(ui_text('导出到'))
+        self.export_target_box.addItem('Altium Designer', 'ad')
+        self.export_target_box.addItem('KiCad', 'kicad')
+        target_row.addWidget(self.export_target_box)
+        target_row.addSpacing(10)
+        target_row.addWidget(label(ui_text('3D 模型'), 'muted'))
         self.step_box = QCheckBox('STEP')
         self.step_box.setChecked(True)
         self.step_box.setToolTip(ui_text('原始 STEP 文件，适用于 SolidWorks、FreeCAD 等 CAD 软件'))
         self.obj_box = QCheckBox('OBJ')
         self.obj_box.setToolTip(ui_text('下载官方 OBJ 模型文本'))
         for widget in (self.step_box, self.obj_box):
-            option_row.addWidget(widget)
-        option_row.addSpacing(12)
+            target_row.addWidget(widget)
+        target_row.addSpacing(8)
         self.pdf_box = QCheckBox(ui_text('PDF 数据手册'))
         self.pdf_box.setToolTip(ui_text('下载立创商城提供的数据手册；缺失型号和品牌写入 PDF/缺少pdf元件型号.txt'))
-        option_row.addWidget(self.pdf_box)
-        option_row.insertWidget(0, label(ui_text('导出到'), 'muted'))
-        self.export_target_box = QComboBox()
-        self.export_target_box.setAccessibleName(ui_text('导出到'))
-        self.export_target_box.addItem('Altium Designer', 'ad')
-        self.export_target_box.addItem('KiCad', 'kicad')
-        option_row.insertWidget(1, self.export_target_box)
+        target_row.addWidget(self.pdf_box)
+        target_row.addStretch()
+        options_grid.addWidget(label(ui_text('导出到'), 'exportLabel'), 0, 0)
+        options_grid.addLayout(target_row, 0, 1)
+
         self.ad_format_options = QWidget()
         ad_row = QHBoxLayout(self.ad_format_options)
         ad_row.setContentsMargins(0, 0, 0, 0)
-        ad_row.addWidget(label(ui_text('AD 元件库'), 'muted'))
+        ad_row.setSpacing(8)
         self.schlib_box = QCheckBox('SchLib')
         self.schlib_box.setToolTip(ui_text('导出原生 AD 符号库，保留引脚编号及封装引用'))
         self.pcblib_box = QCheckBox('PcbLib')
         self.pcblib_box.setToolTip(ui_text('导出原生 AD 封装库，保留焊盘、钻孔与槽孔；可内嵌 STEP 模型'))
         for widget in (self.schlib_box, self.pcblib_box):
             ad_row.addWidget(widget)
-        ad_row.addSpacing(12)
+        ad_row.addSpacing(10)
         ad_row.addWidget(label('Lib', 'muted'))
         self.lib_merge_box = QCheckBox(ui_text('合并'))
         self.lib_append_box = QCheckBox(ui_text('追加'))
         ad_row.addWidget(self.lib_merge_box)
         ad_row.addWidget(self.lib_append_box)
         ad_row.addStretch()
-        option_row.addStretch()
-        self.stop_button = QPushButton(ui_text('停止'))
-        self.stop_button.setEnabled(False)
-        self.stop_button.clicked.connect(self.stop_batch)
-        self.start_button = IconButton(ui_text('开始下载'), 'download', role='primary')
-        self.start_button.clicked.connect(self.start_batch)
-        option_row.addWidget(self.stop_button)
-        option_row.addWidget(self.start_button)
-        output_layout.addLayout(option_row)
-        output_layout.addWidget(self.ad_format_options)
         self.kicad_options = QWidget()
         kicad_layout = QVBoxLayout(self.kicad_options)
         kicad_layout.setContentsMargins(0, 0, 0, 0)
-        kicad_layout.setSpacing(8)
+        kicad_layout.setSpacing(6)
         kicad_row = QHBoxLayout()
-        kicad_row.addWidget(label('KiCad', 'muted'))
+        kicad_row.setSpacing(8)
         self.kicad_symbol_box = QCheckBox(ui_text('符号库'))
         self.kicad_symbol_box.setToolTip(ui_text('导出 KiCad 8+ .kicad_sym 符号库；保留多单元与引脚编号'))
         self.kicad_footprint_box = QCheckBox(ui_text('封装库'))
@@ -632,7 +645,6 @@ class MainWindow(FramelessMainWindow):
         kicad_hint.setWordWrap(True)
         kicad_merge_layout.addWidget(kicad_hint)
         kicad_layout.addWidget(self.kicad_merge_options)
-        output_layout.addWidget(self.kicad_options)
         self.model_options = QWidget()
         model_row = QHBoxLayout(self.model_options)
         model_row.setContentsMargins(0, 0, 0, 0)
@@ -657,7 +669,7 @@ class MainWindow(FramelessMainWindow):
         self.kicad_3d_mode_box.addItem(ui_text('KiCad 8 · 外部模型'), 'external')
         model_row.addWidget(self.kicad_3d_mode_box)
         model_row.addStretch()
-        output_layout.addWidget(self.model_options)
+        self.model_options_label = label(ui_text('模型'), 'exportLabel')
         self.bind_3d_box.toggled.connect(self.update_merge_controls)
         self.export_target_box.currentIndexChanged.connect(self.export_target_changed)
         self.merge_schlib_box = QCheckBox(ui_text('合并 .SchLib'))
@@ -687,7 +699,6 @@ class MainWindow(FramelessMainWindow):
         model_hint = label(ui_text('未勾选独立导出器件时，3D 文件集中到“SchLib 名称_3D”文件夹；仅合并 PcbLib 时跟随其名称。'), 'muted')
         model_hint.setWordWrap(True)
         merge_layout.addWidget(model_hint)
-        output_layout.addWidget(self.merge_options)
         self.append_options = QWidget()
         targets_row = QHBoxLayout(self.append_options)
         targets_row.setContentsMargins(0, 0, 0, 0)
@@ -697,7 +708,39 @@ class MainWindow(FramelessMainWindow):
         self.append_configure_button = QPushButton(ui_text('配置追加…'))
         self.append_configure_button.clicked.connect(self.configure_export_targets)
         targets_row.addWidget(self.append_configure_button)
-        output_layout.addWidget(self.append_options)
+        library_options = QWidget()
+        self.library_options = library_options
+        library_layout = QVBoxLayout(library_options)
+        library_layout.setContentsMargins(0, 0, 0, 0)
+        library_layout.setSpacing(6)
+        for widget in (self.ad_format_options, self.kicad_options, self.merge_options, self.append_options):
+            library_layout.addWidget(widget)
+        options_grid.addWidget(label(ui_text('元件库'), 'exportLabel'), 1, 0, Qt.AlignTop)
+        options_grid.addWidget(library_options, 1, 1)
+        options_grid.addWidget(self.model_options_label, 2, 0)
+        options_grid.addWidget(self.model_options, 2, 1)
+        export_body.addLayout(options_grid, 1)
+        divider = QFrame()
+        divider.setObjectName('exportDivider')
+        divider.setFixedWidth(1)
+        divider.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+        export_body.addWidget(divider)
+        self.export_actions = QWidget()
+        actions_layout = QVBoxLayout(self.export_actions)
+        actions_layout.setContentsMargins(0, 0, 0, 0)
+        actions_layout.setSpacing(6)
+        self.start_button = IconButton(ui_text('开始下载'), 'download', role='primary')
+        self.start_button.setMinimumWidth(112)
+        self.start_button.clicked.connect(self.start_batch)
+        self.stop_button = QPushButton(ui_text('停止'))
+        self.stop_button.setEnabled(False)
+        self.stop_button.setMinimumWidth(112)
+        self.stop_button.clicked.connect(self.stop_batch)
+        actions_layout.addWidget(self.start_button)
+        actions_layout.addWidget(self.stop_button)
+        actions_layout.addStretch()
+        export_body.addWidget(self.export_actions, 0, Qt.AlignTop)
+        output_layout.addLayout(export_body)
         self.lib_merge_box.toggled.connect(lambda checked: self.change_library_mode('merge', checked))
         self.lib_append_box.toggled.connect(lambda checked: self.change_library_mode('append', checked))
         self.pdf_box.toggled.connect(self.update_merge_controls)
@@ -751,7 +794,8 @@ class MainWindow(FramelessMainWindow):
         self.run_status = label(ui_text('准备就绪'), 'muted')
         self.run_status.setWordWrap(True)
         progress_row = QHBoxLayout()
-        progress_row.addWidget(self.run_status)
+        progress_row.setSpacing(8)
+        progress_row.addWidget(self.run_status, 2)
         self.progress_bar.setMinimumWidth(120)
         progress_row.addWidget(self.progress_bar, 1)
         self.progress_percent = label('0%', 'muted')
@@ -936,7 +980,7 @@ class MainWindow(FramelessMainWindow):
             button.style().polish(button)
         self.version_label.setVisible(not collapsed)
         if collapsed:
-            self.navigation.setFixedWidth(52)
+            self.navigation.setFixedWidth(44)
         else:
             self.navigation.setMinimumWidth(0)
             self.navigation.setMaximumWidth(16777215)
@@ -1118,6 +1162,22 @@ class MainWindow(FramelessMainWindow):
         log_event('INFO', 'settings.saved', **preferences.to_mapping())
         return True
 
+    def refresh_theme_toggle(self):
+        dark = theme_manager().dark
+        self.theme_button.symbol = 'sun' if dark else 'moon'
+        self.theme_button.refresh_icon()
+        caption = ui_text('切换到浅色模式') if dark else ui_text('切换到深色模式')
+        self.theme_button.setAccessibleName(caption)
+        self.theme_button.setToolTip(caption)
+
+    @traced('settings.theme_toggle')
+    def toggle_theme(self):
+        mode = 'light' if theme_manager().dark else 'dark'
+        if not self.apply_preferences(replace(self.preferences, theme_mode=mode)):
+            return False
+        log_event('INFO', 'settings.theme_toggled', theme_mode=mode)
+        return True
+
     def refresh_appearance(self):
         tokens = theme_manager().tokens
         scale = tokens['font_size'] / 13
@@ -1142,6 +1202,7 @@ class MainWindow(FramelessMainWindow):
         self.export_layout_timer.start(0)
         self.page_changed(self._page_host.current_page())
         self.notifications.reflow(animate=False)
+        self.refresh_theme_toggle()
         self.update()
 
     def open_messages(self):
@@ -1181,6 +1242,31 @@ class MainWindow(FramelessMainWindow):
             text += ui_text(' · 请修正：') + ', '.join(invalid[:4]) + ('…' if len(invalid) > 4 else '')
         self.input_info.setText(text)
 
+    def _append_queue_rows(self, parts, titles=None):
+        titles = titles or {}
+        self.table.blockSignals(True)
+        try:
+            for part in parts:
+                row = self.table.rowCount()
+                self.table.insertRow(row)
+                check = QTableWidgetItem()
+                check.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
+                check.setCheckState(Qt.Checked)
+                check.setToolTip(ui_text('勾选后下载此器件；单击器件行可预览'))
+                self.table.setItem(row, DOWNLOAD_COLUMN, check)
+                self.table.setItem(row, PART_COLUMN, QTableWidgetItem(part))
+                if part in titles:
+                    self.component_info[part] = {'title': titles[part]}
+                info = self.component_info.get(part, {})
+                model_item = QTableWidgetItem(titles.get(part) or info.get('title') or info.get('model') or ui_text('查询中…'))
+                model_item.setToolTip(self.component_tooltip(info))
+                self.table.setItem(row, MODEL_COLUMN, model_item)
+                self.table.setItem(row, RESULT_COLUMN, QTableWidgetItem(ui_text('等待下载')))
+        finally:
+            self.table.blockSignals(False)
+        self.ids.extend(parts)
+        self.info_rows = {part: row for row, part in enumerate(self.ids)}
+
     @traced('queue.load', level='INFO')
     def load_queue(self):
         if self.batch_running:
@@ -1196,38 +1282,26 @@ class MainWindow(FramelessMainWindow):
             self.run_status.setText(ui_text('请先输入 C 开头的立创器件编号'))
             notify(self, ui_text('输入需要修正'), self.run_status.source_text(), severity='warning')
             return False
-        checks = {part: self.table.item(row, DOWNLOAD_COLUMN).checkState()
-                  for row, part in enumerate(self.ids)}
+        existing = set(self.ids)
+        new_parts = [part for part in ids if part not in existing]
+        skipped = len(ids) - len(new_parts)
+        was_empty = not self.ids
         self.info_revision += 1
-        self.component_info = {part: self.component_info[part] for part in ids if part in self.component_info}
-        self.info_rows = {part: row for row, part in enumerate(ids)}
-        self.table.blockSignals(True)
-        try:
-            self.ids, self.results = ids, {}
-            self.batch_ids = []
-            self.table.clearSelection()
-            self.table.setCurrentCell(-1, -1)
-            self.table.setRowCount(len(ids))
-            for row, part in enumerate(ids):
-                check = QTableWidgetItem()
-                check.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
-                check.setCheckState(checks.get(part, Qt.Checked))
-                check.setToolTip(ui_text('勾选后下载此器件；单击器件行可预览'))
-                self.table.setItem(row, DOWNLOAD_COLUMN, check)
-                self.table.setItem(row, PART_COLUMN, QTableWidgetItem(part))
-                info = self.component_info.get(part, {})
-                model_item = QTableWidgetItem(info.get('title') or info.get('model') or ui_text('查询中…'))
-                model_item.setToolTip(self.component_tooltip(info))
-                self.table.setItem(row, MODEL_COLUMN, model_item)
-                self.table.setItem(row, RESULT_COLUMN, QTableWidgetItem(ui_text('等待下载')))
-        finally:
-            self.table.blockSignals(False)
-        self.summary.setText(ui_message('{0} 个器件', len(ids)))
-        log_event('INFO', 'queue.loaded', count=len(ids), duplicate_count=duplicates)
+        self.component_info = {part: self.component_info[part] for part in self.ids + new_parts if part in self.component_info}
+        self._append_queue_rows(new_parts)
+        self.batch_ids = []
+        self.input.setPlainText('\n'.join(self.ids))
+        self.summary.setText(ui_message('{0} 个器件', len(self.ids)))
+        log_event('INFO', 'queue.loaded', count=len(self.ids), added=len(new_parts), duplicate_count=duplicates)
         self.download_selection_changed()
-        self.progress_bar.setFraction(0, immediate=True)
-        self.run_status.setText(ui_text('列表已载入，请勾选需要下载的器件；单击器件行自动预览'))
-        self.table.selectRow(0)
+        self.progress_bar.setFraction(sum(part in self.results for part in self.ids) / max(1, len(self.ids)), immediate=True)
+        if was_empty:
+            self.run_status.setText(ui_text('列表已载入，请勾选需要下载的器件；单击器件行自动预览'))
+        else:
+            self.run_status.setText(ui_message('已添加 {0} 个器件，跳过 {1} 个已有器件；列表共 {2} 个。',
+                                               len(new_parts), skipped, len(self.ids)))
+        if was_empty or self.table.currentRow() < 0:
+            self.table.selectRow(0)
         self.request_component_info()
         return True
 
@@ -1343,25 +1417,7 @@ class MainWindow(FramelessMainWindow):
         merged = list(dict.fromkeys(self.ids + pending + [item['part'] for item in items]))
         new_parts = [part for part in merged if part not in existing]
         titles = {item['part']: item['title'] for item in items if item['title']}
-        self.table.blockSignals(True)
-        try:
-            for part in new_parts:
-                row = self.table.rowCount()
-                self.table.insertRow(row)
-                check = QTableWidgetItem()
-                check.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
-                check.setCheckState(Qt.Checked)
-                check.setToolTip(ui_text('勾选后下载此器件；单击器件行可预览'))
-                self.table.setItem(row, DOWNLOAD_COLUMN, check)
-                self.table.setItem(row, PART_COLUMN, QTableWidgetItem(part))
-                if part in titles:
-                    self.component_info[part] = {'title': titles[part]}
-                self.table.setItem(row, MODEL_COLUMN, QTableWidgetItem(titles.get(part) or ui_text('查询中…')))
-                self.table.setItem(row, RESULT_COLUMN, QTableWidgetItem(ui_text('等待下载')))
-        finally:
-            self.table.blockSignals(False)
-        self.ids = merged
-        self.info_rows = {part: row for row, part in enumerate(self.ids)}
+        self._append_queue_rows(new_parts, titles)
         self.input.setPlainText('\n'.join(self.ids))
         self.summary.setText(ui_message('{0} 个器件', len(self.ids)))
         self.download_selection_changed()
@@ -1629,6 +1685,16 @@ class MainWindow(FramelessMainWindow):
             self.configure_export_targets()
 
     def update_merge_controls(self):
+        export_card = getattr(self, 'export_card', None)
+        if export_card is not None:
+            export_card.setUpdatesEnabled(False)
+        try:
+            self._apply_merge_controls()
+        finally:
+            if export_card is not None:
+                export_card.setUpdatesEnabled(True)
+
+    def _apply_merge_controls(self):
         ad = self.export_target_box.currentData() == 'ad'
         append = self.library_mode() == 'append' and self.selected_formats() != ('PDF',)
         values = self.export_targets if ad else self.kicad_export_targets
@@ -1684,7 +1750,9 @@ class MainWindow(FramelessMainWindow):
             box.setEnabled(enabled)
             keep.setEnabled(enabled and box.isChecked())
             name.setEnabled(enabled and box.isChecked())
-        self.model_options.setVisible(self.pcblib_box.isChecked() if ad else self.kicad_footprint_box.isChecked())
+        model_visible = self.pcblib_box.isChecked() if ad else self.kicad_footprint_box.isChecked()
+        self.model_options.setVisible(model_visible)
+        self.model_options_label.setVisible(model_visible)
         targets = [values[key] for key in target_keys if values.get(key)]
         summary = [ui_message('追加到 {0} 份已有库', len(targets))] if targets else []
         if values.get('project_path') and not targets:
@@ -1699,7 +1767,11 @@ class MainWindow(FramelessMainWindow):
             # doing this in the queued resize handler would schedule itself.
             self.kicad_options.layout().invalidate()
             self.kicad_options.updateGeometry()
+            self.library_options.layout().invalidate()
+            self.library_options.updateGeometry()
             self.export_card.layout().invalidate()
+            self.library_options.layout().activate()
+            self.export_card.layout().activate()
             self.adjust_export_layout()
 
     def adjust_export_layout(self):

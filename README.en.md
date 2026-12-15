@@ -28,7 +28,7 @@ LCSC3D is a portable Windows tool for hardware development, PCB design and mecha
 ## Quick start
 
 1. Download `LCSC3D.exe` from [Releases](https://github.com/Travelerrrrrr/LCSC3D/releases/latest) and run it on Windows 10/11 x64.
-2. For English, open **设置 → 外观 → 语言 / Language**, select **English**, and click **保存 / Save**. Search through **LCSC International** and add checked products to the download list, or enter `C2040, C20197, C456013` and click **Load list**.
+2. For English, open **设置 → 外观 → 语言 / Language**, select **English**, and click **保存 / Save**. Search through **LCSC International** and add checked products to the download list, or enter `C2040, C20197, C456013` and click **Load list**. Loading again appends new parts while keeping existing parts, checks and download results.
 3. Click a part to preview it, check the parts to export, and choose an output folder.
 4. Choose **Altium Designer / KiCad** under **Export to** and select model and library formats. Enable **Lib → Merge** to combine libraries and set their names independently.
 5. Click **Download**, then **Part folder**. Open SchLib / PcbLib in AD, or add the symbol file and footprint directory through KiCad's library managers.
@@ -187,7 +187,7 @@ See the [architecture and compatibility guide (Chinese)](docs/EDA中间层.md) f
 | Feature | What it provides |
 | --- | --- |
 | Five previews | Switch between 3D models, symbols, footprints, product photos and datasheets; 3D and vector views support zoom, pan and fit-to-window, while datasheets support paging, zoom, external open and saving to the export folder. |
-| Layout | A compact title bar with a left navigation rail that collapses to icons with Ctrl+B and restores its saved state. |
+| Layout | A compact title bar with a quick light/dark toggle and a narrow left navigation rail that collapses to icons with Ctrl+B and restores its saved state. |
 | Batch downloads | Combine STEP / OBJ with the selected target's two library formats; track per-part results, stop and retry. |
 | Library organization | Reuse identical footprints and optionally retain individual parts. Without per-part copies, models use a shared `library-name_3D` folder. |
 

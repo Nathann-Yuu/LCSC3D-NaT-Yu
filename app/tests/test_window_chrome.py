@@ -15,6 +15,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from lcsc3d.core.app_logging import close_logging
 from lcsc3d.core.app_settings import Preferences
+from lcsc3d.ui.app_theme import theme_manager
 from lcsc3d.ui.shell_ui import notify
 from lcsc3d.ui import main
 
@@ -106,8 +107,8 @@ class WindowChromeTests(unittest.TestCase):
         w.apply_preferences(Preferences(language='zh_CN', theme_mode='light', font_size=13))
         w.resize(1380, 880)
         self.settle()
-        self.assertLessEqual(w.title_bar.height(), 32)
-        self.assertLessEqual(w.navigation.width(), 110)
+        self.assertLessEqual(w.title_bar.height(), 36)
+        self.assertLessEqual(w.navigation.width(), 96)
         for button in (w.workspace_button, w.market_button, w.messages_button,
                        w.settings_button, w.help_button):
             self.assertGreaterEqual(button.width(), button.sizeHint().width(), button.text())
@@ -121,7 +122,7 @@ class WindowChromeTests(unittest.TestCase):
         w.navigation_toggle.click()
         self.settle()
         self.assertTrue(w.navigation_collapsed)
-        self.assertEqual(w.navigation.width(), 52)
+        self.assertEqual(w.navigation.width(), 44)
         self.assertEqual(w.workspace_button.text(), '')
         self.assertEqual(w.workspace_button.toolTip(), '工作台')
         self.assertEqual(w.workspace_button.accessibleName(), '工作台')
@@ -148,10 +149,36 @@ class WindowChromeTests(unittest.TestCase):
                     w._restore_settings()
                     self.settle()
                     self.assertTrue(w.navigation_collapsed)
-                    self.assertEqual(w.navigation.width(), 52)
+                    self.assertEqual(w.navigation.width(), 44)
             finally:
                 w.settings_enabled = False
                 w.set_navigation_collapsed(False)
+
+    def test_title_bar_theme_toggle_updates_icon_and_saves_preference(self):
+        w = self.window
+        w.settings_enabled = True
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'settings.json'
+            try:
+                with patch.object(main, 'SETTINGS_PATH', path):
+                    w.apply_preferences(Preferences(theme_mode='light'))
+                    self.assertFalse(theme_manager().dark)
+                    self.assertEqual(w.theme_button.symbol, 'moon')
+                    self.assertEqual(w.theme_button.toolTip(), '切换到深色模式')
+                    w.theme_button.click()
+                    self.settle()
+                    self.assertTrue(theme_manager().dark)
+                    self.assertEqual(w.theme_button.symbol, 'sun')
+                    self.assertEqual(w.theme_button.toolTip(), '切换到浅色模式')
+                    self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['theme_mode'], 'dark')
+                    w.theme_button.click()
+                    self.settle()
+                    self.assertFalse(theme_manager().dark)
+                    self.assertEqual(w.theme_button.symbol, 'moon')
+                    self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['theme_mode'], 'light')
+            finally:
+                w.settings_enabled = False
+                w.apply_preferences(Preferences(theme_mode='light'))
 
     def test_notifications_leave_window_controls_accessible(self):
         w = self.window
@@ -226,7 +253,7 @@ class WindowChromeTests(unittest.TestCase):
             return hit(rect.left + round(point.x() * ratio), rect.top + round(point.y() * ratio))
 
         self.assertEqual(widget_hit(w.page_caption), 2)
-        for widget in (w.account_button, w.title_bar.maximize_button, w.title_bar.close_button, w.input):
+        for widget in (w.account_button, w.theme_button, w.title_bar.maximize_button, w.title_bar.close_button, w.input):
             self.assertEqual(widget_hit(widget), 1)
         # A long page title or a live theme change must not turn buttons into a drag region.
         w.open_settings()

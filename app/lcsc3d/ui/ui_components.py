@@ -46,6 +46,8 @@ class ColumnSplitter(QSplitter):
 
 ICON_PATHS = {
     'sidebar': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+    'moon': '<path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z"/>',
+    'sun': '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     'zoom-in': '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6M11 8v6"/>',
     'zoom-out': '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6"/>',
     'external': '<path d="M14 4h6v6M20 4l-9 9M10 5H5v14h14v-5"/>',
@@ -100,7 +102,10 @@ class IconButton(QPushButton):
 
     def refresh_icon(self):
         tokens = theme_manager().tokens
-        size = max(18, round(tokens.get('font_size', 13) * 1.5))
+        if self.objectName() == 'navButton':
+            size = max(18, round(tokens.get('font_size', 13) * 1.35))
+        else:
+            size = max(18, round(tokens.get('font_size', 13) * 1.5))
         self.setIconSize(QSize(size, size))
         self.setIcon(icon(self.symbol, tokens['on_accent'] if self.objectName() == 'primary' else tokens['accent_ink'], size))
 

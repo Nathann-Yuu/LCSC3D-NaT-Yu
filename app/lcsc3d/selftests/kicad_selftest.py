@@ -170,6 +170,9 @@ def start(window, folder):
                 window.pcblib_name_input.setText('lcsc3d_v2_3_0_hb')
                 window.symbol_style_box.setCurrentIndex(window.symbol_style_box.findData('ad'))
                 window.path_input.setText(str(output))
+                if window.ids:
+                    window.select_all_downloads()
+                    window.remove_checked_downloads()
                 window.input.setPlainText('\n'.join(parts))
                 assert window.load_queue()
                 expected = ('SCHLIB', 'PCBLIB') if ad else ('KICAD_FOOTPRINT',) if name == 'footprint-only' else ('KICAD_SYMBOL', 'KICAD_FOOTPRINT')
@@ -214,6 +217,9 @@ def start(window, folder):
                     window.pcblib_box.setChecked(True)
                     window.lib_merge_box.setChecked(True)
                     window.path_input.setText(str(root/'ad-layout'))
+                    if window.ids:
+                        window.select_all_downloads()
+                        window.remove_checked_downloads()
                     window.input.setPlainText('\n'.join(row.part for row in state['layout_rows']))
                     window.load_queue()
                     for index,row in enumerate(state['layout_rows']): window.update_result(index,row)

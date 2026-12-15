@@ -131,6 +131,9 @@ def start(window, folder):
                 window.keep_kicad_footprint_box.setChecked(keep)
                 window.kicad_3d_mode_box.setCurrentIndex(window.kicad_3d_mode_box.findData(mode))
                 window.path_input.setText(str(state['output']))
+                if window.ids:
+                    window.select_all_downloads()
+                    window.remove_checked_downloads()
                 window.input.setPlainText('\n'.join(parts))
                 assert window.load_queue()
                 window.start_batch()

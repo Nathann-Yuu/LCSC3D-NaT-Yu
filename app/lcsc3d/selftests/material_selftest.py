@@ -114,6 +114,8 @@ def start(window, folder):
             export_rows = window.table.viewport().height() // window.table.rowHeight(0)
             assert export_rows >= 4 and window.content_scroll.verticalScrollBar().maximum() == 0
             report['queue_layout']['rows_with_model_options'] = export_rows
+            window.select_all_downloads()
+            window.remove_checked_downloads()
             window.input.setPlainText('C2040\nC20197')
             window.load_queue()
             window.table.item(1, main.DOWNLOAD_COLUMN).setCheckState(Qt.Unchecked)

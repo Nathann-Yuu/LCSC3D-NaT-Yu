@@ -228,6 +228,7 @@ class ProgressTests(unittest.TestCase):
         with patch.object(main.MainWindow,'_setup_preview'),patch.object(main.MainWindow,'request_component_info'),patch.object(main.MainWindow,'show_preview'):
             w=main.MainWindow(settings_enabled=False)
         try:
+            self.app.processEvents()  # Settle initial style polish before timing the reset animation.
             w.worker=main.BatchWorker(['C2040'],backend.Options(self.folder),w)
             w.worker.cancelled.set()
             w.progress_bar.setFraction(.7,immediate=True)
