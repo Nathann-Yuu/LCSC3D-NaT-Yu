@@ -46,7 +46,7 @@ def own_window():
     def inspect(hwnd, unused):
         title = ctypes.create_unicode_buffer(128)
         user.GetWindowTextW(hwnd, title, len(title))
-        if title.value != 'LCSC3D':
+        if title.value != 'LCSC3D NaT Yu':
             return True
         pid = wintypes.DWORD()
         user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))

@@ -6,7 +6,7 @@ on:
       release_tag:
         description: Release tag matching app/lcsc3d/ui/main.py VERSION
         required: true
-        default: v2.5.0
+        default: v2.5.2
       build_run_id:
         description: Successful Windows build run to use
         required: true
@@ -94,9 +94,9 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Tag publication failed' }
           } else { throw 'Tag lookup failed' }
           if ($draft -eq 'true') {
-            gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --title ("LCSC3D " + $env:RELEASE_TAG.TrimStart('v')) --notes-file work/release-notes.md
+            gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --title ("LCSC3D NaT Yu " + $env:RELEASE_TAG.TrimStart('v')) --notes-file work/release-notes.md
           } else {
-            gh release create $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --draft --verify-tag --title ("LCSC3D " + $env:RELEASE_TAG.TrimStart('v')) --notes-file work/release-notes.md
+            gh release create $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --draft --verify-tag --title ("LCSC3D NaT Yu " + $env:RELEASE_TAG.TrimStart('v')) --notes-file work/release-notes.md
           }
           if ($LASTEXITCODE -ne 0) { throw 'Draft release preparation failed' }
           gh release upload $env:RELEASE_TAG outputs/LCSC3D.exe outputs/LCSC3D.zip outputs/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --clobber

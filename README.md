@@ -7,7 +7,7 @@
 
 **简体中文** | [English](README.en.md)
 
-# LCSC3D：元件库与 3D 模型导出工具
+# LCSC3D NaT Yu：元件库与 3D 模型导出工具
 
 [![Release](docs/images/release-badge.svg)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest)
 [![Windows build](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/actions/workflows/windows.yml/badge.svg)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/actions/workflows/windows.yml)
@@ -16,7 +16,7 @@
 
 > **原作者与项目来源**
 >
-> 本项目的原作者是 [@Travelerrrrrr](https://github.com/Travelerrrrrr)，上游仓库为 [Travelerrrrrr/LCSC3D](https://github.com/Travelerrrrrr/LCSC3D)。本仓库 [Nathann-Yuu/LCSC3D-NaT-Yu](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu) 是基于上游代码的私有修改分支，不是原作者的官方发布。
+> 本项目的原作者是 [@Travelerrrrrr](https://github.com/Travelerrrrrr)，上游仓库为 [Travelerrrrrr/LCSC3D](https://github.com/Travelerrrrrr/LCSC3D)。本仓库 [Nathann-Yuu/LCSC3D-NaT-Yu](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu) 是基于上游代码的私有修改分支，不是原作者的官方发布。本分支以 **LCSC3D NaT Yu** 名称发布，版本号独立递增，以避免与原作者发行版混淆。
 >
 > 原项目的代码、文档及相关资源版权归原作者及贡献者所有。本分支保留上游的 [AGPL-3.0-or-later](LICENSE) 许可证、版权声明和 [第三方声明](app/licenses/THIRD-PARTY.md)，修改部分同样按 AGPL-3.0-or-later 提供。使用、分发或修改本项目时，请同时遵守许可证中的源码提供和版权声明保留要求；如需官方版本或上游支持，请访问上游仓库。
 
@@ -25,6 +25,16 @@
 下载 `LCSC3D.exe` 即可运行，无须安装 Python，也无须安装目标 EDA 软件。默认开启封装关联 3D 模型：AD PcbLib 与 KiCad 9/10 封装内嵌 STEP，KiCad 8 提供外置模型模式。
 
 **[下载 Windows 程序](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LCSC3D.exe)** · [完整源码包](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LCSC3D.zip) · [使用说明](app/README.md) · [问题反馈](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues)
+
+## 本分支优化升级
+
+本分支在保持原版 LCSC3D 核心能力的基础上，重点优化界面交互、元件信息完整性、预览能力、网络稳定性与资源占用：
+
+- **更顺手的界面布局**：设置改为独立分页弹窗，支持主题、配色、按钮文字颜色、字体与字号即时预览；弹窗与下拉菜单统一边框；下载列表与预览区可拖动分栏并双击恢复默认占比；「载入列表 / 清空输入」独立排列，输入框加高，长列表与下载列表使用滚动展示；「开始下载 / 取消」合并为单一切换按钮。
+- **更完整的元件信息**：下载列表自动显示并补全型号 / 模型、品牌、库存与美元单价；元件目录缺少库存或单价时从商城公开信息补全，遇到瞬时 TLS / 网络错误自动重试；查询失败会明确提示，不静默覆盖已有信息。
+- **更强的预览与数据手册能力**：新增应用内 QtPdf 数据手册预览，支持翻页、适应宽度、以光标或视图中心为锚点的缩放、系统打开与保存到导出目录；PDF 查找和下载遇到网络瞬断或文件不完整会自动重试；3D 模型、符号、封装、商品图片和数据手册均可直接切换预览。
+- **更稳定的下载与导出**：商城、PDF 与模型请求支持取消和旧响应过滤；AD / KiCad 符号库与封装库支持合并、追加、工程库导入和修改前自动备份；缺少 3D 模型时仍导出可用二维封装；诊断日志可隔离打包且不收集登录凭据。
+- **性能与资源管理**：本地 WebGL 渲染 3D 模型、直接渲染官方 SVG；数据手册和模型使用应用数据目录中的有界缓存，减少重复下载；后台查询与预览异步执行，不阻塞界面操作。
 
 ## 主要功能
 

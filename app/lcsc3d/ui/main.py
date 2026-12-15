@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from lcsc3d.core.i18n import text as ui_text, message as ui_message
+from lcsc3d.core.versions import APP_NAME
 import argparse
 import json
 import logging
@@ -54,7 +55,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.5.1'
+VERSION = '2.5.2'
 WEBENGINE_GRAPHICS_FLAGS = ('--ignore-gpu-blocklist', '--enable-unsafe-swiftshader')
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
@@ -321,7 +322,7 @@ class MainWindow(FramelessMainWindow):
     def __init__(self, settings_enabled=True, *, update_source=None):
         super().__init__()
         self.update_source = update_source
-        self.setWindowTitle(ui_text('LCSC3D（本地更新测试）') if update_source is not None else 'LCSC3D')
+        self.setWindowTitle(ui_text('LCSC3D NaT Yu（本地更新测试）') if update_source is not None else APP_NAME)
         self.resize(1380, 880)
         available = self.screen().availableGeometry()
         # A minimum larger than the screen prevents Qt from honoring the
@@ -421,7 +422,7 @@ class MainWindow(FramelessMainWindow):
         brand_layout.setContentsMargins(0, 0, 0, 0)
         brand_layout.setSpacing(6)
         self.brand_logo = BrandLogo(compact=True)
-        self.brand_title = label('LCSC3D', 'titleBrand')
+        self.brand_title = label(APP_NAME, 'titleBrand')
         brand_layout.addWidget(self.brand_logo)
         brand_layout.addWidget(self.brand_title)
         brand.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -469,7 +470,7 @@ class MainWindow(FramelessMainWindow):
         self.help_button.clicked.connect(self.show_help)
         nav.addWidget(self.settings_button)
         nav.addWidget(self.help_button)
-        self.version_label = label('v' + VERSION, 'muted')
+        self.version_label = label('NaT Yu v' + VERSION, 'muted')
         self.version_label.setAlignment(Qt.AlignCenter)
         nav.addSpacing(8)
         nav.addWidget(self.version_label)
@@ -2703,7 +2704,7 @@ class MainWindow(FramelessMainWindow):
             previous.deleteLater()
         message = HelpDialog(self)
         message.setWindowTitle(ui_text('使用说明与来源'))
-        message.setText(ui_text('<b>LCSC3D</b><br>版本：') + VERSION + ui_text('<br><br>'
+        message.setText(ui_text('<b>LCSC3D NaT Yu</b><br>版本：') + VERSION + ui_text('<br><br>'
             '1. 输入 C 开头的立创编号，支持换行、空格和逗号。<br>'
             '2. 载入列表后自动查询型号，勾选需要下载的器件；可使用「全选」「反选」「删除已勾选器件」。删除只移除列表记录，保留已下载文件。<br>'
             '3. 选择保存目录和 3D 格式，点击「开始下载」，仅下载勾选的器件。<br>'
@@ -2899,7 +2900,7 @@ def main():
     configure_webengine_graphics()
     QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
     app = QApplication([sys.argv[0]])
-    app.setApplicationName('LCSC3D')
+    app.setApplicationName(APP_NAME)
     app.setApplicationVersion(VERSION)
     app.setStyle('Fusion')
     app.setFont(ui_font())

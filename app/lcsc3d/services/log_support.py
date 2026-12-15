@@ -21,7 +21,7 @@ MARKER_NAME = re.compile(r'run-[0-9]+\.json')
 MAX_FILE_BYTES = 8 * 1024 * 1024
 MAX_BUNDLE_BYTES = 32 * 1024 * 1024
 MAX_FILES = 128
-FEEDBACK_TEXT = '''LCSC3D 问题反馈
+FEEDBACK_TEXT = '''LCSC3D NaT Yu 问题反馈
 
 请将这个 ZIP 发给开发者，并补充：
 1. 出问题的大致时间。

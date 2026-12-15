@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderVi
 from lcsc3d.ui.localized_widgets import (QCheckBox, QComboBox, QDialog, QLabel, QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QTabWidget)
 
 from lcsc3d.core.errors import Cancelled
+from lcsc3d.core.versions import APP_NAME
 from lcsc3d.services.store import (FAVORITES_URL, SEARCH_PAGE_SIZE, StoreClient, StoreError, SessionExpired,
                    CaptchaRequired, is_favorites_url, normalize_items)
 from lcsc3d.services.store_session import SessionVault, MemoryOnlyVault
@@ -267,7 +268,7 @@ class LoginDialog(QDialog):
         body = QHBoxLayout()
         body.setSpacing(20)
         intro, intro_layout = surface()
-        intro_layout.addWidget(title_block('LCSC3D', ui_text('连接你的元件收藏')))
+        intro_layout.addWidget(title_block(APP_NAME, ui_text('连接你的元件收藏')))
         intro_layout.addSpacing(20)
         intro_layout.addWidget(plain_label(ui_text('扫码、密码或短信\n选择适合你的登录方式。'), 'muted'))
         intro_layout.addStretch()

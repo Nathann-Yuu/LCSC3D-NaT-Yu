@@ -21,7 +21,7 @@ from urllib3.util import Retry, Timeout
 
 from lcsc3d.services.backend import connection_pool
 from lcsc3d.core.errors import Cancelled
-from lcsc3d.core.versions import UpdateError, version_order, version_tuple
+from lcsc3d.core.versions import APP_NAME, UpdateError, version_order, version_tuple
 from lcsc3d.core.app_settings import proxy_for_url, proxy_mode, initial_log_level
 from lcsc3d.core.app_logging import (log_event, record_error, traced, current_context, log_context,
                          configure_logging, network_target)
@@ -469,7 +469,7 @@ def _apply_update(manifest, stage, target, plan):
 def _show_failure(message):
     if sys.platform == 'win32':
         import ctypes
-        ctypes.windll.user32.MessageBoxW(None, message, 'LCSC3D 更新失败', 0x10)
+        ctypes.windll.user32.MessageBoxW(None, message, APP_NAME + ' 更新失败', 0x10)
 
 
 def discard_update(manifest):

@@ -36,7 +36,7 @@ report=json.loads((tested/'verification.json').read_text(encoding='utf-8'))
 update=json.loads(args.update_report.read_text(encoding='utf-8'))
 assert report['version']==update['version']==version
 assert report['frozen'] and report['preview']=='ready' and report['second_3d_ready']
-assert report['application_name']==report['window_title']=='LCSC3D'
+assert report['application_name']==report['window_title']=='LCSC3D NaT Yu'
 assert report['automatic_preview'] and report['viewer_page_loads']==1
 assert report['preview_window']=={'hwnd_preserved':True,'events':[]}
 assert not report['csv_files'] and not report['non_model_exports']
@@ -225,7 +225,7 @@ if args.settings_dir:
 for source,name in [('软件界面.png','软件界面'),('符号_C2040.png','符号预览'),('封装_C2040.png','封装预览'),('型号查询.png','型号查询')]:shutil.copyfile(tested/source,outputs/f'{name}.png')
 shutil.copyfile(tested/'符号_C2040.png',root/'docs/images/app.png')
 shutil.copyfile(tested/'封装_C2040.png',root/'docs/images/footprint.png')
-text=f"""# LCSC3D {version} 成品验证
+text=f"""# LCSC3D NaT Yu {version} 成品验证
 
 验证日期：{args.verification_date}。Windows x64、Python 3.12.10、PySide6 6.11.1。
 

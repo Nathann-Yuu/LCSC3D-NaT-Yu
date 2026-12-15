@@ -131,7 +131,7 @@ class ReleaseAssetTests(unittest.TestCase):
                     self.verify()
 
     def test_tag_message_keeps_exact_title_and_complete_cause_fix_and_pdf_text(self):
-        content = '# LCSC3D 2.4.4\n\n## Cause and fix\n- Deferred UI initialization.\n\n## PDF downloads\n- Missing model/brand report.\n'
+        content = '# LCSC3D NaT Yu 2.4.4\n\n## Cause and fix\n- Deferred UI initialization.\n\n## PDF downloads\n- Missing model/brand report.\n'
         self.assertEqual(notes.tag_message(content, 'v2.4.4'), content.removeprefix('# '))
         with self.assertRaises(ValueError):
             notes.tag_message(content, 'v2.4.3')

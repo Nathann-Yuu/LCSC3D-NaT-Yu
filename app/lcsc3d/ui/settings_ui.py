@@ -19,6 +19,7 @@ from lcsc3d.core.app_logging import (get_log_directory, log_event, record_error,
 from lcsc3d.services.log_support import package_logs, clear_logs
 from lcsc3d.ui.backup_ui import BackupPanel
 from lcsc3d.ui.branding import BrandLogo
+from lcsc3d.core.versions import APP_NAME
 
 
 REPOSITORY_URL = 'https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu'
@@ -142,7 +143,7 @@ class SettingsDialog(QDialog):
             if index == 0:
                 self.scroll = page
         navigation.addStretch(1)
-        version = QLabel('LCSC3D · v' + QApplication.applicationVersion())
+        version = QLabel(APP_NAME + ' · v' + QApplication.applicationVersion())
         version.setObjectName('muted')
         navigation.addWidget(version)
         body.addWidget(self.navigation_panel)
@@ -361,7 +362,7 @@ class SettingsDialog(QDialog):
         update_layout.addWidget(BrandLogo(), 0, Qt.AlignVCenter)
         version_box = QVBoxLayout()
         version_box.setSpacing(4)
-        version_title = QLabel('LCSC3D')
+        version_title = QLabel(APP_NAME)
         version_title.setObjectName('section')
         version_label = QLabel(ui_text('当前版本：') + QApplication.applicationVersion())
         version_label.setObjectName('muted')
@@ -381,7 +382,7 @@ class SettingsDialog(QDialog):
         support_layout.setContentsMargins(16, 26, 16, 18)
         support_layout.setSpacing(10)
         self.star_button = QPushButton(ui_text('⭐点个Star⭐'))
-        self.star_button.setToolTip(ui_text('在浏览器中打开 LCSC3D 仓库首页'))
+        self.star_button.setToolTip(ui_text('在浏览器中打开 LCSC3D NaT Yu 仓库首页'))
         self.star_button.clicked.connect(self.open_repository)
         self.feedback_button = QPushButton(ui_text('问题反馈'))
         self.feedback_button.setToolTip(ui_text('在浏览器中打开问题反馈页面'))
@@ -391,7 +392,7 @@ class SettingsDialog(QDialog):
             support_layout.addWidget(button)
         support_layout.addStretch(1)
         page_layouts[3].addWidget(support_group)
-        credit = QLabel('LCSC3D · AGPL-3.0 · Based on <a href="' + UPSTREAM_URL + '">Travelerrrrrr/LCSC3D</a>'
+        credit = QLabel(APP_NAME + ' · AGPL-3.0 · Based on <a href="' + UPSTREAM_URL + '">Travelerrrrrr/LCSC3D</a>'
                         '<br>UI: <a href="https://github.com/UN-GCPDS/qt-material">UN-GCPDS / qt-material</a> · BSD-2-Clause')
         credit.setObjectName('muted')
         credit.setOpenExternalLinks(True)

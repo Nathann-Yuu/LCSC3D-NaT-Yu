@@ -7,7 +7,7 @@
 
 [简体中文](README.md) | **English**
 
-# LCSC3D: Symbol Library and 3D Model Exporter
+# LCSC3D NaT Yu: Symbol Library and 3D Model Exporter
 
 [![Release](docs/images/release-badge.svg)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest)
 [![Windows build](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/actions/workflows/windows.yml/badge.svg)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/actions/workflows/windows.yml)
@@ -16,7 +16,7 @@
 
 > **Original Author and Project Origin**
 >
-> LCSC3D was originally created by [@Travelerrrrrr](https://github.com/Travelerrrrrr); the upstream repository is [Travelerrrrrr/LCSC3D](https://github.com/Travelerrrrrr/LCSC3D). This repository, [Nathann-Yuu/LCSC3D-NaT-Yu](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu), is a privately maintained derivative of the upstream project, not an official release by the original author.
+> LCSC3D was originally created by [@Travelerrrrrr](https://github.com/Travelerrrrrr); the upstream repository is [Travelerrrrrr/LCSC3D](https://github.com/Travelerrrrrr/LCSC3D). This repository, [Nathann-Yuu/LCSC3D-NaT-Yu](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu), is a privately maintained derivative of the upstream project, not an official release by the original author. This fork is published as **LCSC3D NaT Yu** with independently incremented version numbers to avoid confusion with the original author's releases.
 >
 > Copyright in the upstream code, documentation and related resources remains with the original author and contributors. This fork retains the upstream [AGPL-3.0-or-later](LICENSE) license, copyright notices and [third-party notices](app/licenses/THIRD-PARTY.md); modifications are likewise provided under AGPL-3.0-or-later. When using, distributing or modifying this project, comply with the license requirements to make corresponding source available and preserve notices. For official releases or upstream support, please visit the upstream repository.
 
@@ -25,6 +25,16 @@
 Run `LCSC3D.exe` directly; no Python installation or target EDA installation is required. 3D models are attached to footprints by default: AD PcbLib and KiCad 9/10 footprints embed STEP models, while KiCad 8 uses portable external models.
 
 **[Download for Windows](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LCSC3D.exe)** · [Full source package](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LCSC3D.zip) · [User guide (Chinese)](app/README.md) · [Report an issue](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues)
+
+## Fork upgrades and enhancements
+
+This fork keeps the core capabilities of upstream LCSC3D while focusing on interface usability, part information completeness, previews, network reliability and resource use:
+
+- **Cleaner, more flexible workspace**: Settings opens as a standalone paged dialog with instant preview of theme, accent, button text color, font and size; consistent popup borders; a draggable workspace divider with double-click reset; separate **Load list / Clear input** controls with a taller input box and scrollable long lists; one combined **Download / Cancel** button.
+- **More complete part metadata**: The download list automatically shows and fills model/title, brand, stock and USD price; missing catalog commerce data is filled from public storefront information, with automatic retry on transient TLS / network failures; failed lookups are reported clearly without silently overwriting existing values.
+- **Stronger previews and datasheet workflow**: In-app QtPdf datasheet preview with paging, fit-to-width, cursor / view-center anchored zoom, external open and save-to-export; automatic retry for transient PDF lookup/download failures and incomplete payloads; instant switching among 3D model, symbol, footprint, product photos and datasheet previews.
+- **Reliable downloads and exports**: Cancelable storefront, PDF and model requests with stale-response filtering; AD / KiCad library merge, append, project-library import and automatic backups before modifying existing libraries; usable 2D footprints even when 3D models are unavailable; bounded diagnostic log packages that exclude login credentials.
+- **Performance and resource use**: Local WebGL 3D rendering and direct official SVG previews; bounded datasheet and model caches under the app data folder to reduce repeat downloads; asynchronous metadata and preview workers keep the interface responsive.
 
 ## Main features
 

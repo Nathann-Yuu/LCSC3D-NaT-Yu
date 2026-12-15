@@ -7,6 +7,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = 'Nathann-Yuu/LCSC3D-NaT-Yu'
+PRODUCT_NAME = 'LCSC3D NaT Yu'
 IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'}
 
 
@@ -43,7 +44,7 @@ def prepare(source: Path, tag: str, *, allow_images=False) -> str:
 
 def tag_message(content: str, tag: str) -> str:
     """Keep the annotated tag's title exact and include the full release explanation."""
-    title = 'LCSC3D ' + tag.removeprefix('v')
+    title = PRODUCT_NAME + ' ' + tag.removeprefix('v')
     lines = content.splitlines()
     if not lines or lines[0] != '# ' + title:
         raise ValueError('Release notes must start with # ' + title)
