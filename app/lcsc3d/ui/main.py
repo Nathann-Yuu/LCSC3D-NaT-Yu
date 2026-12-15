@@ -52,6 +52,7 @@ from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
 VERSION = '2.5.1'
+WEBENGINE_GRAPHICS_FLAGS = ('--ignore-gpu-blocklist', '--enable-unsafe-swiftshader')
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, RESULT_COLUMN = range(4)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -196,6 +197,15 @@ class PreviewPage(QWebEnginePage):
                                  if isinstance(data.get(key), str)})
             except (ValueError, TypeError, AttributeError) as exc:
                 record_error(exc, 'preview.graphics_metadata_failed', level='WARNING')
+        elif message.startswith('LCSC3D_GRAPHICS_ERROR:'):
+            try:
+                data = json.loads(message.removeprefix('LCSC3D_GRAPHICS_ERROR:'))
+                with log_context(getattr(self, 'diagnostic_context', {})):
+                    log_event('ERROR', 'preview.webgl_context_failed', viewer='3d',
+                              vendor=str(data.get('vendor', ''))[:16], device=str(data.get('device', ''))[:16],
+                              detail=str(data.get('detail', ''))[:120])
+            except (ValueError, TypeError, AttributeError) as exc:
+                record_error(exc, 'preview.graphics_error_metadata_failed', level='WARNING')
         elif message.startswith('LCSC3D_STATE:'):
             try:
                 info = json.loads(message[len('LCSC3D_STATE:'):])
@@ -2434,6 +2444,18 @@ class MainWindow(FramelessMainWindow):
         event.accept()
 
 
+def configure_webengine_graphics(environment=None):
+    # Chromium blocklists virtual and remote-desktop GPUs (VMware SVGA, RDP
+    # adapters), which leaves canvas.getContext('webgl') returning null. Allow
+    # those adapters and the SwiftShader fallback before QApplication starts.
+    environment = os.environ if environment is None else environment
+    flags = environment.get('QTWEBENGINE_CHROMIUM_FLAGS', '').split()
+    for flag in WEBENGINE_GRAPHICS_FLAGS:
+        if flag not in flags:
+            flags.append(flag)
+    environment['QTWEBENGINE_CHROMIUM_FLAGS'] = ' '.join(flags)
+
+
 def main():
     configure_runtime_paths()
     parser = argparse.ArgumentParser()
@@ -2477,6 +2499,7 @@ def main():
         parser.error('--self-test-ad-parts requires valid C numbers')
     if args.self_test_ad_integrate and not args.self_test_ad:
         parser.error('--self-test-ad-integrate requires --self-test-ad')
+    configure_webengine_graphics()
     QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
     app = QApplication([sys.argv[0]])
     app.setApplicationName('LCSC3D')
@@ -2493,6 +2516,7 @@ def main():
                       directory=Path(test_destination) / 'logs' if test_destination else None)
     install_exception_hooks()
     log_runtime()
+    log_event('INFO', 'preview.graphics_flags', webengine_flags=os.environ.get('QTWEBENGINE_CHROMIUM_FLAGS', ''))
     from lcsc3d.core.app_logging import install_qt_logging, start_crash_capture
     install_qt_logging()
     start_crash_capture()

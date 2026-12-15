@@ -22,7 +22,10 @@
     // Project-owned WebGL renderer. Geometry is supplied by the Python OBJ
     // reader; this page never loads storefront scripts or remote resources.
     const canvas = document.getElementById('canvas');
+    let webglCreationError = '';
+    canvas.addEventListener('webglcontextcreationerror', event => { webglCreationError = String(event.statusMessage || ''); });
     const gl = canvas.getContext('webgl', {antialias:true, alpha:false});
+    let startupFailure = null;
     let desired = {part:__PART_JSON__, token:__REVISION_JSON__};
     let appearance = {language:'zh_CN', field:'#f3f6fa', muted:'#64748b'};
     let lastState = null;
@@ -74,7 +77,17 @@
       return value;
     }
     function initialise() {
-      if (!gl) throw Object.assign(Error('显卡未能初始化 WebGL，请检查显卡驱动'), {diagnostic:'webgl_unavailable'});
+      if (!gl) {
+        if (webglCreationError) {
+          const pick = pattern => (pattern.exec(webglCreationError) || [])[1] || '';
+          console.log('LCSC3D_GRAPHICS_ERROR:' + JSON.stringify({
+            vendor: pick(/VENDOR = (0x[0-9a-f]+)/i),
+            device: pick(/DEVICE = (0x[0-9a-f]+)/i),
+            detail: pick(/ErrorMessage = ([^.,]+)/).replace(/[^A-Za-z0-9_ -]/g, '').trim().slice(0, 120)
+          }));
+        }
+        throw Object.assign(Error('显卡未能初始化 WebGL，请检查显卡驱动'), {diagnostic:'webgl_unavailable'});
+      }
       console.log('LCSC3D_GRAPHICS:' + JSON.stringify({vendor:gl.getParameter(gl.VENDOR),
         renderer:gl.getParameter(gl.RENDERER), version:gl.getParameter(gl.VERSION)}));
       program = gl.createProgram();
@@ -139,7 +152,10 @@
     window.showMesh = (mesh,part,token) => {
       if (token !== desired.token || part !== desired.part) return false;
       try {
-        if (!program || gl.isContextLost()) throw Error('3D 渲染器不可用，请重新加载');
+        if (!program || gl.isContextLost()) {
+          const failure = startupFailure || {message:'3D 渲染器已停止，请重新加载', diagnostic:'context_lost'};
+          throw Object.assign(Error(failure.message), {diagnostic:failure.diagnostic});
+        }
         const packed = mesh.encoding === 'base64-le-v1';
         const decode = (encoded, Type) => {
           const binary = atob(encoded), bytes = new Uint8Array(binary.length);
@@ -197,7 +213,7 @@
         window.fitModel();
         state('ready',part + ' · ' + faceCount + ' 个面 · 拖动旋转，滚轮缩放');
         return true;
-      } catch (error) { state('error',error.message,desired.token,'mesh_upload'); return false; }
+      } catch (error) { state('error',error.message,desired.token,error.diagnostic || 'mesh_upload'); return false; }
     };
     window.modelError = (part,token,message) => {
       if (token === desired.token && part === desired.part) state('error',message,token,'model_load');
@@ -219,10 +235,17 @@
     canvas.addEventListener('contextmenu',event=>event.preventDefault());
     canvas.addEventListener('wheel',event=>{event.preventDefault();zoom=Math.max(0.1,Math.min(20,zoom*Math.exp(-event.deltaY*0.001)));draw();},{passive:false});
     canvas.addEventListener('dblclick',window.fitModel);
-    canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();state('error','3D 渲染器已停止，请重新加载',desired.token,'context_lost');});
+    canvas.addEventListener('webglcontextlost',event=>{
+      event.preventDefault();
+      startupFailure = {message:'3D 渲染器已停止，请重新加载', diagnostic:'context_lost'};
+      state('error',startupFailure.message,desired.token,startupFailure.diagnostic);
+    });
     window.addEventListener('resize',draw);
     try { initialise(); window.loadLcscPart(desired.part,desired.token); }
-    catch (error) { state('error',error.message,desired.token,error.diagnostic || 'initialization'); }
+    catch (error) {
+      startupFailure = {message:error.message, diagnostic:error.diagnostic || 'initialization'};
+      state('error',error.message,desired.token,startupFailure.diagnostic);
+    }
   </script>
 </body>
 </html>

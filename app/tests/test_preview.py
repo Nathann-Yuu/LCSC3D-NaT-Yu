@@ -38,6 +38,7 @@ class WindowEvents(QObject):
 class PreviewWindowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        main.configure_webengine_graphics()
         QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
         cls.app = QApplication.instance() or QApplication([])
         cls.app.setStyle('Fusion')
@@ -1333,6 +1334,21 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
         self.assertEqual({path.name for path in destination.iterdir()}, {'RP2040_C2040'})
         self.assertEqual((destination / 'RP2040_C2040/C2040_QFN_56.step').read_bytes(), step)
         self.assertFalse(list(destination.rglob('*.csv')))
+
+class WebEngineGraphicsTests(unittest.TestCase):
+    def test_graphics_flags_enable_webgl_and_keep_existing_flags(self):
+        environment = {'QTWEBENGINE_CHROMIUM_FLAGS': '--user-flag --ignore-gpu-blocklist'}
+        main.configure_webengine_graphics(environment)
+        self.assertEqual(environment['QTWEBENGINE_CHROMIUM_FLAGS'].split(),
+                         ['--user-flag', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'])
+        environment = {}
+        main.configure_webengine_graphics(environment)
+        self.assertEqual(environment['QTWEBENGINE_CHROMIUM_FLAGS'],
+                         '--ignore-gpu-blocklist --enable-unsafe-swiftshader')
+        main.configure_webengine_graphics(environment)
+        self.assertEqual(environment['QTWEBENGINE_CHROMIUM_FLAGS'],
+                         '--ignore-gpu-blocklist --enable-unsafe-swiftshader')
+
 
 if __name__ == '__main__':
     unittest.main()

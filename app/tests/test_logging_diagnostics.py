@@ -397,6 +397,15 @@ faulthandler._sigsegv()
         self.assertEqual(self.entries('preview.script_error')[0]['script_line'],83)
         self.assert_private_absent('PRIVATE')
 
+    def test_webgl_creation_failure_logs_bounded_driver_details(self):
+        page = SimpleNamespace(state=SimpleNamespace(emit=lambda *args: None), diagnostic_context=logs.new_context(part='C2040'))
+        value = json.dumps({'vendor':'0x15ad','device':'0x0405','detail':'BindToCurrentSequence failed'})
+        main.PreviewPage.javaScriptConsoleMessage(page, SimpleNamespace(value=0), 'LCSC3D_GRAPHICS_ERROR:'+value, 12, 'PRIVATE-source')
+        row = self.entries('preview.webgl_context_failed')[0]
+        self.assertEqual((row['viewer'], row['vendor'], row['device'], row['detail']),
+                         ('3d', '0x15ad', '0x0405', 'BindToCurrentSequence failed'))
+        self.assert_private_absent('PRIVATE')
+
     def test_renderer_process_exit_is_reported(self):
         window = SimpleNamespace(current_3d='C2040', web_revision=5, on_web_preview_state=lambda *a: None)
         main.MainWindow.on_viewer_terminated(window, SimpleNamespace(value=2), 127)
