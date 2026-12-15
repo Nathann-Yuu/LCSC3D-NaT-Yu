@@ -71,6 +71,7 @@ class NetworkContractTests(unittest.TestCase):
         cache.get.side_effect = cache.put.side_effect = AssertionError('Payload cache used with use_cache=False')
         self.enterContext(patch.object(backend, 'PAYLOAD_CACHE', cache))
         self.api = backend.NetworkApi(use_cache=False)
+        self.enterContext(patch.object(self.api, 'get_storefront_metadata', return_value={}))
         self.enterContext(patch.object(self.api.cancelled, 'wait', side_effect=AssertionError('Unexpected retry wait')))
 
     def replay_mirror(self, urls, index, body, content_type='application/json'):

@@ -2,6 +2,7 @@
 import hashlib
 import json
 import tempfile
+import time
 from pathlib import Path
 from xml.sax.saxutils import escape
 from PySide6.QtCore import QObject, Qt, Signal
@@ -46,11 +47,21 @@ def material_stylesheet(c):
         result = build_stylesheet(str(xml), extra=extra, parent='.' + str(stage / 'icons'), export=True)
         result = result.replace('icon:/', (cache / 'icons').as_posix() + '/')
         (stage / 'material.qss').write_text(result, encoding='utf-8')
-        try:
-            stage.rename(cache)
-        except FileExistsError:
-            # Another process completed the same immutable palette first.
-            return qss.read_text(encoding='utf-8')
+        for attempt in range(5):
+            try:
+                stage.rename(cache)
+                break
+            except FileExistsError:
+                # Another process completed the same immutable palette first.
+                return qss.read_text(encoding='utf-8')
+            except PermissionError:
+                # Windows can briefly deny directory moves while a scanner or
+                # another process holds the freshly written files open.
+                if qss.is_file():
+                    return qss.read_text(encoding='utf-8')
+                if attempt == 4:
+                    raise
+                time.sleep(0.05)
     return result
 
 
