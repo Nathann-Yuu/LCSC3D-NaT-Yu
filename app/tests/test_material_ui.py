@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -42,6 +43,16 @@ class MaterialUiTests(unittest.TestCase):
         self.window.close()
         self.window.deleteLater()
         self.app.sendPostedEvents(None, QEvent.DeferredDelete)
+
+    def wait_until(self, predicate, timeout=5.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self.app.processEvents()
+            if predicate():
+                return True
+            QTest.qWait(20)
+        self.app.processEvents()
+        return bool(predicate())
 
     def test_upstream_theme_and_icons_are_cached_only_in_app_data_and_reused(self):
         manager = theme_manager()
@@ -131,13 +142,21 @@ class MaterialUiTests(unittest.TestCase):
         minimum_width = sum(columns) + result_width
 
         def assert_filled_or_scrollable():
-            self.assertEqual([w.table.columnWidth(col) for col in range(main.RESULT_COLUMN)], columns)
-            self.assertEqual(header.length(), max(minimum_width, w.table.viewport().width()))
-            bar = w.table.horizontalScrollBar()
-            bar.setValue(bar.maximum())
-            edge = header.sectionViewportPosition(main.RESULT_COLUMN) + header.sectionSize(main.RESULT_COLUMN)
-            self.assertEqual(edge, w.table.viewport().width())
-            bar.setValue(0)
+            def settled():
+                if [w.table.columnWidth(col) for col in range(main.RESULT_COLUMN)] != columns:
+                    return False
+                if header.length() != max(minimum_width, w.table.viewport().width()):
+                    return False
+                bar = w.table.horizontalScrollBar()
+                bar.setValue(bar.maximum())
+                try:
+                    edge = header.sectionViewportPosition(main.RESULT_COLUMN) + header.sectionSize(main.RESULT_COLUMN)
+                    return edge == w.table.viewport().width()
+                finally:
+                    bar.setValue(0)
+            self.assertTrue(self.wait_until(settled), (
+                [w.table.columnWidth(col) for col in range(main.RESULT_COLUMN)], columns, header.length(),
+                minimum_width, w.table.viewport().width(), w.table.horizontalScrollBar().isVisible()))
 
         for width, sizes in ((1380, [620, 420]), (1600, [820, 420]), (1200, [580, 350])):
             w.resize(width, 900)
@@ -147,14 +166,12 @@ class MaterialUiTests(unittest.TestCase):
         # Exercise overflow even on a large local display, both without and
         # with the vertical scrollbar taking space from the viewport.
         w.table.setFixedWidth(minimum_width - 10)
-        QTest.qWait(60)
-        self.assertTrue(w.table.horizontalScrollBar().isVisible())
+        self.assertTrue(self.wait_until(lambda: w.table.horizontalScrollBar().isVisible()))
         assert_filled_or_scrollable()
         with patch.object(w, 'request_component_info'), patch.object(w, 'show_preview'):
             w.input.setPlainText('\n'.join('C' + str(n) for n in range(1, 41)))
             w.load_queue()
-        QTest.qWait(60)
-        self.assertTrue(w.table.verticalScrollBar().isVisible())
+        self.assertTrue(self.wait_until(lambda: w.table.verticalScrollBar().isVisible()))
         assert_filled_or_scrollable()
         w.table.setColumnWidth(main.MODEL_COLUMN, 240)
         w.apply_preferences(Preferences(theme_mode='dark'))
@@ -167,13 +184,17 @@ class MaterialUiTests(unittest.TestCase):
             w.apply_preferences(Preferences(language=language, font_size=size))
             w.resize(1380, 880)
             QTest.qWait(120)
-            input_bottom = w.input_card.mapTo(w, QPoint(0, 0)).y() + w.input_card.height()
-            header_bottom = w.preview_header.mapTo(w, QPoint(0, 0)).y() + w.preview_header.height()
-            self.assertLessEqual(abs(input_bottom - header_bottom), 1)
-            queue_top = w.queue_button.mapTo(w, QPoint(0, 0)).y()
-            mode_tops = [button.mapTo(w, QPoint(0, 0)).y() for button in w.preview_mode_buttons.values()]
-            self.assertLessEqual(max(mode_tops) - queue_top, 2)
-            self.assertLessEqual(queue_top - min(mode_tops), 2)
+            def aligned():
+                input_bottom = w.input_card.mapTo(w, QPoint(0, 0)).y() + w.input_card.height()
+                header_bottom = w.preview_header.mapTo(w, QPoint(0, 0)).y() + w.preview_header.height()
+                if abs(input_bottom - header_bottom) > 1:
+                    return False
+                queue_top = w.queue_button.mapTo(w, QPoint(0, 0)).y()
+                mode_tops = [button.mapTo(w, QPoint(0, 0)).y() for button in w.preview_mode_buttons.values()]
+                return max(mode_tops) - queue_top <= 2 and queue_top - min(mode_tops) <= 2
+            self.assertTrue(self.wait_until(aligned), (
+                language, size, w.input_card.geometry(), w.preview_header.geometry(), w.queue_button.geometry(),
+                [button.geometry() for button in w.preview_mode_buttons.values()]))
         self.assertFalse(hasattr(w, 'sample_button'))
         self.assertTrue(w.input_card.isAncestorOf(w.clear_button))
         self.assertTrue(w.clear_button.isVisible())

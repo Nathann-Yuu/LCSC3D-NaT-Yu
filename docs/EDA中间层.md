@@ -1,6 +1,6 @@
 # EDA 中间层与适配器
 
-本地开发版 **2.4.0-demo.5** 使用 IR **1.4**，新增 `source-anchor-zxy` 放置约定及 `model-source-anchor` 能力；继续使用 `model-direct-placement` 表达 STEP 边界未知，并读取 1.0/1.1/1.2/1.3 文档。正式版本 2.3.0 使用 IR 1.1。
+当前版本使用 IR **1.4**，引入 `source-anchor-zxy` 放置约定及 `model-source-anchor` 能力；继续使用 `model-direct-placement` 表达 STEP 边界未知，并读取 1.0/1.1/1.2/1.3 历史文档。IR 1.1 由 2.3.0-demo.4 起引入，正式版本 2.3.0 及后续版本保持兼容。
 
 首次交付：2.3.0-demo.1，IR 协议 1.0。
 

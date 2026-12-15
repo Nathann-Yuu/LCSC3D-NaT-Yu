@@ -52,7 +52,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.5.2'
+VERSION = '2.5.3'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -876,10 +876,13 @@ class MainWindow(FramelessMainWindow):
         preview_header_layout = QVBoxLayout(self.preview_header)
         preview_header_layout.setContentsMargins(0, 0, 0, 0)
         preview_header_layout.setSpacing(15)
+        self.preview_top_layout = QVBoxLayout()
+        self.preview_top_layout.setSpacing(15)
         preview_head = QHBoxLayout()
-        preview_head.addWidget(label(ui_text('器件预览'), 'section'))
+        self.preview_title = label(ui_text('器件预览'), 'section')
+        preview_head.addWidget(self.preview_title)
         preview_head.addStretch()
-        preview_header_layout.addLayout(preview_head)
+        self.preview_top_layout.addLayout(preview_head)
         preview_modes = QHBoxLayout()
         self.preview_mode_group = QButtonGroup(self)
         self.preview_mode_buttons = {}
@@ -899,7 +902,8 @@ class MainWindow(FramelessMainWindow):
         self.symbol_unit_box.currentIndexChanged.connect(self.show_symbol_unit)
         self.symbol_unit_box.hide()
         preview_head.addWidget(self.symbol_unit_box)
-        preview_header_layout.addLayout(preview_modes)
+        self.preview_top_layout.addLayout(preview_modes)
+        preview_header_layout.addLayout(self.preview_top_layout)
         self.symbol_style_row = QWidget()
         style_row = QHBoxLayout(self.symbol_style_row)
         style_row.setContentsMargins(0, 0, 0, 0)
@@ -1222,6 +1226,8 @@ class MainWindow(FramelessMainWindow):
         for button in (self.queue_button, self.clear_button):
             button.ensurePolished()
         self.input_header.setMinimumHeight(self.queue_button.sizeHint().height())
+        self.preview_top_layout.setSpacing(max(4, 2 + self.queue_button.sizeHint().height()
+                                               - self.preview_title.sizeHint().height()))
         self.input_buttons.setFixedWidth(max(104, self.queue_button.sizeHint().width(),
                                              self.clear_button.sizeHint().width()))
         row_height = max(round(36 * scale), self.table.fontMetrics().height() + 14)

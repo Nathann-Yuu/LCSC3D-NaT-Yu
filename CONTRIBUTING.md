@@ -1,6 +1,6 @@
 # 贡献与发行
 
-感谢提交问题、改进和修复。提交问题时请提供软件版本、Windows 版本、器件 C 编号、复现步骤和错误提示。日志及截图请先移除个人目录和敏感信息。
+感谢提交问题、改进和修复。提交问题时请提供软件版本、Windows 版本、器件 C 编号、复现步骤和错误提示。日志及截图请先移除个人目录和敏感信息。文档分类与入口见 [文档索引](docs/README.md)。
 
 应用实现按职责组织在 `app/lcsc3d/`，目录职责和导入规则见 [代码结构](docs/代码结构.md)。源码入口仍是 `app/main.py`，便携入口是 `app/launcher.py`，两者只委托 `lcsc3d/cli.py` 完成启动。运行 `test_package_layout.py` 核对模块分层、依赖方向和循环约束。
 
@@ -48,7 +48,7 @@ New-Item -ItemType Directory -Path outputs -Force
 # build.ps1 已自动更新 outputs/LCSC3D.exe
 python scripts/verify_portable.py
 python scripts/verify_self_update.py
-python scripts/finalize_delivery.py --test-count 322
+python scripts/finalize_delivery.py --test-count 965
 ```
 
 `verify_portable.py` 从独立中文目录运行 EXE，清理 Python/Qt 环境变量并限制 PATH，验证下载前型号、勾选过滤、STEP/OBJ、符号/封装及本地 3D 预览与窗口稳定性，并确认下载目录没有 JSON/SVG 或其他非模型文件。它只重建 `work/便携验证/验证结果/` 中的生成数据，保留正式 EXE；验证结束会删除临时 EXE 副本。

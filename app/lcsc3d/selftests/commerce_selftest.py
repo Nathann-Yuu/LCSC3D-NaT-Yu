@@ -121,7 +121,7 @@ def start(window, folder):
                 menu = dialog.make_product_menu(dialog.context_products(table, 0), table)
                 menu.actions()[0].trigger()
                 assert 'C2861386' in window.ids
-                assert window.table.columnCount() == 4
+                assert window.table.columnCount() == 7
                 assert window.purchase_quantities['C2861386'] == 5
                 report['download_list_without_quantity'] = True
                 report['context_download_and_quantity_sync'] = True
