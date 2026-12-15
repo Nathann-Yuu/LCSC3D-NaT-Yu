@@ -114,10 +114,13 @@ QListWidget#thumbnailStrip::item:selected { border-color:%(accent)s; background:
 QFrame#anchoredPanel { background:transparent; border:0; }
 QListView#comboChoices { background:transparent; color:%(text)s; border:0; outline:0; selection-background-color:%(accent)s; selection-color:%(on_accent)s; }
 QListView#comboChoices::item:selected { background:%(accent)s; color:%(on_accent)s; }
-QFrame#notification { background:%(surface)s; border:2px solid %(accent)s; border-radius:9px; }
-QFrame#notification[severity="success"] { border-color:%(success)s; }
-QFrame#notification[severity="warning"] { border-color:%(warning)s; }
-QFrame#notification[severity="error"] { border-color:%(error)s; }
+QFrame#notification { background:%(surface)s; border:1px solid %(accent_soft)s; border-radius:10px; }
+QFrame#notification[severity="success"] { border-color:%(success_soft)s; }
+QFrame#notification[severity="warning"] { border-color:%(warning_soft)s; }
+QFrame#notification[severity="error"] { border-color:%(error_soft)s; }
+QFrame#modalBackdrop { background:rgba(15, 23, 42, 70); border:0; }
+QFrame#colorDialogCard { background:%(surface)s; border:1px solid %(border)s; border-radius:12px; }
+QColorDialog#embeddedPicker { background:transparent; border:0; }
 QFrame#notification QPushButton#notificationClose { border:1px solid transparent; padding:0; width:24px; height:24px; min-width:24px; max-width:24px; min-height:24px; max-height:24px; }
 QFrame#notification QPushButton#notificationClose:hover { background:%(hover)s; border-color:%(border)s; }
 

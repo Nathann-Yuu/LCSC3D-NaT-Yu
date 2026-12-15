@@ -477,7 +477,11 @@ class SettingsWindowTests(PreferencesTestCase):
         before = dict(theme_manager().tokens)
         self.window.open_settings()
         dialog = self.window.settings_dialog
+        self.assertEqual(dialog.text_color_button.text(), '选择颜色…')
+        self.assertEqual(dialog.font_combo.width(), dialog.language_combo.width())
         dialog.text_color_button.click()
+        self.assertFalse(dialog.color_page.isWindow())
+        self.assertIs(dialog.color_page.parentWidget().window(), self.window)
         dialog.color_page.reject()
         self.assertEqual(dialog.text_color_combo.currentData(), 'auto')
         dialog.text_color_combo.setCurrentIndex(dialog.text_color_combo.findData('#ffffff'))

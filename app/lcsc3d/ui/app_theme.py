@@ -87,6 +87,12 @@ def colors(dark=False, accent=DEFAULT_ACCENT, accent_text='auto'):
     result.update(accent=accent, on_accent=foreground(accent) if accent_text == 'auto' else accent_text, accent_ink=ink.name(),
                   accent_hover=QColor(accent).lighter(115).name() if dark else QColor(accent).darker(112).name())
     result['on_accent_hover'] = foreground(result['accent_hover']) if accent_text == 'auto' else accent_text
+    for key in ('accent', 'success', 'warning', 'error'):
+        strong, soft = QColor(result[key]), QColor(result['surface'])
+        mixed = QColor(round(strong.red() * 0.42 + soft.red() * 0.58),
+                       round(strong.green() * 0.42 + soft.green() * 0.58),
+                       round(strong.blue() * 0.42 + soft.blue() * 0.58))
+        result[key + '_soft'] = mixed.name()
     return result
 
 

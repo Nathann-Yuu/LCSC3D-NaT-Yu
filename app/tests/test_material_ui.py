@@ -185,6 +185,11 @@ class MaterialUiTests(unittest.TestCase):
             page = d.pages.widget(index)
             self.assertLessEqual(d.pages.width(), 760)
             self.assertEqual(page.horizontalScrollBar().maximum(), 0)
+        d.section_buttons[0].click()
+        appearance_width = d.content_panel.width()
+        d.section_buttons[1].click()
+        self.assertLess(d.content_panel.width(), appearance_width)
+        self.assertGreaterEqual(d.content_panel.width(), 380)
 
     def test_wrapped_result_details_and_export_controls_never_overlap(self):
         w = self.window
@@ -202,6 +207,7 @@ class MaterialUiTests(unittest.TestCase):
             w.lib_merge_box.setChecked(True)
             for text, sizes in ((message,[560,590]), (message*3,[350,800]), ('Ready',[700,450])):
                 w.detail.setText(text)
+                w.detail.show()
                 w.workspace_splitter.setSizes(sizes)
                 QTest.qWait(80)
                 self.assertGreaterEqual(top(w.detail),top(w.table)+w.table.height()+8)

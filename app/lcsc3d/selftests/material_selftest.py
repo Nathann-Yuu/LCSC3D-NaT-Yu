@@ -7,7 +7,6 @@ import traceback
 
 from PySide6.QtCore import Qt, QTimer, QPoint, QUrl
 from PySide6.QtWidgets import QApplication
-from PySide6.QtTest import QTest
 from lcsc3d.core.app_settings import Preferences
 from lcsc3d.ui.app_theme import theme_manager
 from lcsc3d.ui.export_targets import ExportTargetsDialog
@@ -16,6 +15,13 @@ from lcsc3d.ui.library_preview import build_library_preview
 from lcsc3d.ui.settings_ui import SettingsDialog
 from lcsc3d.ui.ui_components import HelpDialog
 from lcsc3d.ui.shell_ui import notify, choose_path
+
+
+def wait(ms):
+    deadline = time.monotonic() + ms / 1000
+    while time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
 
 
 def start(window, folder):
@@ -95,7 +101,7 @@ def start(window, folder):
             window.load_queue()
             window.table.setFocus()
             settle()
-            QTest.qWait(100)
+            wait(100)
             visible_rows = window.table.viewport().height() // window.table.rowHeight(0)
             report['queue_geometry'] = dict(width=window.width(), height=window.height(),
                 visible_rows=visible_rows, outer_scroll_max=window.content_scroll.verticalScrollBar().maximum())
@@ -110,7 +116,7 @@ def start(window, folder):
             window.schlib_box.setChecked(True)
             window.pcblib_box.setChecked(True)
             settle()
-            QTest.qWait(100)
+            wait(100)
             export_rows = window.table.viewport().height() // window.table.rowHeight(0)
             assert export_rows >= 4 and window.content_scroll.verticalScrollBar().maximum() == 0
             report['queue_layout']['rows_with_model_options'] = export_rows
@@ -128,7 +134,7 @@ def start(window, folder):
             window.move(available.topLeft() + QPoint((available.width() - window.width()) // 2,
                                                     (available.height() - window.height()) // 2))
             settle()
-            QTest.qWait(100)
+            wait(100)
             normal_geometry, hwnd = window.geometry(), int(window.winId())
             window.title_bar.maximize_button.click()
             settle()
@@ -198,6 +204,7 @@ def start(window, folder):
                 capture(window, name + '-dropdown')
                 combo.hidePopup()
             settings.color_button.click()
+            assert settings.color_page.parentWidget() is window and not settings.color_page.isWindow()
             capture(window, 'color-picker')
             settings.color_page.reject()
             settings.section_buttons[3].click()

@@ -413,6 +413,13 @@ class Toast(W.QFrame):
         self.setObjectName('notification')
         self.setProperty('severity', severity)
         self.setWindowTitle(render(title))
+        from lcsc3d.ui.app_theme import theme_manager
+        self.glow = W.QGraphicsDropShadowEffect(self)
+        self.glow.setBlurRadius(26)
+        self.glow.setOffset(0, 3)
+        self.setGraphicsEffect(self.glow)
+        self.update_glow()
+        theme_manager().changed.connect(self.update_glow)
         layout = W.QVBoxLayout(self)
         layout.setContentsMargins(14, 10, 14, 10)
         layout.setSpacing(5)
@@ -472,6 +479,14 @@ class Toast(W.QFrame):
         self.title_label.setFixedHeight(wrapped_height(self.title_label, title_width))
         limit = max(48, min(200, available_height))
         self.message_label.setFixedHeight(wrapped_height(self.message_label, width, limit))
+
+    def update_glow(self, *args):
+        from lcsc3d.ui.app_theme import theme_manager
+        manager = theme_manager()
+        token = {'success': 'success', 'warning': 'warning', 'error': 'error'}.get(self.severity, 'accent')
+        color = QColor(manager.tokens[token])
+        color.setAlpha(105 if manager.dark else 80)
+        self.glow.setColor(color)
 
     def icon(self):
         return W.QMessageBox.Warning if self.severity in ('warning', 'error') else W.QMessageBox.Information
@@ -588,21 +603,98 @@ def notify(parent, title, message, **options):
     return toast
 
 
-class ColorPage(PageMixin, W.QColorDialog):
-    def __init__(self, color, parent, title):
-        super().__init__(color, parent)
-        self.setOption(W.QColorDialog.DontUseNativeDialog)
-        self.setOption(W.QColorDialog.NoEyeDropperButton)
-        self.initialize_page(parent)
-        self.setWindowTitle(render(title))
+class ColorPopup(W.QFrame):
+    """In-window modal color dialog, keeping navigation on the current page."""
+    def __init__(self, color, parent, title, callback):
+        root = parent.window()
+        super().__init__(root)
+        self.callback = callback
+        self.setObjectName('modalBackdrop')
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.card = W.QFrame(self)
+        self.card.setObjectName('colorDialogCard')
+        layout = W.QVBoxLayout(self.card)
+        layout.setContentsMargins(20, 16, 20, 18)
+        layout.setSpacing(10)
+        heading = W.QLabel(title, self.card)
+        heading.setObjectName('section')
+        heading.setWordWrap(True)
+        layout.addWidget(heading)
+        self.picker = W.QColorDialog(color, self.card)
+        self.picker.setOption(W.QColorDialog.DontUseNativeDialog)
+        self.picker.setOption(W.QColorDialog.NoEyeDropperButton)
+        self.picker.setObjectName('embeddedPicker')
+        self.picker.setWindowFlags(Qt.Widget)
+        self.picker.setWindowTitle(title)
+        layout.addWidget(self.picker, 1)
+        self.glow = W.QGraphicsDropShadowEffect(self.card)
+        self.glow.setBlurRadius(26)
+        self.glow.setOffset(0, 6)
+        self.glow.setColor(QColor(15, 23, 42, 95))
+        self.card.setGraphicsEffect(self.glow)
+        self.picker.accepted.connect(self._accept)
+        self.picker.rejected.connect(self._reject)
+        root.installEventFilter(self)
+        self._recenter()
+        self.show()
+        self.raise_()
+        self.setFocus()
+
+    def _recenter(self):
+        root = self.parentWidget()
+        if root is None:
+            return
+        self.setGeometry(root.rect())
+        hint = self.card.sizeHint()
+        width = min(max(hint.width(), 680), max(420, root.width() - 64))
+        height = min(max(hint.height(), 460), max(320, root.height() - 64))
+        self.card.resize(width, height)
+        self.card.move(max(0, (self.width() - width) // 2), max(0, (self.height() - height) // 2))
+
+    def eventFilter(self, watched, event):
+        if watched is self.parentWidget() and event.type() in (QEvent.Resize, QEvent.Show):
+            self._recenter()
+        return super().eventFilter(watched, event)
+
+    def mousePressEvent(self, event):
+        if not self.card.geometry().contains(event.position().toPoint()):
+            self._reject()
+        event.accept()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self._reject()
+            return
+        super().keyPressEvent(event)
+
+    def _accept(self):
+        value = self.picker.currentColor()
+        self._close_popup()
+        self.callback(value)
+
+    def _reject(self):
+        self._close_popup()
+
+    def _close_popup(self):
+        root = self.parentWidget()
+        if root is not None:
+            root.removeEventFilter(self)
+        self.hide()
+        self.deleteLater()
+
+    def setCurrentColor(self, color):
+        self.picker.setCurrentColor(color)
+
+    def accept(self):
+        self.picker.accept()
+
+    def reject(self):
+        self.picker.reject()
 
 
 def choose_color(parent, color, title, callback):
-    page = ColorPage(color, parent, title)
-    page.accepted.connect(lambda: callback(page.currentColor()))
-    page.finished.connect(page.deleteLater)
-    page.show()
-    return page
+    return ColorPopup(color, parent, title, callback)
 
 
 class FilePage(PageMixin, W.QFileDialog):

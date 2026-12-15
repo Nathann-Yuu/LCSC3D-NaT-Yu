@@ -239,16 +239,18 @@ def start(window, destination):
             dialog.section_buttons[0].click()
             original_path_text = window.path_input.text()
             dialog.color_button.click()
-            picker = dialog.color_page
-            assert isinstance(picker, QColorDialog) and picker.window() is window
-            picker.setCurrentColor(QColor('#334455'))
-            picker.accept()
+            popup = dialog.color_page
+            assert isinstance(popup.picker, QColorDialog) and popup.parentWidget() is window
+            assert not popup.isWindow() and dialog._page_host.current_page() is dialog
+            popup.setCurrentColor(QColor('#334455'))
+            popup.accept()
             assert dialog.accent_combo.currentData() == '#334455'
             report['custom_color_picker_verified'] = True
             dialog.text_color_button.click()
-            picker = dialog.color_page
-            picker.setCurrentColor(QColor('#fff1d6'))
-            picker.accept()
+            popup = dialog.color_page
+            assert isinstance(popup.picker, QColorDialog) and dialog._page_host.current_page() is dialog
+            popup.setCurrentColor(QColor('#fff1d6'))
+            popup.accept()
             assert dialog.text_color_combo.currentData() == '#fff1d6'
             dialog.font_combo.setCurrentText('Segoe UI')
             dialog.font_size_spin.setValue(18)

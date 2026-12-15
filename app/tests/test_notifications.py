@@ -100,7 +100,7 @@ class NotificationTests(unittest.TestCase):
         history=self.window.notifications.history
         self.assertEqual([e['title'] for e in history.entries],['Title 3','Title 2','Title 1','Title 0'])
         latest=self.window.notifications.toasts[0]
-        latest.timer.start(20);QTest.qWait(50)
+        latest.timer.start(20);QTest.qWait(50);self.app.processEvents()
         self.assertEqual(len(self.window.notifications.toasts),2)
         self.assertEqual(len(history.entries),4)
         reopened=NotificationHistory()

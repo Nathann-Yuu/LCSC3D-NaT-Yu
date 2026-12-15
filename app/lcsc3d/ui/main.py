@@ -342,7 +342,7 @@ class MainWindow(FramelessMainWindow):
         self.web_error = ''
         self.model_worker = None
         self.model_pending = None
-        self.web_state = ('empty', ui_text('选择器件后获取官方模型并在本地显示'))
+        self.web_state = ('empty', '')
         self.library_cache = OrderedDict()
         self.library_worker = None
         self.library_pending = None
@@ -493,9 +493,10 @@ class MainWindow(FramelessMainWindow):
         input_layout.setSpacing(6)
         input_head = QHBoxLayout()
         input_head.addWidget(label(ui_text('添加器件'), 'section'))
-        self.input_info = label(ui_text('输入立创商城 C 开头的器件编号'), 'muted')
+        self.input_info = label('', 'muted')
         self.input_info.setWordWrap(False)
         self.input_info.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.input_info.hide()
         input_head.addWidget(self.input_info, 1)
         sample = QPushButton(ui_text('填入示例'))
         sample.setProperty('variant', 'text')
@@ -509,7 +510,7 @@ class MainWindow(FramelessMainWindow):
         input_head.addWidget(clear)
         input_layout.addLayout(input_head)
         self.input = QPlainTextEdit()
-        self.input.setPlaceholderText(ui_text('例如：C2040, C20197\n支持换行、空格、中英文逗号分隔；重复编号自动合并'))
+        self.input.setPlaceholderText(ui_text('例如：C2040, C20197'))
         self.input.setFixedHeight(52)
         self.input.textChanged.connect(self.input_changed)
         input_row = QHBoxLayout()
@@ -809,8 +810,9 @@ class MainWindow(FramelessMainWindow):
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.download_context_menu)
         list_layout.addWidget(self.table, 1)
-        self.detail = label(ui_text('选择器件自动预览，并查看结果详情'), 'muted')
+        self.detail = label('', 'muted')
         self.detail.setWordWrap(True)
+        self.detail.hide()
         list_actions = QHBoxLayout()
         self.select_all_button = QPushButton(ui_text('全选'))
         self.select_all_button.setEnabled(False)
@@ -894,8 +896,9 @@ class MainWindow(FramelessMainWindow):
         self.kicad_style_hint = label(ui_text('KiCad 风格 · 主体背景填充'), 'muted')
         self.kicad_style_hint.hide()
         preview_header_layout.addWidget(self.kicad_style_hint)
-        self.preview_caption = label(ui_text('选择左侧列表中的器件'), 'muted')
+        self.preview_caption = label('', 'muted')
         self.preview_caption.setWordWrap(True)
+        self.preview_caption.hide()
         preview_header_layout.addWidget(self.preview_caption)
         preview_header_layout.addStretch(1)
         preview_layout.addWidget(self.preview_header)
@@ -916,7 +919,7 @@ class MainWindow(FramelessMainWindow):
         cube.setAlignment(Qt.AlignCenter)
         cube.setObjectName('previewCube')
         empty_layout.addWidget(cube)
-        hint = label(ui_text('载入列表后自动预览所选器件\n鼠标拖动旋转，滚轮缩放'))
+        hint = label(ui_text('载入列表后开始预览'))
         hint.setAlignment(Qt.AlignCenter)
         hint.setObjectName('previewHint')
         empty_layout.addWidget(hint)
@@ -940,9 +943,10 @@ class MainWindow(FramelessMainWindow):
         self.preview_legend.setWordWrap(True)
         self.preview_legend.hide()
         preview_layout.addWidget(self.preview_legend)
-        self.preview_status = label(ui_text('选择器件后获取官方模型并在本地显示'), 'muted')
+        self.preview_status = label('', 'muted')
         self.preview_status.setObjectName('previewStatus')
         self.preview_status.setWordWrap(True)
+        self.preview_status.hide()
         preview_layout.addWidget(self.preview_status)
         preview_actions = QHBoxLayout()
         self.reload_button = IconButton(ui_text('重新加载'), 'refresh')
@@ -1249,12 +1253,17 @@ class MainWindow(FramelessMainWindow):
     def input_changed(self):
         self.update_start_button()
         ids, invalid, duplicates = parse_part_numbers(self.input.toPlainText())
+        if not ids and not duplicates and not invalid:
+            self.input_info.clear()
+            self.input_info.hide()
+            return
         text = ui_message('已识别 {0} 个器件', len(ids))
         if duplicates:
             text += ui_message(' · 合并 {0} 个重复编号', duplicates)
         if invalid:
             text += ui_text(' · 请修正：') + ', '.join(invalid[:4]) + ('…' if len(invalid) > 4 else '')
         self.input_info.setText(text)
+        self.input_info.show()
 
     def _append_queue_rows(self, parts, titles=None):
         titles = titles or {}
@@ -1553,7 +1562,8 @@ class MainWindow(FramelessMainWindow):
         elif self.current_preview in removed:
             self.clear_preview()
         if not self.ids:
-            self.detail.setText(ui_text('选择器件自动预览，并查看结果详情'))
+            self.detail.clear()
+            self.detail.hide()
             self.detail.setToolTip('')
             self.part_folder_button.setEnabled(False)
         self.summary.setText(ui_message('{0} 个器件', len(self.ids)))
@@ -1576,10 +1586,10 @@ class MainWindow(FramelessMainWindow):
                 worker.cancelled.set()
         self.pdf_preview.clear()
         self.web_model, self.web_error = None, ''
-        self.web_state = ('empty', ui_text('选择器件后加载预览'))
+        self.web_state = ('empty', '')
         self.preview_stack.setCurrentWidget(self.preview_empty)
-        self.preview_caption.setText(ui_text('选择左侧列表中的器件'))
-        self.preview_hint.setText(ui_text('载入列表后自动预览所选器件\n鼠标拖动旋转，滚轮缩放'))
+        self.set_preview_caption('')
+        self.preview_hint.setText(ui_text('载入列表后开始预览'))
         self.symbol_unit_box.hide()
         self.symbol_unit_box.clear()
         self.symbol_unit_part = ''
@@ -2128,16 +2138,24 @@ class MainWindow(FramelessMainWindow):
         if part and part != self.current_preview:
             self.show_preview(part)
 
+    def set_preview_caption(self, text):
+        self.preview_caption.setText(text)
+        self.preview_caption.setVisible(bool(text))
+        if hasattr(self, 'export_layout_timer'):
+            self.export_layout_timer.start(0)
+
     def update_download_detail(self, part):
         self.store_button.setEnabled(bool(part or self.current_preview))
         result = self.results.get(part)
         self.part_folder_button.setEnabled(bool(result and result.folder and Path(result.folder).is_dir()))
-        if result:
+        if result and result.message:
             self.detail.setText(part + ' · ' + ui_text(result.message))
             self.detail.setToolTip(result.message)
-        elif part:
-            self.detail.setText(part + ui_text(' · 右侧自动预览，可切换 3D 模型、符号、封装、商品图片和数据手册'))
+            self.detail.show()
+        else:
+            self.detail.clear()
             self.detail.setToolTip('')
+            self.detail.hide()
 
     def _setup_preview(self):
         self.web = QWebEngineView(self.preview_stack)
@@ -2166,9 +2184,10 @@ class MainWindow(FramelessMainWindow):
         if part:
             self.show_preview(part)
         else:
-            self.preview_hint.setText(ui_text('选择左侧列表中的器件\n即可查看') + {'3d': ui_text('3D 模型'), 'symbol': ui_text('符号'), 'footprint': ui_text('封装'), 'photo': ui_text('商品图片'), 'pdf': ui_text('数据手册')}[mode])
+            self.preview_hint.setText(ui_text('选择器件后开始预览'))
             self.preview_stack.setCurrentWidget(self.preview_empty)
-            self.on_preview_state('empty', ui_text('选择器件后加载预览'))
+            self.set_preview_caption('')
+            self.on_preview_state('empty', '')
 
     @traced('preview.select', lambda self, part, *a, **kw: {'part': safe_part(part)})
     def show_preview(self, part, reload=False):
@@ -2183,14 +2202,14 @@ class MainWindow(FramelessMainWindow):
         if self.preview_mode == 'photo':
             self.library_pending = self.model_pending = None
             self.symbol_unit_box.hide()
-            self.preview_caption.setText(part + ui_text(' · 商品图片'))
+            self.set_preview_caption(part + ui_text(' · 商品图片'))
             self.preview_stack.setCurrentWidget(self.product_preview)
             self.product_preview.select(part, refresh=reload)
             return
         if self.preview_mode == 'pdf':
             self.library_pending = self.model_pending = None
             self.symbol_unit_box.hide()
-            self.preview_caption.setText(part + ui_text(' · 数据手册'))
+            self.set_preview_caption(part + ui_text(' · 数据手册'))
             self.preview_stack.setCurrentWidget(self.pdf_preview)
             self.show_pdf_preview(part, reload)
             return
@@ -2199,7 +2218,7 @@ class MainWindow(FramelessMainWindow):
             return
         self.library_pending = None
         self.symbol_unit_box.hide()
-        self.preview_caption.setText(part + ui_text(' · 3D 模型'))
+        self.set_preview_caption(part + ui_text(' · 3D 模型'))
         self.preview_stack.setCurrentWidget(self.web)
         if part == self.current_3d and self.viewer_started and not reload:
             self.fit_button.setEnabled(self.web_state[0] == 'ready')
@@ -2305,7 +2324,7 @@ class MainWindow(FramelessMainWindow):
     @traced('preview.pdf_select', lambda self, part, *a, **kw: {'part': safe_part(part)})
     def show_pdf_preview(self, part, reload=False):
         self.preview_diagnostic_context = current_context()
-        self.preview_caption.setText(part + ui_text(' · 数据手册'))
+        self.set_preview_caption(part + ui_text(' · 数据手册'))
         if (not reload and self.pdf_preview.part == part and self.pdf_preview.files
                 and self.pdf_preview.load_state[0] == 'ready'):
             self.pdf_preview.set_state(*self.pdf_preview.load_state)
@@ -2343,7 +2362,7 @@ class MainWindow(FramelessMainWindow):
             return
         title = result.get('title') or ''
         if title and title != part:
-            self.preview_caption.setText(part + ui_text(' · 数据手册') + ' · ' + title)
+            self.set_preview_caption(part + ui_text(' · 数据手册') + ' · ' + title)
         self.pdf_preview.show_result(part, result)
 
     def pdf_preview_failed(self, part, revision, message):
@@ -2402,7 +2421,7 @@ class MainWindow(FramelessMainWindow):
             self.library_cache.move_to_end(part)
             self.display_library_preview(part, self.library_cache[part])
             return
-        self.preview_caption.setText(part + ' · ' + (ui_text('符号') if self.preview_mode == 'symbol' else ui_text('封装')))
+        self.set_preview_caption(part + ' · ' + (ui_text('符号') if self.preview_mode == 'symbol' else ui_text('封装')))
         self.symbol_unit_box.hide()
         self.preview_hint.setText(ui_text('正在加载器件预览…'))
         self.preview_stack.setCurrentWidget(self.preview_empty)
@@ -2471,7 +2490,7 @@ class MainWindow(FramelessMainWindow):
             self.symbol_unit_box.hide()
             document = preview.footprint
             view, label = self.footprint_view, ui_text('封装')
-        self.preview_caption.setText(part + ' · ' + label + (' · ' + document.name if document.name else ''))
+        self.set_preview_caption(part + ' · ' + label + (' · ' + document.name if document.name else ''))
         with log_context(getattr(self, 'preview_diagnostic_context', {})):
             displayed = not document.error and view.show_document(document)
         if not displayed:
@@ -2546,7 +2565,9 @@ class MainWindow(FramelessMainWindow):
                       state=status if status in ('empty', 'loading', 'ready', 'error') else 'unknown',
                       revision=self.web_revision)
         self.preview_state = status
-        self.preview_status.setText(message)
+        text = message or ''
+        self.preview_status.setText(text)
+        self.preview_status.setVisible(status != 'empty' and bool(text))
         self.preview_status.setProperty('state', status)
         self.preview_status.style().unpolish(self.preview_status)
         self.preview_status.style().polish(self.preview_status)

@@ -84,13 +84,13 @@ class SettingsDialog(QDialog):
         navigation_panel.setLayout(navigation)
         navigation_panel.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
         body.addWidget(navigation_panel)
-        content_panel = QWidget()
-        content_layout = QVBoxLayout(content_panel)
+        self.content_panel = QWidget()
+        content_layout = QVBoxLayout(self.content_panel)
         content_layout.setContentsMargins(0, 0, 0, 0)
         content_layout.addWidget(self.pages)
-        content_panel.setFixedWidth(760)
-        body.addWidget(content_panel)
+        body.addWidget(self.content_panel)
         body.addStretch(1)
+        self.pages.currentChanged.connect(self._fit_page_width)
         layout.addLayout(body, 1)
 
         theme_group = QGroupBox(ui_text('主题设置'))
@@ -151,7 +151,8 @@ class SettingsDialog(QDialog):
         self.text_color_combo.setFixedWidth(180)
         selected = self.text_color_combo.findData(preferences.accent_text_color)
         self.text_color_combo.setCurrentIndex(selected if selected >= 0 else 3)
-        self.text_color_button = QPushButton(ui_text('选择文字颜色…'))
+        self.text_color_button = QPushButton(ui_text('选择颜色…'))
+        self.text_color_button.setToolTip(ui_text('选择按钮文字颜色'))
         self.text_color_button.setAutoDefault(False)
         self.text_color_button.clicked.connect(self.choose_text_color)
         theme_grid.addWidget(field(ui_text('APP 配色'), self.accent_combo, self.color_button), 1, 0)
@@ -163,10 +164,7 @@ class SettingsDialog(QDialog):
         self.font_combo.addItem(ui_text('跟随系统字体（默认）'), DEFAULT_FONT_FAMILY)
         for family in QFontDatabase.families():
             self.font_combo.addItem(family, family)
-        self.font_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.font_combo.setMinimumContentsLength(18)
-        self.font_combo.setMinimumWidth(180)
-        self.font_combo.setMaximumWidth(280)
+        self.font_combo.setFixedWidth(180)
         self.font_combo.setMaxVisibleItems(8)
         self.font_combo.setStyleSheet('QComboBox { combobox-popup: 0; } '
                                      'QComboBox QAbstractItemView { padding:0; } '
@@ -295,6 +293,7 @@ class SettingsDialog(QDialog):
         for page_layout in page_layouts:
             page_layout.addStretch()
 
+        self._fit_page_width()
         self.status = QLabel('')
         self.status.setTextFormat(Qt.PlainText)
         self.status.setWordWrap(True)
@@ -314,6 +313,18 @@ class SettingsDialog(QDialog):
         self.save_button.clicked.connect(self.save_preferences)
         buttons.addWidget(self.save_button)
         layout.addLayout(buttons)
+
+    def _fit_page_width(self, *_):
+        """Size the settings panel to the active page instead of a fixed 760px strip."""
+        if not hasattr(self, 'content_panel'):
+            return
+        page = self.pages.currentWidget()
+        content = page.widget() if hasattr(page, 'widget') else None
+        needed = 0
+        if content is not None:
+            needed = max(content.sizeHint().width(), content.minimumSizeHint().width())
+        width = min(760, max(380, needed + 22))
+        self.content_panel.setFixedWidth(width)
 
     def choose_accent(self):
         def selected(value):
@@ -348,6 +359,9 @@ class SettingsDialog(QDialog):
         family = font.family().replace('\\', '\\\\').replace('"', '\\"')
         self.color_preview.setStyleSheet(ui_message('background:{0};color:{1};font-size:{2}px;padding:7px;border-radius:6px;font-family:"{3}";',
                                                     value, text_color, self.font_size_spin.value(), family))
+
+        if hasattr(self, 'content_panel'):
+            self._fit_page_width()
 
     def open_repository(self):
         self.open_web(REPOSITORY_URL, 'navigation.repository_opened', 'navigation.repository_open_failed')

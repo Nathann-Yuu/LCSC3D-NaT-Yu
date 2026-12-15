@@ -85,10 +85,13 @@ class SingleWindowTests(unittest.TestCase):
         w.open_settings()
         settings = w.settings_dialog
         settings.color_button.click()
-        self.assertIs(w._page_host.current_page(), settings.color_page)
+        popup = settings.color_page
+        self.assertIs(w._page_host.current_page(), settings)
+        self.assertIs(popup.parentWidget(), w)
+        self.assertFalse(popup.isWindow())
         self.assert_one_window()
-        settings.color_page.setCurrentColor(QColor('#334455'))
-        settings.color_page.accept()
+        popup.setCurrentColor(QColor('#334455'))
+        popup.accept()
         self.assertEqual(settings.accent_combo.currentData(), '#334455')
         self.assertIs(w._page_host.current_page(), settings)
         self.assertFalse(hasattr(settings, 'sponsor_button'))

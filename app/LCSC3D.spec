@@ -21,7 +21,10 @@ a = Analysis(
     runtime_hooks=[],
     excludes=['OCP', 'cadquery', 'tkinter', 'matplotlib', 'numpy', 'pandas', 'PyQt5', 'PyQt6',
               'PySide6.QtQml', 'PySide6.QtQuick', 'PySide6.QtQuickWidgets',
-              'PySide6.QtOpenGL'],
+              'PySide6.QtOpenGL', 'PySide6.QtTest', 'PySide6.QtSerialPort',
+              'PySide6.QtOpenGLWidgets',
+              'setuptools', 'pkg_resources', 'packaging', 'pydoc', 'pydoc_data', '_pyrepl',
+              'compression.zstd', 'zstandard.backend_cffi', '_cffi', '_zstd'],
     noarchive=False,
 )
 # Qt 6 on Windows uses the OS ICU API with unsuffixed exports. Build machines
@@ -56,6 +59,21 @@ def needed_resource(entry):
     if name.endswith('/qtwebengine_devtools_resources.pak'):
         return False
     if '/translations/' in name:
+        return False
+    # Omit optional Qt modules, plugins and toolchain DLLs that the packaged
+    # Widgets/WebEngine app never loads. Keep QtSvgWidgets (brand logo) and the
+    # QML/Quick libraries required by WebEngineCore imports.
+    if name.startswith('pyside6/') and Path(name).name in {
+            'opengl32sw.dll', 'qtopenglwidgets.pyd', 'qt6test.dll', 'qttest.pyd',
+            'qt6virtualkeyboard.dll', 'qtvirtualkeyboardplugin.dll',
+            'qt6serialport.dll', 'qtserialport.pyd',
+            'qdirect2d.dll', 'qmodernwindowsstyle.dll', 'qcertonlybackend.dll',
+            'qtuiotouchplugin.dll', 'qtposition_nmea.dll',
+            'qtposition_positionpoll.dll', 'qtposition_winrt.dll'}:
+        return False
+    if Path(name).name in {'libcrypto-3-x64.dll', 'libssl-3-x64.dll', '_zstd.pyd'}:
+        return False
+    if name.startswith('zstandard/') and Path(name).name.startswith('_cffi.'):
         return False
     return True
 
