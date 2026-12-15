@@ -46,6 +46,10 @@ class ColumnSplitter(QSplitter):
 
 ICON_PATHS = {
     'sidebar': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+    'zoom-in': '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6M11 8v6"/>',
+    'zoom-out': '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6"/>',
+    'external': '<path d="M14 4h6v6M20 4l-9 9M10 5H5v14h14v-5"/>',
+    'save': '<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h7V3M8 21v-7h8v7"/>',
     'chevron-left': '<path d="m15 5-7 7 7 7"/>',
     'chevron-right': '<path d="m9 5 7 7-7 7"/>',
     'filter': '<path d="M3 5h18l-7 8v6l-4 2v-8L3 5Z"/>',

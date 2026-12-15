@@ -186,7 +186,8 @@ See the [architecture and compatibility guide (Chinese)](docs/EDA中间层.md) f
 
 | Feature | What it provides |
 | --- | --- |
-| Four previews | Switch between 3D models, symbols, footprints and product photos, with zoom, pan and fit-to-window controls. |
+| Five previews | Switch between 3D models, symbols, footprints, product photos and datasheets; 3D and vector views support zoom, pan and fit-to-window, while datasheets support paging, zoom, external open and saving to the export folder. |
+| Layout | A compact title bar with a left navigation rail that collapses to icons with Ctrl+B and restores its saved state. |
 | Batch downloads | Combine STEP / OBJ with the selected target's two library formats; track per-part results, stop and retry. |
 | Library organization | Reuse identical footprints and optionally retain individual parts. Without per-part copies, models use a shared `library-name_3D` folder. |
 

@@ -42,7 +42,7 @@ def start(window, folder):
             return data[part]
     main.NetworkApi=Api
     window.request_component_info=lambda:None
-    window.show_preview=lambda *a,**k:None
+    window.set_preview_mode('pdf')
     window.ensure_store(deferred=True)
     timer=QTimer(window)
     timer.setInterval(25)
@@ -70,6 +70,20 @@ def start(window, folder):
                 assert not window.pdf_box.isChecked()
                 window.input.setPlainText('C2040\nC20197');window.load_queue()
                 window.path_input.setText(str(output))
+                state['phase']='preview'
+            elif phase=='preview':
+                if window.preview_state=='error':
+                    raise AssertionError('PDF preview failed: '+window.preview_status.text())
+                if window.preview_state!='ready' or window.pdf_worker is not None:return
+                widget=window.pdf_preview
+                assert window.preview_stack.currentWidget() is widget
+                assert widget.document is not None and widget.page_count()>=1
+                assert widget.view.document() is widget.document
+                assert window.preview_mode_buttons['pdf'].isChecked()
+                assert '数据手册' in window.preview_caption.text()
+                assert widget.title=='Model-C2040'
+                report['pdf_preview']={'state':'ready','pages':widget.page_count(),'title':widget.title}
+                window.grab().save(str(root/'pdf-preview.png'))
                 window.step_box.setChecked(False);window.pdf_box.setChecked(True)
                 window.bind_3d_box.setChecked(False)
                 state['phase']='pdf';window.start_button.click()

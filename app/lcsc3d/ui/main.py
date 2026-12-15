@@ -41,6 +41,7 @@ from lcsc3d.core.app_logging import (configure_logging, log_event, set_log_level
 from lcsc3d.ui.settings_ui import SettingsDialog
 from lcsc3d.ui.export_targets import ExportTargetsDialog, APPEND_TEXT_KEYS, KICAD_APPEND_TEXT_KEYS
 from lcsc3d.ui.product_preview import ProductPreview
+from lcsc3d.ui.pdf_preview import PdfPreview, PdfPreviewWorker
 from lcsc3d.ui.ui_components import IconButton, surface, HelpDialog, ColumnSplitter
 from lcsc3d.ui.shell_ui import PageHost, NotificationCenter, AccountPanel, choose_path, notify
 from lcsc3d.ui.window_chrome import FramelessMainWindow, TitleBar
@@ -344,6 +345,9 @@ class MainWindow(FramelessMainWindow):
         self.library_cache = OrderedDict()
         self.library_worker = None
         self.library_pending = None
+        self.pdf_worker = None
+        self.pdf_pending = None
+        self.pdf_revision = 0
         self.symbol_unit_part = ''
         self.web = None
         self.web_profile = QWebEngineProfile(self)
@@ -798,7 +802,8 @@ class MainWindow(FramelessMainWindow):
         preview_modes = QHBoxLayout()
         self.preview_mode_group = QButtonGroup(self)
         self.preview_mode_buttons = {}
-        for mode, text in (('3d', ui_text('3D 模型')), ('symbol', ui_text('符号')), ('footprint', ui_text('封装')), ('photo', ui_text('商品图片'))):
+        for mode, text in (('3d', ui_text('3D 模型')), ('symbol', ui_text('符号')), ('footprint', ui_text('封装')),
+                           ('photo', ui_text('商品图片')), ('pdf', ui_text('数据手册'))):
             button = QPushButton(text)
             button.setObjectName('previewMode')
             button.setCheckable(True)
@@ -841,6 +846,10 @@ class MainWindow(FramelessMainWindow):
         self.product_preview.state.connect(self.product_preview_state)
         self.product_preview.jobs.idle.connect(self.store_activity_finished)
         self.preview_stack.addWidget(self.product_preview)
+        self.pdf_preview = PdfPreview(self.preview_stack)
+        self.pdf_preview.state.connect(self.pdf_preview_state)
+        self.pdf_preview.save_requested.connect(self.save_pdf_datasheet)
+        self.preview_stack.addWidget(self.pdf_preview)
         empty = QFrame()
         empty.setObjectName('previewEmpty')
         empty_layout = QVBoxLayout(empty)
@@ -1491,10 +1500,11 @@ class MainWindow(FramelessMainWindow):
         self.product_preview.clear()
         self.current_preview = self.current_3d = ''
         self.web_revision += 1
-        self.model_pending = self.library_pending = None
-        for worker in (self.model_worker, self.library_worker):
+        self.model_pending = self.library_pending = self.pdf_pending = None
+        for worker in (self.model_worker, self.library_worker, self.pdf_worker):
             if worker:
                 worker.cancelled.set()
+        self.pdf_preview.clear()
         self.web_model, self.web_error = None, ''
         self.web_state = ('empty', ui_text('选择器件后加载预览'))
         self.preview_stack.setCurrentWidget(self.preview_empty)
@@ -2026,7 +2036,7 @@ class MainWindow(FramelessMainWindow):
             self.detail.setText(part + ' · ' + ui_text(result.message))
             self.detail.setToolTip(result.message)
         elif part:
-            self.detail.setText(part + ui_text(' · 右侧自动预览，可切换 3D 模型、符号、封装和商品图片'))
+            self.detail.setText(part + ui_text(' · 右侧自动预览，可切换 3D 模型、符号、封装、商品图片和数据手册'))
             self.detail.setToolTip('')
 
     def _setup_preview(self):
@@ -2049,14 +2059,14 @@ class MainWindow(FramelessMainWindow):
         self.preview_mode = mode
         self.update_symbol_style_controls()
         self.preview_mode_buttons[mode].setChecked(True)
-        self.fit_button.setVisible(True)
+        self.fit_button.setVisible(mode != 'pdf')
         self.preview_legend.setVisible(mode == 'footprint')
         self.symbol_unit_box.setVisible(mode == 'symbol' and self.symbol_unit_box.count() > 1)
         part = self.current_preview or self.selected_part()
         if part:
             self.show_preview(part)
         else:
-            self.preview_hint.setText(ui_text('选择左侧列表中的器件\n即可查看') + {'3d': ui_text('3D 模型'), 'symbol': ui_text('符号'), 'footprint': ui_text('封装'), 'photo': ui_text('商品图片')}[mode])
+            self.preview_hint.setText(ui_text('选择左侧列表中的器件\n即可查看') + {'3d': ui_text('3D 模型'), 'symbol': ui_text('符号'), 'footprint': ui_text('封装'), 'photo': ui_text('商品图片'), 'pdf': ui_text('数据手册')}[mode])
             self.preview_stack.setCurrentWidget(self.preview_empty)
             self.on_preview_state('empty', ui_text('选择器件后加载预览'))
 
@@ -2076,6 +2086,13 @@ class MainWindow(FramelessMainWindow):
             self.preview_caption.setText(part + ui_text(' · 商品图片'))
             self.preview_stack.setCurrentWidget(self.product_preview)
             self.product_preview.select(part, refresh=reload)
+            return
+        if self.preview_mode == 'pdf':
+            self.library_pending = self.model_pending = None
+            self.symbol_unit_box.hide()
+            self.preview_caption.setText(part + ui_text(' · 数据手册'))
+            self.preview_stack.setCurrentWidget(self.pdf_preview)
+            self.show_pdf_preview(part, reload)
             return
         if self.preview_mode != '3d':
             self.show_library_preview(part, reload)
@@ -2184,6 +2201,97 @@ class MainWindow(FramelessMainWindow):
         if self.preview_mode == '3d':
             self.fit_button.setEnabled(status == 'ready')
             self.on_preview_state(status, message)
+
+    @traced('preview.pdf_select', lambda self, part, *a, **kw: {'part': safe_part(part)})
+    def show_pdf_preview(self, part, reload=False):
+        self.preview_diagnostic_context = current_context()
+        self.preview_caption.setText(part + ui_text(' · 数据手册'))
+        if (not reload and self.pdf_preview.part == part and self.pdf_preview.files
+                and self.pdf_preview.load_state[0] == 'ready'):
+            self.pdf_preview.set_state(*self.pdf_preview.load_state)
+            return
+        self.pdf_revision += 1
+        revision = self.pdf_revision
+        self.fit_button.setEnabled(False)
+        self.pdf_preview.begin_part(part)
+        if self.pdf_worker is not None:
+            if self.pdf_worker.part != part or self.pdf_worker.cancelled.is_set() or reload:
+                self.pdf_pending = (part, revision, reload)
+                self.pdf_worker.cancelled.set()
+            return
+        self.start_pdf_preview(part, revision, reload)
+
+    def start_pdf_preview(self, part, revision, refresh):
+        with log_context(getattr(self, 'preview_diagnostic_context', {})):
+            worker = PdfPreviewWorker(part, revision, refresh, self)
+        self.pdf_worker = worker
+        worker.loaded.connect(self.pdf_preview_loaded)
+        worker.failed.connect(self.pdf_preview_failed)
+        worker.progress.connect(self.pdf_preview_progress)
+        worker.finished.connect(self.pdf_preview_finished)
+        worker.start()
+
+    def pdf_preview_progress(self, part, percent):
+        if self.preview_mode != 'pdf' or part != self.current_preview:
+            return
+        self.preview_status.setText(ui_message('正在下载数据手册… {0}%', percent))
+
+    def pdf_preview_loaded(self, part, revision, result):
+        if (self.close_when_finished or revision != self.pdf_revision
+                or part != self.current_preview or self.preview_mode != 'pdf'):
+            log_event('DEBUG', 'preview.pdf_stale_result_ignored', part=safe_part(part), revision=revision)
+            return
+        title = result.get('title') or ''
+        if title and title != part:
+            self.preview_caption.setText(part + ui_text(' · 数据手册') + ' · ' + title)
+        self.pdf_preview.show_result(part, result)
+
+    def pdf_preview_failed(self, part, revision, message):
+        if (self.close_when_finished or revision != self.pdf_revision
+                or part != self.current_preview or self.preview_mode != 'pdf'):
+            return
+        self.pdf_preview.show_error(ui_text(message))
+
+    def pdf_preview_finished(self):
+        worker, self.pdf_worker = self.pdf_worker, None
+        if worker:
+            worker.deleteLater()
+        pending, self.pdf_pending = self.pdf_pending, None
+        if self.close_when_finished:
+            self.close()
+        elif pending and pending[1] == self.pdf_revision and self.preview_mode == 'pdf':
+            self.start_pdf_preview(*pending)
+
+    def pdf_preview_state(self, status, message):
+        if self.preview_mode != 'pdf':
+            return
+        self.fit_button.setEnabled(status == 'ready')
+        self.on_preview_state(status, message)
+
+    @traced('preview.pdf_save')
+    def save_pdf_datasheet(self):
+        source = self.pdf_preview.current_path()
+        if not source:
+            return False
+        root_text = self.path_input.text().strip()
+        if not root_text:
+            notify(self, ui_text('数据手册保存失败'), ui_text('请先选择导出目录'), severity='warning')
+            return False
+        from lcsc3d.services.backend import atomic_write, safe_filename
+        title = self.pdf_preview.title or self.pdf_preview.part
+        part = self.pdf_preview.part
+        stem = part + ('_' + title if title and title != part else '')
+        try:
+            destination = Path(root_text) / 'PDF' / (safe_filename(stem) + '.pdf')
+            payload = Path(source).read_bytes()
+            atomic_write(destination, payload)
+        except Exception as exc:
+            record_error(exc, 'preview.pdf_save_failed', stage='write')
+            notify(self, ui_text('数据手册保存失败'), str(exc), severity='error')
+            return False
+        log_event('INFO', 'preview.pdf_saved', part=safe_part(part), bytes=len(payload))
+        notify(self, ui_text('数据手册已保存'), ui_message('已保存到 {0}', str(destination)), severity='success')
+        return True
 
     @traced('preview.library_select', lambda self, part, *a, **kw: {'part': safe_part(part)})
     def show_library_preview(self, part, reload=False):
@@ -2320,6 +2428,8 @@ class MainWindow(FramelessMainWindow):
             self.footprint_view.fit_content()
         elif self.preview_mode == 'photo':
             self.product_preview.view.fit_photo()
+        elif self.preview_mode == 'pdf':
+            self.pdf_preview.fit_page()
 
     def product_preview_state(self, state, message):
         if self.preview_mode == 'photo' and self.product_preview.part == self.current_preview:
@@ -2388,7 +2498,8 @@ class MainWindow(FramelessMainWindow):
             '「封装关联 3D 模型」默认开启，保留 STEP 原始尺寸，按官方位置和角度放置；AD PcbLib 内嵌 STEP。无需另勾 STEP 下载。导出按官方规则换算模型的中心和底面基准，再应用位置与角度；仅扫描 OBJ 顶点获取基准，不使用 CAD 内核、表面比对或缩放。模型参数、基准或文件不可用时跳过模型，保留二维封装并提醒。<br>'
             '未合并的文件单独保存到“器件名_编号”目录，AD 库文件按元件型号命名；模型与 AD 库下载时覆盖已有同名文件。<br>'
             '3D 预览由 LCSC3D 在本地渲染官方模型；拖动旋转，滚轮缩放，右键拖动平移。<br><br>'
-            '右侧上方可切换「3D 模型 / 符号 / 封装 / 商品图片」，无需先下载。<br>'
+            '右侧上方可切换「3D 模型 / 符号 / 封装 / 商品图片 / 数据手册」，无需先下载。<br>'
+            '数据手册按需加载到本地缓存并在软件内预览，支持翻页、缩放、系统打开及保存到导出目录。<br>'
             '商品图片展示商城原图，可切换多张图片、缩放与拖动。<br>'
             '符号和封装直接加载商城使用的官方 SVG，支持滚轮缩放、拖动平移及「适应窗口」；多单元符号可选择单元。<br><br>'
             '启动后自动后台检查新版，发现新版时提醒；连接失败或已是最新版时不弹窗。'
@@ -2472,7 +2583,7 @@ class MainWindow(FramelessMainWindow):
         store_running = (self.favorites_dialog and self.favorites_dialog.has_jobs()) or any(d.has_jobs() for d in self.retired_stores)
         update_worker = self.update_dialog.worker if self.update_dialog else None
         log_worker = self.settings_dialog.worker if self.settings_dialog else None
-        if self.product_preview.jobs.workers or store_running or update_worker is not None or log_worker is not None or self.model_worker is not None or self.library_worker is not None or self.info_worker is not None or self.worker and self.worker.isRunning():
+        if self.product_preview.jobs.workers or store_running or update_worker is not None or log_worker is not None or self.model_worker is not None or self.library_worker is not None or self.pdf_worker is not None or self.info_worker is not None or self.worker and self.worker.isRunning():
             if update_worker is not None and not self.close_when_finished:
                 self.update_dialog.closing = True
                 update_worker.cancelled.set()
@@ -2483,7 +2594,8 @@ class MainWindow(FramelessMainWindow):
             self.info_pending = None
             self.library_pending = None
             self.model_pending = None
-            for worker in (self.info_worker, self.library_worker, self.model_worker):
+            self.pdf_pending = None
+            for worker in (self.info_worker, self.library_worker, self.model_worker, self.pdf_worker):
                 if worker is not None:
                     worker.cancelled.set()
             self.setEnabled(False)
@@ -2493,6 +2605,7 @@ class MainWindow(FramelessMainWindow):
             event.ignore()
             return
         self.save_settings()
+        self.pdf_preview.clear()
         log_event('INFO', 'application.closed')
         event.accept()
 

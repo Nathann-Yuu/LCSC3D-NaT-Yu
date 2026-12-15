@@ -414,19 +414,21 @@ class Toast(W.QFrame):
         self.setProperty('severity', severity)
         self.setWindowTitle(render(title))
         layout = W.QVBoxLayout(self)
-        layout.setContentsMargins(16, 14, 16, 14)
-        layout.setSpacing(10)
+        layout.setContentsMargins(14, 10, 14, 10)
+        layout.setSpacing(5)
         heading = W.QHBoxLayout()
-        title_label = QLabel(title)
-        title_label.setObjectName('section')
-        title_label.setWordWrap(True)
-        heading.addWidget(title_label, 1)
-        close = QPushButton('×')
-        close.setAccessibleName(ui_text('关闭'))
-        close.setFixedWidth(32)
-        close.setProperty('variant', 'text')
-        close.clicked.connect(lambda: self.dismiss('close_button'))
-        heading.addWidget(close, 0, Qt.AlignTop)
+        heading.setSpacing(6)
+        self.title_label = QLabel(title)
+        self.title_label.setObjectName('section')
+        self.title_label.setWordWrap(True)
+        heading.addWidget(self.title_label, 1)
+        self.close_button = QPushButton('×')
+        self.close_button.setObjectName('notificationClose')
+        self.close_button.setAccessibleName(ui_text('关闭'))
+        self.close_button.setFixedSize(24, 24)
+        self.close_button.setProperty('variant', 'text')
+        self.close_button.clicked.connect(lambda: self.dismiss('close_button'))
+        heading.addWidget(self.close_button, 0, Qt.AlignTop)
         layout.addLayout(heading)
         self.message_label = QLabel(message)
         self.message_label.setTextFormat(Qt.PlainText)
@@ -452,6 +454,24 @@ class Toast(W.QFrame):
 
     def text(self):
         return self.message_label.text()
+
+    def fit_content(self, available_height):
+        for widget in (self, self.title_label, self.message_label, self.close_button):
+            widget.ensurePolished()
+        margins = self.layout().contentsMargins()
+        width = max(80, self.width() - margins.left() - margins.right() - 6)
+        title_width = max(40, width - self.close_button.width() - 6)
+
+        def wrapped_height(label, text_width, limit=None):
+            height = label.heightForWidth(text_width)
+            if height <= 0:
+                height = label.sizeHint().height()
+            height = max(label.fontMetrics().height(), height)
+            return min(height, limit) if limit else height
+
+        self.title_label.setFixedHeight(wrapped_height(self.title_label, title_width))
+        limit = max(48, min(200, available_height))
+        self.message_label.setFixedHeight(wrapped_height(self.message_label, width, limit))
 
     def icon(self):
         return W.QMessageBox.Warning if self.severity in ('warning', 'error') else W.QMessageBox.Information
@@ -531,7 +551,7 @@ class NotificationCenter(QObject):
         for toast in list(self.toasts):
             toast.animation.stop()
             toast.setFixedWidth(min(440, max(220, root.width() - 32)))
-            toast.message_label.setMaximumHeight(max(48, min(200, root.height() - y - 150)))
+            toast.fit_content(root.height() - y - 150)
             toast.adjustSize()
             if y + toast.height() > root.height() - 12 and toast is not self.toasts[0]:
                 toast.dismiss('overflow')

@@ -36,10 +36,11 @@ QPushButton[variant="danger"] { color:%(error)s; border:1px solid transparent; }
 QPushButton[variant="danger"]:disabled { color:%(disabled)s; }
 QPushButton#navButton { color:%(muted)s; border:1px solid transparent; text-align:left; padding:7px 8px; height:%(control_height)spx; }
 QPushButton#navButton[collapsed="true"] { padding:7px 0; text-align:center; }
-QPushButton#titleIcon { border:1px solid transparent; padding:0; height:0; min-width:0; }
+QPushButton#titleIcon, QPushButton#toolIcon { border:1px solid transparent; padding:0; height:0; min-width:0; }
 QPushButton#windowControl { border:0; border-radius:0; padding:0; height:0; min-width:0; }
-QPushButton#titleIcon:hover { background:%(hover)s; border-color:%(border)s; }
-QPushButton#titleIcon:focus { border:1px solid %(accent_ink)s; }
+QPushButton#titleIcon:hover, QPushButton#toolIcon:hover { background:%(hover)s; border-color:%(border)s; }
+QPushButton#titleIcon:focus, QPushButton#toolIcon:focus { border:1px solid %(accent_ink)s; }
+QPushButton#titleIcon:disabled, QPushButton#toolIcon:disabled { background:transparent; border-color:transparent; }
 QPushButton[titleAction="true"] { padding:3px 10px; height:%(control_height)spx; }
 QPushButton#navButton:hover { background:%(hover)s; }
 QPushButton#navButton:checked { color:%(accent_ink)s; background:%(hover)s; border:1px solid %(accent_ink)s; font-weight:600; }
@@ -98,6 +99,8 @@ QTreeWidget#catalogTree::branch { background:transparent; image:none; border-ima
 QTreeWidget#catalogTree::item { border-radius:0; }
 QToolTip { background:%(surface)s; color:%(text)s; border:1px solid %(border)s; padding:6px; }
 QFrame#previewEmpty, QGraphicsView#photoCanvas { background:%(field)s; border:1px solid %(border)s; border-radius:8px; }
+QPdfView#pdfCanvas { background:%(field)s; border:1px solid %(border)s; border-radius:8px; }
+QPdfView#pdfCanvas QWidget { background:%(field)s; }
 QLabel#previewCube { font-size:64px; color:%(accent_ink)s; }
 QLabel#previewStatus { color:%(muted)s; }
 QLabel#previewStatus[state="error"] { color:%(error)s; }
@@ -114,6 +117,8 @@ QFrame#notification { background:%(surface)s; border:1px solid %(border)s; borde
 QFrame#notification[severity="success"] { border-left-color:%(success)s; }
 QFrame#notification[severity="warning"] { border-left-color:%(warning)s; }
 QFrame#notification[severity="error"] { border-left-color:%(error)s; }
+QFrame#notification QPushButton#notificationClose { border:1px solid transparent; padding:0; width:24px; height:24px; min-width:24px; max-width:24px; min-height:24px; max-height:24px; }
+QFrame#notification QPushButton#notificationClose:hover { background:%(hover)s; border-color:%(border)s; }
 
 /* Qt's file chooser keeps its native model/navigation inside Material cards. */
 QFileDialog#filePicker QFrame#fileToolbar, QFileDialog#filePicker QFrame#fileListing,

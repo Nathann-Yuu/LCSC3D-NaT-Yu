@@ -1,0 +1,301 @@
+"""In-app datasheet preview rendered locally with QtPdf."""
+from __future__ import annotations
+
+import threading
+
+from PySide6.QtCore import QEvent, QMargins, QPointF, QThread, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QPalette
+from PySide6.QtPdf import QPdfDocument
+from PySide6.QtPdfWidgets import QPdfView
+from PySide6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
+import shiboken6
+
+from lcsc3d.core.app_logging import (contextual, log_event, new_context, record_error, safe_part)
+from lcsc3d.core.errors import Cancelled, DownloadError
+from lcsc3d.core.i18n import message as ui_message, text as ui_text
+from lcsc3d.services.datasheet_preview import NO_DATASHEET, ensure_datasheet
+from lcsc3d.ui.app_theme import theme_manager
+from lcsc3d.ui.localized_widgets import QComboBox, QLabel, QPushButton
+from lcsc3d.ui.ui_components import IconButton
+
+PDF_ERRORS = {
+    QPdfDocument.Error.IncorrectPassword: '数据手册已加密，无法预览',
+    QPdfDocument.Error.InvalidFileFormat: '数据手册文件无效，无法预览',
+    QPdfDocument.Error.FileNotFound: '数据手册文件不存在',
+    QPdfDocument.Error.UnsupportedSecurityScheme: '数据手册已加密，无法预览',
+}
+
+
+def _dispose_document(document):
+    # QtPdf keeps the source file open until the document is destroyed, not
+    # merely closed; release it synchronously so refresh and cache pruning can
+    # replace the PDF on Windows.
+    document.close()
+    shiboken6.delete(document)
+
+
+class PdfPreviewWorker(QThread):
+    loaded = Signal(str, int, object)
+    failed = Signal(str, int, str)
+    progress = Signal(str, int)
+
+    def __init__(self, part, revision, refresh=False, parent=None):
+        super().__init__(parent)
+        self.part, self.revision, self.refresh = part, revision, refresh
+        self.cancelled = threading.Event()
+        self.log_context = new_context(feature='preview', part=safe_part(part), viewer='pdf', revision=revision)
+
+    @contextual
+    def run(self):
+        try:
+            log_event('DEBUG', 'preview.pdf_load_started', refresh=self.refresh)
+            last = -1
+
+            def report(fraction):
+                nonlocal last
+                percent = max(0, min(100, round(fraction * 100)))
+                if percent >= last + 5 or percent == 100:
+                    last = percent
+                    self.progress.emit(self.part, percent)
+
+            result = ensure_datasheet(self.part, self.cancelled, report, refresh=self.refresh)
+            if self.cancelled.is_set():
+                raise Cancelled()
+            self.loaded.emit(self.part, self.revision, result)
+            log_event('DEBUG', 'preview.pdf_load_completed', from_cache=result['from_cache'],
+                      files=len(result['files']))
+        except Cancelled:
+            log_event('INFO', 'preview.pdf_load_cancelled')
+        except Exception as exc:
+            if self.cancelled.is_set():
+                return
+            if isinstance(exc, DownloadError) and str(exc) == NO_DATASHEET:
+                log_event('WARNING', 'preview.pdf_load_failed', reason='no_datasheet')
+            else:
+                record_error(exc, 'preview.pdf_load_failed')
+            self.failed.emit(self.part, self.revision, str(exc))
+
+
+class PdfPreview(QWidget):
+    state = Signal(str, str)
+    save_requested = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.part, self.title, self.files = '', '', []
+        self.document = None
+        self.zoom = 1.0
+        self.load_state = ('empty', ui_text('选择器件后加载数据手册'))
+        self._fit_timer = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        toolbar = QHBoxLayout()
+        toolbar.setSpacing(4)
+        self.previous_button = self._tool_button('chevron-left', '上一页')
+        self.next_button = self._tool_button('chevron-right', '下一页')
+        self.page_label = QLabel('')
+        self.page_label.setMinimumWidth(44)
+        self.document_box = QComboBox()
+        self.document_box.setToolTip(ui_text('选择数据手册'))
+        self.document_box.hide()
+        toolbar.addWidget(self.previous_button)
+        toolbar.addWidget(self.next_button)
+        toolbar.addWidget(self.page_label)
+        toolbar.addWidget(self.document_box)
+        toolbar.addStretch()
+        self.zoom_out_button = self._tool_button('zoom-out', '缩小')
+        self.zoom_in_button = self._tool_button('zoom-in', '放大')
+        self.fit_button = QPushButton(ui_text('适应宽度'))
+        self.external_button = self._tool_button('external', '使用系统打开')
+        self.save_button = self._tool_button('save', '保存到导出目录')
+        for widget in (self.zoom_out_button, self.zoom_in_button, self.fit_button,
+                       self.external_button, self.save_button):
+            toolbar.addWidget(widget)
+        layout.addLayout(toolbar)
+        self.stack = QStackedWidget()
+        self.notice = QLabel('')
+        self.notice.setObjectName('previewHint')
+        self.notice.setAlignment(Qt.AlignCenter)
+        self.notice.setWordWrap(True)
+        self.view = QPdfView()
+        self.view.setObjectName('pdfCanvas')
+        self.view.setPageMode(QPdfView.PageMode.MultiPage)
+        self.view.setZoomMode(QPdfView.ZoomMode.FitToWidth)
+        self.view.setPageSpacing(8)
+        self.view.setDocumentMargins(QMargins(8, 8, 8, 8))
+        self.view.pageNavigator().currentPageChanged.connect(self.update_page_label)
+        self.view.viewport().installEventFilter(self)
+        theme_manager().changed.connect(self.refresh_theme)
+        self.refresh_theme()
+        self.stack.addWidget(self.notice)
+        self.stack.addWidget(self.view)
+        self.stack.setCurrentWidget(self.notice)
+        layout.addWidget(self.stack, 1)
+        self.previous_button.clicked.connect(lambda: self.select_page(-1))
+        self.next_button.clicked.connect(lambda: self.select_page(1))
+        self.zoom_out_button.clicked.connect(lambda: self.set_zoom(self.zoom / 1.25))
+        self.zoom_in_button.clicked.connect(lambda: self.set_zoom(self.zoom * 1.25))
+        self.fit_button.clicked.connect(self.fit_page)
+        self.external_button.clicked.connect(self.open_external)
+        self.save_button.clicked.connect(self.save_requested.emit)
+        self.document_box.currentIndexChanged.connect(self._document_selected)
+        self.update_controls()
+
+    def refresh_theme(self):
+        palette = QPalette(self.view.palette())
+        for role in (QPalette.ColorRole.Shadow, QPalette.ColorRole.Dark, QPalette.ColorRole.Mid):
+            palette.setColor(role, QColor(theme_manager().tokens['border']))
+        self.view.setPalette(palette)
+
+    def _tool_button(self, symbol, caption):
+        button = IconButton('', symbol, role='toolIcon')
+        button.setMinimumSize(28, 28)
+        button.setAccessibleName(caption)
+        button.setToolTip(caption)
+        return button
+
+    def set_state(self, status, message):
+        self.load_state = (status, message)
+        self.state.emit(status, message)
+
+    def begin_part(self, part):
+        self.part, self.title, self.files = part, '', []
+        self._set_document(None)
+        self.notice.setText(ui_message('正在获取 {0} 的数据手册…', part))
+        self.stack.setCurrentWidget(self.notice)
+        self.document_box.blockSignals(True)
+        self.document_box.clear()
+        self.document_box.blockSignals(False)
+        self.document_box.hide()
+        self.set_state('loading', ui_text('正在获取官方数据手册…'))
+
+    def show_error(self, message):
+        self._set_document(None)
+        self.notice.setText(message)
+        self.stack.setCurrentWidget(self.notice)
+        self.update_controls()
+        self.set_state('error', message)
+
+    def show_result(self, part, result):
+        if part != self.part:
+            return False
+        self.title = result.get('title') or part
+        self.files = result.get('files') or []
+        if not self.files:
+            self.show_error(ui_text('立创商城未提供 PDF 数据手册'))
+            return False
+        self.document_box.blockSignals(True)
+        self.document_box.clear()
+        if len(self.files) > 1:
+            for index in range(len(self.files)):
+                self.document_box.addItem(ui_message('数据手册 {0}', index + 1))
+        self.document_box.blockSignals(False)
+        self.document_box.setVisible(len(self.files) > 1)
+        return self._display_document(0)
+
+    def _document_selected(self, index):
+        if 0 <= index < len(self.files):
+            self._display_document(index)
+
+    def _display_document(self, index):
+        try:
+            document = QPdfDocument(self)
+            error = document.load(str(self.files[index]['path']))
+            if error != QPdfDocument.Error.None_:
+                _dispose_document(document)
+                raise ValueError(PDF_ERRORS.get(error, '数据手册无法打开，请重新加载'))
+            if document.pageCount() <= 0:
+                _dispose_document(document)
+                raise ValueError('数据手册文件无效，无法预览')
+        except Exception as exc:
+            record_error(exc, 'preview.pdf_open_failed', level='WARNING')
+            self.show_error(ui_text(str(exc)) if str(exc) in PDF_ERRORS.values() else ui_text('数据手册无法打开，请重新加载'))
+            return False
+        self._set_document(document)
+        self.zoom = 1.0
+        self.view.setZoomMode(QPdfView.ZoomMode.FitToWidth)
+        self.view.pageNavigator().jump(0, QPointF(0, 0), 0.0)
+        self.stack.setCurrentWidget(self.view)
+        self.update_page_label()
+        self.update_controls()
+        pages = document.pageCount()
+        self.set_state('ready', ui_message('{0} · {1} 页 · 可缩放与保存', self.title or self.part, pages))
+        return True
+
+    def _set_document(self, document):
+        old, self.document = self.document, document
+        self.view.setDocument(document)
+        if old is not None:
+            _dispose_document(old)
+
+    def current_path(self):
+        index = max(0, self.document_box.currentIndex())
+        return self.files[index]['path'] if 0 <= index < len(self.files) else ''
+
+    def page_count(self):
+        return self.document.pageCount() if self.document is not None else 0
+
+    def current_page(self):
+        return self.view.pageNavigator().currentPage() if self.document is not None else 0
+
+    def select_page(self, offset):
+        count = self.page_count()
+        target = max(0, min(count - 1, self.current_page() + offset))
+        if count and target != self.current_page():
+            self.view.pageNavigator().jump(target, QPointF(0, 0), 0.0)
+            self.update_page_label()
+
+    def update_page_label(self, *_):
+        count = self.page_count()
+        if count:
+            self.page_label.setText(ui_message('{0} / {1}', self.current_page() + 1, count))
+        else:
+            self.page_label.setText('')
+        self.update_controls()
+
+    def update_controls(self):
+        ready = self.document is not None and self.page_count() > 0
+        count = self.page_count()
+        page = self.current_page()
+        self.previous_button.setEnabled(ready and page > 0)
+        self.next_button.setEnabled(ready and page < count - 1)
+        for widget in (self.zoom_out_button, self.zoom_in_button, self.fit_button,
+                       self.external_button, self.save_button):
+            widget.setEnabled(ready)
+
+    def set_zoom(self, zoom):
+        if self.document is None:
+            return
+        self.zoom = max(0.25, min(4.0, zoom))
+        self.view.setZoomMode(QPdfView.ZoomMode.Custom)
+        self.view.setZoomFactor(self.zoom)
+
+    def fit_page(self):
+        if self.document is None:
+            return
+        self.zoom = 1.0
+        self.view.setZoomMode(QPdfView.ZoomMode.FitToWidth)
+
+    def open_external(self):
+        path = self.current_path()
+        if path:
+            opened = QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+            log_event('INFO' if opened else 'WARNING', 'preview.pdf_external_open', part=safe_part(self.part), opened=opened)
+
+    def eventFilter(self, watched, event):
+        if watched is self.view.viewport() and event.type() == QEvent.Wheel and event.modifiers() & Qt.ControlModifier:
+            self.set_zoom(self.zoom * (1.25 if event.angleDelta().y() > 0 else 0.8))
+            return True
+        return super().eventFilter(watched, event)
+
+    def clear(self):
+        self.part, self.title, self.files = '', '', []
+        self._set_document(None)
+        self.document_box.blockSignals(True)
+        self.document_box.clear()
+        self.document_box.blockSignals(False)
+        self.document_box.hide()
+        self.notice.setText(ui_text('选择器件后加载数据手册'))
+        self.stack.setCurrentWidget(self.notice)
+        self.update_controls()
