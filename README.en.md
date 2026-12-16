@@ -57,7 +57,7 @@ Storefront pages cover **product search, categories and filters, favorites, cart
 
 ### Messages and window controls
 
-- **Messages**: review notifications shown by the app in one place, filter by type, search titles or message text, copy a message or clear the history; a message list on the left and full details on the right keep the latest 500 entries.
+- **Messages**: review notifications shown by the app in one place, filter by type, search titles or message text, copy a message or clear the history; a message list on the left and full details on the right keep the latest 500 entries. Pop-up notices show the remaining time as a gradient border ribbon that shortens as it counts down; regular notices close after about 4 seconds, warnings after about 5 seconds and notices with actions after about 6 seconds.
 - **Account and exit**: the account button opens a compact account card with account details, session status and actions, and the popup closes when clicking outside it or switching windows; sign-in credentials are stored encrypted under `%LOCALAPPDATA%\LCSC3D\`, never passwords or verification codes. Closing the main window first confirms active download, preview or storefront background tasks, letting you cancel, minimize to the system tray and keep running, or stop the tasks and exit. Check Remember my choice and do not ask again to remember minimizing to tray or exiting; change it back to asking every time in Settings. Active tasks still show the confirmation.
 
 ### Preview and datasheets

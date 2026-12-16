@@ -1,6 +1,7 @@
 """Notice order, permanent history, single-window navigation and safe diagnostics."""
 import json
 import os
+import time
 from pathlib import Path
 import sys
 import tempfile
@@ -8,14 +9,15 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from PySide6.QtCore import Qt, QEvent
+from PySide6.QtCore import Qt, QEvent, QAbstractAnimation
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from lcsc3d.ui import main
 from lcsc3d.core import app_logging as logs
 from lcsc3d.core.app_settings import Preferences
 from lcsc3d.services.notification_history import NotificationHistory
-from lcsc3d.ui.shell_ui import notify
+from lcsc3d.ui.shell_ui import (notify, NOTIFICATION_TIMEOUT_MS, NOTIFICATION_WARNING_TIMEOUT_MS,
+                                 NOTIFICATION_ACTION_TIMEOUT_MS)
 
 
 class NotificationTests(unittest.TestCase):
@@ -106,6 +108,42 @@ class NotificationTests(unittest.TestCase):
         reopened=NotificationHistory()
         self.assertEqual(reopened.entries,history.entries)
         self.assertTrue(history.path.is_relative_to(self.folder/'LCSC3D/messages'))
+
+    def test_notification_border_ribbon_counts_down_and_shortens_timeout(self):
+        self.assertEqual(NOTIFICATION_TIMEOUT_MS, 4000)
+        self.assertLess(NOTIFICATION_TIMEOUT_MS, 8000)
+        toast = notify(self.window, 'Saved', 'Part imported', severity='success')
+        self.assertTrue(toast._show_ribbon)
+        self.assertEqual(toast.timer.interval(), NOTIFICATION_TIMEOUT_MS)
+        self.assertEqual(toast.countdown.duration(), NOTIFICATION_TIMEOUT_MS)
+        self.assertAlmostEqual(toast.countdown_progress, 1.0, delta=0.15)
+        deadline = time.monotonic() + 2.0
+        while toast.countdown_progress >= 0.98 and time.monotonic() < deadline:
+            QTest.qWait(20)
+        first = toast.countdown_progress
+        self.assertLess(first, 1.0)
+        self.assertGreater(first, 0.0)
+        self.assertFalse(toast.grab().isNull())
+        deadline = time.monotonic() + 2.0
+        while toast.countdown_progress >= first and time.monotonic() < deadline:
+            QTest.qWait(20)
+        self.assertLess(toast.countdown_progress, first)
+        toast.dismiss('closed')
+        QTest.qWait(40)
+        warning = notify(self.window, 'Warning', 'Check this', severity='warning')
+        self.assertEqual(warning.timer.interval(), NOTIFICATION_WARNING_TIMEOUT_MS)
+        warning.dismiss('closed')
+        QTest.qWait(40)
+        action = notify(self.window, 'Action', 'Choose', actions=(('OK', None),))
+        self.assertEqual(action.timer.interval(), NOTIFICATION_ACTION_TIMEOUT_MS)
+        action.dismiss('closed')
+        QTest.qWait(40)
+        persistent = notify(self.window, 'Pinned', 'Stays open', persistent=True)
+        self.assertFalse(persistent._show_ribbon)
+        self.assertFalse(persistent.timer.isActive())
+        self.assertNotEqual(persistent.countdown.state(), QAbstractAnimation.State.Running)
+        persistent.dismiss('closed')
+        QTest.qWait(40)
 
     def test_messages_page_navigation_filters_copy_and_live_updates(self):
         notify(self.window,'Warning','C2765186 summary',severity='warning',details='Type-C full details')

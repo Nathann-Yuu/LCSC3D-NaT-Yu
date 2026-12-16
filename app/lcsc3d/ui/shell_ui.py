@@ -1,12 +1,24 @@
 """Single-window pages, anchored choices and in-app notifications."""
 from PySide6 import QtWidgets as W
-from PySide6.QtCore import Qt, QEvent, QPoint, QSize, QRect, QRectF, QTimer, QObject, Signal, QPropertyAnimation, QEasingCurve
-from PySide6.QtGui import QAction, QColor, QPainter, QPainterPath, QIcon
+from PySide6.QtCore import Qt, QEvent, QPoint, QSize, QRect, QRectF, QTimer, QObject, Signal, QPropertyAnimation, QEasingCurve, QVariantAnimation
+from PySide6.QtGui import QAction, QColor, QPainter, QPainterPath, QPen, QBrush, QLinearGradient, QPolygonF, QIcon
 from shiboken6 import isValid
 from lcsc3d.core.i18n import render, text as ui_text, register
 from lcsc3d.ui.pages import page_host, PageMixin, PageDialog, PageHost
 from lcsc3d.ui.anchored import (AnchoredPanel, AccountPanel, ComboChoiceDelegate, ComboDropdown,
                                 AnchoredComboBox)
+
+
+NOTIFICATION_TIMEOUT_MS = 4000
+NOTIFICATION_WARNING_TIMEOUT_MS = 5000
+NOTIFICATION_ACTION_TIMEOUT_MS = 6000
+RIBBON_WIDTH = 4.0
+
+
+def notification_timeout(severity, actions):
+    if actions:
+        return NOTIFICATION_ACTION_TIMEOUT_MS
+    return NOTIFICATION_WARNING_TIMEOUT_MS if severity in ('warning', 'error') else NOTIFICATION_TIMEOUT_MS
 
 
 class Toast(W.QFrame):
@@ -63,6 +75,92 @@ class Toast(W.QFrame):
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(lambda: self.dismiss('timeout'))
+        self._ribbon_progress = 0.0
+        self._show_ribbon = False
+        self._ribbon_points = []
+        self._ribbon_key = None
+        self.countdown = QVariantAnimation(self)
+        self.countdown.setStartValue(1.0)
+        self.countdown.setEndValue(0.0)
+        self.countdown.setEasingCurve(QEasingCurve.Linear)
+        self.countdown.valueChanged.connect(self.set_ribbon_progress)
+        self.countdown.finished.connect(self._countdown_finished)
+
+    @property
+    def countdown_progress(self):
+        return self._ribbon_progress
+
+    def start_timeout(self, duration):
+        duration = max(1, int(duration))
+        self._show_ribbon = True
+        self.set_ribbon_progress(1.0)
+        self.timer.start(duration)
+        self.countdown.stop()
+        self.countdown.setDuration(duration)
+        self.countdown.start()
+
+    def set_ribbon_progress(self, value):
+        self._ribbon_progress = max(0.0, min(1.0, float(value)))
+        self.update()
+
+    def _countdown_finished(self):
+        self.set_ribbon_progress(0.0)
+
+    def _ribbon_geometry_key(self):
+        return (self.width(), self.height())
+
+    def _ensure_ribbon_points(self):
+        key = self._ribbon_geometry_key()
+        if key == self._ribbon_key and self._ribbon_points:
+            return
+        self._ribbon_key = key
+        inset = max(1.5, RIBBON_WIDTH / 2.0)
+        rect = QRectF(self.rect()).adjusted(inset, inset, -inset, -inset)
+        if rect.width() <= 0 or rect.height() <= 0:
+            self._ribbon_points = []
+            return
+        radius = max(0.0, min(9.0, min(rect.width(), rect.height()) / 2.0))
+        path = QPainterPath()
+        path.addRoundedRect(rect, radius, radius)
+        length = max(1.0, path.length())
+        count = max(32, int(length / 2.0))
+        self._ribbon_points = [path.pointAtPercent(i / count) for i in range(count + 1)]
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if not self._show_ribbon or self._ribbon_progress <= 0:
+            return
+        self._ensure_ribbon_points()
+        if len(self._ribbon_points) < 2:
+            return
+        length = len(self._ribbon_points) - 1
+        progress = self._ribbon_progress
+        position = min(float(length), progress * length)
+        end_index = min(length, int(position))
+        points = QPolygonF(self._ribbon_points[:end_index + 1])
+        fraction = position - end_index
+        if end_index < length and fraction > 0.0:
+            # Interpolate the tip so the ribbon shrinks smoothly between samples.
+            start = self._ribbon_points[end_index]
+            finish = self._ribbon_points[end_index + 1]
+            points.append(start + (finish - start) * fraction)
+        from lcsc3d.ui.app_theme import theme_manager
+        manager = theme_manager()
+        tokens = manager.tokens
+        severity_token = {'success': 'success', 'warning': 'warning', 'error': 'error'}.get(self.severity, 'accent')
+        gradient = QLinearGradient(0, 0, max(1, self.width()), self.height())
+        gradient.setColorAt(0.0, QColor(tokens['accent']))
+        gradient.setColorAt(0.55, QColor(tokens[severity_token]))
+        gradient.setColorAt(1.0, QColor(tokens['accent_hover']))
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        pen = QPen(QBrush(gradient), RIBBON_WIDTH)
+        pen.setCapStyle(Qt.RoundCap)
+        pen.setJoinStyle(Qt.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPolyline(points)
+        painter.end()
 
     def text(self):
         return self.message_label.text()
@@ -117,6 +215,7 @@ class Toast(W.QFrame):
     def closeEvent(self, event):
         from lcsc3d.core.app_logging import log_event
         self.timer.stop()
+        self.countdown.stop()
         self.animation.stop()
         super().closeEvent(event)
         self.center.remove(self)
@@ -148,7 +247,7 @@ class NotificationCenter(QObject):
         toast.show()
         toast.raise_()
         if not persistent:
-            toast.timer.start(8000)
+            toast.start_timeout(notification_timeout(severity, actions))
         log_event('INFO', 'notification.created', message_id=entry['id'], severity=entry['severity'],
                   title_chars=len(entry['title']), message_chars=len(entry['message']),
                   action_count=len(actions), persistent=persistent, saved=not self.history.save_failed)
