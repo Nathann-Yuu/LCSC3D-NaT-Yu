@@ -1101,7 +1101,8 @@ class NativeStoreWindowTests(unittest.TestCase):
                         and self.dialog.current_product.get('details_complete') and not self.dialog.has_jobs())
 
     def test_single_store_entry_reopens_the_same_window_and_preserves_its_tab(self):
-        self.assertEqual(self.window.market_button.text(), '立创商城')
+        self.assertEqual(self.window.market_button.text(), '')
+        self.assertEqual(self.window.market_button.accessibleName(), '立创商城')
         self.assertFalse(hasattr(self.window, 'search_button'))
         self.assertFalse(hasattr(self.window, 'favorites_button'))
         self.dialog.set_mode('favorites')

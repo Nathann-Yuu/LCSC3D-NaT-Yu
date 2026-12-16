@@ -1,4 +1,8 @@
-"""All application-owned files live beneath the current user's local app data."""
+"""Runtime paths and default export location.
+
+Application-owned settings, logs, caches and temporary files stay in local app
+data; the default export folder follows the portable EXE directory.
+"""
 from __future__ import annotations
 
 import errno
@@ -12,6 +16,12 @@ def data_directory():
     local = os.environ.get('LOCALAPPDATA')
     base = Path(local) if local else Path.home() / 'AppData' / 'Local'
     return base / 'LCSC3D'
+
+
+def default_download_directory():
+    if getattr(sys, 'frozen', False):
+        return Path(sys.executable).resolve().parent / 'LCSC3D' / 'downloads'
+    return data_directory() / 'downloads'
 
 
 def temporary_directory():

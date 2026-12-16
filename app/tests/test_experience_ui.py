@@ -23,6 +23,7 @@ from lcsc3d.ui.commerce import CartPanel
 from lcsc3d.ui.order_details import OrderDetailPanel
 from lcsc3d.ui.pagination import PaginationBar, visible_pages
 from lcsc3d.ui.product_summary import SUMMARY_ROLE, summary_lines, set_product_summary
+from qt_wait import wait_until
 
 
 class PageSequenceTests(unittest.TestCase):
@@ -205,6 +206,29 @@ class ExperienceUiTests(unittest.TestCase):
             self.assertEqual(first.rowHeight(row), second.rowHeight(row), row)
             self.assertEqual(first.rowViewportPosition(row), second.rowViewportPosition(row), row)
         self.assertEqual(first.height(), second.height())
+
+    def test_parameter_panel_pads_odd_rows_and_keeps_columns_aligned(self):
+        from lcsc3d.ui.favorites import ParameterPanel
+        panel = self.show(ParameterPanel())
+        panel.resize(760, 400)
+        panel.set_parameters([('CPU Core', 'ARM Cortex-M0+'), ('RAM Size', '264KB'),
+                              ('Flash', '2MB'), ('Pins', '30'), ('Clock', '133MHz')])
+        wait_until(lambda: panel.tables[0].rowCount() == 3
+                   and panel.tables[0].rowHeight(0) == panel.tables[1].rowHeight(0),
+                   message=lambda: [t.rowCount() for t in panel.tables])
+        first, second = panel.tables
+        self.assertEqual(first.rowCount(), 3)
+        self.assertEqual(second.rowCount(), 3)
+        self.assertEqual(second.item(2, 0).text(), '')
+        self.assertEqual(second.item(2, 1).text(), '')
+        self.assertEqual(first.columnWidth(0), second.columnWidth(0))
+        self.assertEqual(first.mapTo(panel, first.rect().topLeft()).y(),
+                         second.mapTo(panel, second.rect().topLeft()).y())
+        for row in range(3):
+            self.assertEqual(first.rowHeight(row), second.rowHeight(row))
+            self.assertEqual(first.rowViewportPosition(row), second.rowViewportPosition(row))
+        self.assertEqual(first.height(), second.height())
+        self.assertEqual(panel.rowCount(), 5)
 
     def test_missing_description_and_stopped_status_translate_without_changing_product_text(self):
         self.addCleanup(set_language, 'zh_CN')

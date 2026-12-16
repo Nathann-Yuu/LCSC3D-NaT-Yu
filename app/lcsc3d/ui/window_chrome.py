@@ -52,7 +52,7 @@ class WindowButton(QPushButton):
 
 
 class TitleBar(QFrame):
-    def __init__(self, owner, account, *, navigation_toggle=None, theme_toggle=None, brand=None):
+    def __init__(self, owner, account, *, theme_toggle=None, brand=None):
         super().__init__(owner)
         self.owner = owner
         self.setObjectName('titleBar')
@@ -60,8 +60,6 @@ class TitleBar(QFrame):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(12, 0, 0, 0)
         layout.setSpacing(8)
-        if navigation_toggle is not None:
-            layout.addWidget(navigation_toggle, 0, Qt.AlignVCenter)
         if brand is not None:
             layout.addWidget(brand, 0, Qt.AlignVCenter)
         layout.addStretch(1)

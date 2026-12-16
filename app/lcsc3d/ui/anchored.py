@@ -10,9 +10,23 @@ class AnchoredPanel(W.QFrame):
     def __init__(self, anchor):
         super().__init__(anchor.window(), Qt.Widget)
         self.anchor = anchor
+        self._filter_installed = False
         self.setObjectName('anchoredPanel')
-        W.QApplication.instance().installEventFilter(self)
         self.hide()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._filter_installed:
+            W.QApplication.instance().installEventFilter(self)
+            self._filter_installed = True
+
+    def hideEvent(self, event):
+        if self._filter_installed:
+            app = W.QApplication.instance()
+            if app is not None:
+                app.removeEventFilter(self)
+            self._filter_installed = False
+        super().hideEvent(event)
 
     def paintEvent(self, event):
         from lcsc3d.ui.app_theme import theme_manager
@@ -34,28 +48,29 @@ class AnchoredPanel(W.QFrame):
                          min(height, max(24, root.height() - position.y() - 8)))
 
     def eventFilter(self, watched, event):
-        if self.isVisible():
-            root = self.parentWidget()
-            kind = event.type()
-            if kind == QEvent.MouseButtonPress and hasattr(event, 'globalPosition'):
-                point = event.globalPosition().toPoint()
-                if (not self.rect().contains(self.mapFromGlobal(point))
-                        and not self.anchor.rect().contains(self.anchor.mapFromGlobal(point))):
-                    self.hide()
-            elif kind == QEvent.KeyPress and event.key() == Qt.Key_Escape:
+        if not self.isVisible():
+            return super().eventFilter(watched, event)
+        root = self.parentWidget()
+        kind = event.type()
+        if kind == QEvent.MouseButtonPress and hasattr(event, 'globalPosition'):
+            point = event.globalPosition().toPoint()
+            if (not self.rect().contains(self.mapFromGlobal(point))
+                    and not self.anchor.rect().contains(self.anchor.mapFromGlobal(point))):
                 self.hide()
-                self.anchor.setFocus()
-                return True
-            elif kind == QEvent.ApplicationDeactivate:
-                self.hide()
-            elif kind == QEvent.WindowDeactivate and (watched is root or watched is root.windowHandle()):
-                self.hide()
-            elif watched is root and kind in (QEvent.Resize, QEvent.Hide):
-                self.hide()
-            elif watched is self.anchor and kind == QEvent.Hide:
-                self.hide()
-            elif watched is self.anchor and kind in (QEvent.Resize, QEvent.Move):
-                self.place(self.preferred_height, self.preferred_width)
+        elif kind == QEvent.KeyPress and event.key() == Qt.Key_Escape:
+            self.hide()
+            self.anchor.setFocus()
+            return True
+        elif kind == QEvent.ApplicationDeactivate:
+            self.hide()
+        elif kind == QEvent.WindowDeactivate and (watched is root or watched is root.windowHandle()):
+            self.hide()
+        elif watched is root and kind in (QEvent.Resize, QEvent.Hide):
+            self.hide()
+        elif watched is self.anchor and kind == QEvent.Hide:
+            self.hide()
+        elif watched is self.anchor and kind in (QEvent.Resize, QEvent.Move):
+            self.place(self.preferred_height, self.preferred_width)
         return super().eventFilter(watched, event)
 
 

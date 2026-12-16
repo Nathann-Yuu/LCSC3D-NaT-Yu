@@ -687,7 +687,7 @@ def start(window, destination):
                 window.market_button.click()
                 assert dialog.isVisible() and dialog.current_product['part'] == 'C2040'
                 report['preview_preserves_store_state'] = True
-                assert window.market_button.text() == '立创商城'
+                assert window.market_button.text() == '' and window.market_button.accessibleName() == '立创商城'
                 report['single_store_entry'] = True
                 dialog.grab().save(str(destination / '原生搜索-离线验证.png'))
                 dialog.gallery_button.click()

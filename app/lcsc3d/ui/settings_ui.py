@@ -544,6 +544,32 @@ class SettingsDialog(QDialog):
         self.section_buttons[index].setChecked(True)
         self.pages.setCurrentIndex(index)
 
+    def restore_preferences(self, preferences):
+        """Sync controls when a closed settings window is shown again."""
+        self._applying = True
+        try:
+            self._preferences = Preferences.from_mapping(preferences.to_mapping())
+            self.language_combo.setCurrentIndex(self.language_combo.findData(preferences.language))
+            self.theme_mode_combo.setCurrentIndex(self.theme_mode_combo.findData(preferences.theme_mode))
+            if self.accent_combo.findData(preferences.accent_color) < 0:
+                self.accent_combo.setItemData(len(ACCENT_COLORS), preferences.accent_color)
+            self.accent_combo.setCurrentIndex(max(0, self.accent_combo.findData(preferences.accent_color)))
+            custom_text = preferences.accent_text_color if preferences.accent_text_color != 'auto' else '#ffffff'
+            self.text_color_combo.setItemData(3, custom_text)
+            selected = self.text_color_combo.findData(preferences.accent_text_color)
+            self.text_color_combo.setCurrentIndex(selected if selected >= 0 else 3)
+            self.font_combo.setCurrentIndex(max(0, self.font_combo.findData(preferences.font_family)))
+            self.font_size_spin.setValue(preferences.font_size)
+            self.close_action_combo.setCurrentIndex(max(0, self.close_action_combo.findData(preferences.close_action)))
+            self.store_proxy_combo.setCurrentIndex(max(0, self.store_proxy_combo.findData(preferences.store_proxy)))
+            self.update_proxy_combo.setCurrentIndex(max(0, self.update_proxy_combo.findData(preferences.update_proxy)))
+            self.log_level_combo.setCurrentIndex(max(0, self.log_level_combo.findData(preferences.log_level)))
+            self._save_error = False
+            self.status.hide()
+            self.update_color_preview()
+        finally:
+            self._applying = False
+
     def _connect_live_preferences(self):
         for signal in (self.language_combo.currentIndexChanged, self.theme_mode_combo.currentIndexChanged,
                        self.accent_combo.currentIndexChanged, self.text_color_combo.currentIndexChanged,

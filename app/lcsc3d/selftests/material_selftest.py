@@ -154,7 +154,8 @@ def start(window, folder):
             report['integrated_window_controls'] = report['maximize_respects_work_area'] = True
             report['minimize_restore_preserves_window'] = True
             window.resize(1380, 880)
-            assert 'Qt-Material' in app.styleSheet()
+            assert 'Qt-Material' in theme_manager().stylesheet
+            assert 'Qt-Material' in window.styleSheet()
             window.lib_merge_box.setChecked(True)
             capture(window, 'workspace-merge-light')
             window.apply_preferences(Preferences(theme_mode='dark'))

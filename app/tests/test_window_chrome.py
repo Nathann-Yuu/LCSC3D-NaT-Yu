@@ -302,46 +302,24 @@ class WindowChromeTests(unittest.TestCase):
         for button in (w.workspace_button, w.market_button, w.messages_button, w.settings_button):
             self.assertGreaterEqual(button.width(), button.sizeHint().width(), button.text())
 
-    def test_navigation_collapses_to_icon_rail_and_restores_with_shortcut(self):
+    def test_navigation_is_a_fixed_icon_rail_without_expand_control(self):
         w = self.window
         w.apply_preferences(Preferences(language='zh_CN', theme_mode='light', font_size=13))
         w.resize(1380, 880)
         self.settle()
-        expanded = w.navigation.width()
-        w.navigation_toggle.click()
-        self.settle()
-        self.assertTrue(w.navigation_collapsed)
+        self.assertFalse(hasattr(w, 'navigation_toggle'))
+        self.assertFalse(hasattr(w, 'navigation_collapsed'))
+        self.assertFalse(hasattr(w, 'version_label'))
         self.assertEqual(w.navigation.width(), 44)
-        self.assertEqual(w.workspace_button.text(), '')
-        self.assertEqual(w.workspace_button.toolTip(), '工作台')
-        self.assertEqual(w.workspace_button.accessibleName(), '工作台')
-        self.assertFalse(w.version_label.isVisible())
-        self.assertIn('展开导航', w.navigation_toggle.toolTip())
+        for button, label in ((w.workspace_button, '工作台'), (w.market_button, '立创商城'),
+                              (w.messages_button, '消息'), (w.settings_button, '设置')):
+            self.assertEqual(button.text(), '')
+            self.assertEqual(button.accessibleName(), label)
+            self.assertEqual(button.toolTip(), label)
         QTest.keyClick(w, Qt.Key_B, Qt.ControlModifier)
         self.settle()
-        self.assertFalse(w.navigation_collapsed)
-        self.assertEqual(w.navigation.width(), expanded)
-        self.assertEqual(w.workspace_button.text(), '工作台')
-        self.assertTrue(w.version_label.isVisible())
-
-    def test_navigation_collapsed_state_is_saved_and_restored(self):
-        w = self.window
-        w.settings_enabled = True
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / 'settings.json'
-            try:
-                with patch.object(main, 'SETTINGS_PATH', path):
-                    w.navigation_toggle.click()
-                    self.settle()
-                    self.assertTrue(json.loads(path.read_text(encoding='utf-8'))['navigation_collapsed'])
-                    w.set_navigation_collapsed(False)
-                    w._restore_settings()
-                    self.settle()
-                    self.assertTrue(w.navigation_collapsed)
-                    self.assertEqual(w.navigation.width(), 44)
-            finally:
-                w.settings_enabled = False
-                w.set_navigation_collapsed(False)
+        self.assertEqual(w.navigation.width(), 44)
+        self.assertEqual(w.workspace_button.text(), '')
 
     def test_title_bar_theme_toggle_updates_icon_and_saves_preference(self):
         w = self.window

@@ -1,5 +1,5 @@
 /* LCSC3D layout roles layered over UN-GCPDS/qt-material. */
-QWidget { font-size:%(font_size)spx; color:%(text)s; background:transparent; selection-color:%(on_accent)s; selection-background-color:%(accent)s; }
+QWidget { color:%(text)s; background:transparent; selection-color:%(on_accent)s; selection-background-color:%(accent)s; }
 QMainWindow, QDialog, QWidget#canvas { background:%(bg)s; }
 QFrame, QLabel { border:0; border-radius:0; }
 QScrollArea, QStackedWidget { border:0; background:transparent; }
@@ -53,10 +53,14 @@ QPushButton#navButton:focus { background:transparent; border:1px solid %(accent_
 QPushButton#navButton:checked:focus { background:%(hover)s; }
 QComboBox QAbstractItemView, QListWidget, QMenu { background:%(surface)s; color:%(text)s; selection-background-color:%(accent)s; selection-color:%(on_accent)s; }
 QComboBox QAbstractItemView { border:1px solid %(window_border)s; outline:0; }
-QMenu { border:1px solid %(window_border)s; padding:6px; }
-QMenu::item { padding:8px 20px; }
-QMenu::item:selected { background:%(accent)s; color:%(on_accent)s; border-radius:4px; }
-QMenu#trayMenu { background:%(surface)s; border:1px solid %(window_border)s; border-radius:10px; padding:6px; }
+QMenu { background:%(surface)s; color:%(text)s; border:1px solid %(border)s; border-radius:10px; padding:6px; }
+QMenu::item { height:28px; min-height:28px; border:0; padding:0 22px 0 10px; margin:1px 0; border-radius:6px; color:%(text)s; background:transparent; }
+QMenu::item:selected { background:%(hover)s; color:%(accent_ink)s; }
+QMenu::item:disabled { color:%(disabled)s; background:transparent; }
+QMenu::separator { height:1px; background:%(border)s; margin:5px 8px; }
+QMenu::icon { padding-left:7px; }
+QMenu::indicator { width:16px; height:16px; }
+QMenu#trayMenu { background:%(surface)s; border:1px solid %(border)s; border-radius:10px; padding:6px; }
 QMenu#trayMenu::item { height:28px; min-width:112px; padding:0 16px 0 8px; margin:1px 0; border:0; border-radius:6px; color:%(text)s; background:transparent; }
 QMenu#trayMenu::item:selected { background:%(hover)s; color:%(accent_ink)s; }
 QMenu#trayMenu::item:disabled { color:%(disabled)s; }
@@ -241,7 +245,8 @@ QFrame#parameterPanel { background:%(surface)s; border:1px solid %(border)s; bor
 QFrame#parameterDivider { background:%(border)s; border:0; }
 QTableWidget#parameterTable { background:%(surface)s; alternate-background-color:%(surface)s; border:0; border-radius:0; gridline-color:%(border)s; }
 QTableWidget#parameterTable::item { padding:7px 8px; border:0; }
-QTableWidget#parameterTable QHeaderView::section { background:%(field)s; color:%(muted)s; font-weight:600; height:%(control_height)spx; padding:6px 8px; border:0; border-bottom:1px solid %(border)s; }
+QTableWidget#parameterTable QHeaderView::section { background:%(field)s; color:%(muted)s; font-weight:600; height:%(control_height)spx; padding:6px 8px; border:0; border-right:1px solid %(border)s; border-bottom:1px solid %(border)s; }
+QTableWidget#parameterTable QHeaderView::section:last { border-right:0; }
 QPushButton#compactButton { border-radius:6px; }
 QPushButton#compactButton[variant="primary"] { background:%(accent)s; color:%(on_accent)s; border:1px solid %(accent)s; font-weight:600; }
 QPushButton#compactButton[variant="primary"]:hover { background:%(accent_hover)s; color:%(on_accent_hover)s; }

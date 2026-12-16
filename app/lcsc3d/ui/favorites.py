@@ -179,16 +179,21 @@ class DetailLabel(QLabel):
 
 
 class ParameterRowDelegate(QStyledItemDelegate):
-    """Draw separators only between rows so the shared panel owns the outer border."""
+    """Draw column and row separators inside the shared parameter panel."""
     def paint(self, painter, option, index):
         super().paint(painter, option, index)
         model = index.model()
-        if model is None or index.row() >= model.rowCount() - 1:
+        if model is None:
             return
         painter.save()
         painter.setPen(QColor(theme_manager().tokens['border']))
-        y = option.rect.bottom()
-        painter.drawLine(option.rect.left(), y, option.rect.right(), y)
+        rect = option.rect
+        if index.column() == 0:
+            x = rect.right()
+            painter.drawLine(x, rect.top(), x, rect.bottom())
+        if index.row() < model.rowCount() - 1:
+            y = rect.bottom()
+            painter.drawLine(rect.left(), y, rect.right(), y)
         painter.restore()
 
 
@@ -265,17 +270,28 @@ class ParameterPanel(QFrame):
         self.tables = (ParameterTable(), ParameterTable())
         for table in self.tables:
             table.panel = self
-        layout.addWidget(self.tables[0], 1)
+        layout.addWidget(self.tables[0], 1, Qt.AlignTop)
         divider = QFrame()
         divider.setObjectName('parameterDivider')
         divider.setFixedWidth(1)
         layout.addWidget(divider)
-        layout.addWidget(self.tables[1], 1)
+        layout.addWidget(self.tables[1], 1, Qt.AlignTop)
         self.values = []
 
     def sync_rows(self):
         first, second = self.tables
-        for row in range(min(first.rowCount(), second.rowCount())):
+        column_width = max(64, min(round(min(first.viewport().width(), second.viewport().width()) * 0.44),
+                                   max(64, min(first.viewport().width(), second.viewport().width()) - 72)))
+        for table in self.tables:
+            header = table.horizontalHeader()
+            header.blockSignals(True)
+            try:
+                if table.columnWidth(0) != column_width:
+                    table.setColumnWidth(0, column_width)
+            finally:
+                header.blockSignals(False)
+            table.resizeRowsToContents()
+        for row in range(max(first.rowCount(), second.rowCount())):
             height = max(first.rowHeight(row), second.rowHeight(row))
             if first.rowHeight(row) != height:
                 first.setRowHeight(row, height)
@@ -287,9 +303,12 @@ class ParameterPanel(QFrame):
     def set_parameters(self, params):
         self.values = [(str(key), str(value)) for key, value in (params or [])]
         half = (len(self.values) + 1) // 2
-        for table, rows in zip(self.tables, (self.values[:half], self.values[half:])):
-            table.setRowCount(len(rows))
-            for row, (key, value) in enumerate(rows):
+        split = (self.values[:half], self.values[half:])
+        rows_count = max(len(split[0]), len(split[1]))
+        for table, rows in zip(self.tables, split):
+            table.setRowCount(rows_count)
+            for row in range(rows_count):
+                key, value = rows[row] if row < len(rows) else ('', '')
                 for column, text in enumerate((key, value)):
                     item = QTableWidgetItem(text)
                     item.setTextAlignment(Qt.AlignLeft | Qt.AlignTop)

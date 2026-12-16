@@ -18,7 +18,7 @@ from lcsc3d.services import backend
 from lcsc3d.services import updater
 from lcsc3d.core import app_logging
 from lcsc3d.core.app_settings import Preferences, get_preferences, set_preferences, proxy_for_url, write_settings, read_settings, initial_log_level
-from lcsc3d.core.app_paths import data_directory, temporary_directory, replace_file
+from lcsc3d.core.app_paths import data_directory, default_download_directory, temporary_directory, replace_file
 from lcsc3d.services.store_session import SessionVault
 from lcsc3d.services.store import MemorySession
 from lcsc3d.core import file_io
@@ -483,7 +483,8 @@ class SettingsWindowTests(PreferencesTestCase):
             dialog.font_combo.setCurrentText('Segoe UI')
             dialog.font_size_spin.setValue(24)
         self.assertTrue(dialog.isVisible())
-        self.assertEqual(self.window.settings_button.text(), '设置')
+        self.assertEqual(self.window.settings_button.text(), '')
+        self.assertEqual(self.window.settings_button.accessibleName(), '设置')
         self.assertEqual(theme_manager().tokens, before)
         self.assertEqual(self.window.input.toPlainText(), 'C2040\nC20197')
         self.assertEqual(self.window.path_input.text(), 'F:/用户选择/模型')
@@ -618,14 +619,14 @@ class SettingsWindowTests(PreferencesTestCase):
         self.window.load_queue()
         self.window.table.item(1, main.DOWNLOAD_COLUMN).setCheckState(Qt.Unchecked)
         self.window.apply_preferences(replace(self.window.preferences, language='en_US', theme_mode='dark'))
-        self.assertEqual(self.window.settings_button.text(), 'Settings')
+        self.assertEqual(self.window.settings_button.accessibleName(), 'Settings')
         with patch('lcsc3d.ui.favorites.SessionVault', side_effect=AssertionError('Mainland session must not be opened')):
             store = self.window.ensure_store()
             self.assertTrue(store.international)
         self.assertEqual(self.window.ids, ['C2040', 'C20197'])
         self.assertEqual(self.window.table.item(1, main.DOWNLOAD_COLUMN).checkState(), Qt.Unchecked)
         self.window.apply_preferences(Preferences())
-        self.assertEqual(self.window.settings_button.text(), '设置')
+        self.assertEqual(self.window.settings_button.accessibleName(), '设置')
         self.assertEqual(self.window.ids, ['C2040', 'C20197'])
         self.assertEqual(self.window.table.item(1, main.DOWNLOAD_COLUMN).checkState(), Qt.Unchecked)
 
@@ -713,6 +714,18 @@ class SettingsWindowTests(PreferencesTestCase):
                        message=lambda: f'window visible={self.window.isVisible()}, log worker={dialog.worker!r}')
         self.assertIsNone(dialog.worker)
         self.assertFalse(self.window.isVisible())
+
+    def test_frozen_default_download_directory_sits_beside_the_executable(self):
+        exe_directory = self.folder / '便携目录'
+        exe_directory.mkdir()
+        exe = exe_directory / 'LCSC3D.exe'
+        exe.write_bytes(b'synthetic executable')
+        with patch.object(sys, 'frozen', True, create=True), patch.object(sys, 'executable', str(exe)):
+            self.assertEqual(default_download_directory(), exe_directory / 'LCSC3D' / 'downloads')
+            self.assertEqual(list(exe_directory.iterdir()), [exe])
+            with patch.object(main, 'SETTINGS_PATH', data_directory() / 'LCSC3D-settings.json'):
+                self.window._restore_settings()
+                self.assertEqual(self.window.path_input.text(), str(exe_directory / 'LCSC3D' / 'downloads'))
 
     def test_normal_close_writes_only_to_app_data_and_keeps_exe_directory_clean(self):
         exe_directory = self.folder / '软件目录'

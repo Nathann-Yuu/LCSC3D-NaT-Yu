@@ -282,7 +282,7 @@ def start(window, destination):
             assert window.start_button.palette().color(QPalette.ButtonText).name() == '#ffffff'
             assert window.settings_button.font().family() == chosen_font
             assert window.settings_button.font().pixelSize() == 18
-            assert window.settings_button.text() == 'Settings'
+            assert window.settings_button.text() == '' and window.settings_button.accessibleName() == 'Settings'
             assert window.path_input.text() == original_path_text
             saved_theme = Preferences.from_mapping(json.loads(main.SETTINGS_PATH.read_text(encoding='utf-8')))
             assert saved_theme.language == 'en_US' and saved_theme.theme_mode == 'dark'
@@ -336,7 +336,7 @@ def start(window, destination):
             report['manual_text_color_preserved'] = True
             verify_large_font_and_checkboxes()
             window.apply_preferences(Preferences())
-            assert window.settings_button.text() == '设置'
+            assert window.settings_button.text() == '' and window.settings_button.accessibleName() == '设置'
             assert QApplication.instance()._qt_ui_translator is not None
             report['qt_dialog_translations_loaded'] = True
             assert window.path_input.text() == original_path_text

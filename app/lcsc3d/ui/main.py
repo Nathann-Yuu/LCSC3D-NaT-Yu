@@ -14,7 +14,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal, QEvent
-from PySide6.QtGui import QColor, QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QCursor, QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QMenu, QProgressBar, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget, QAbstractItemView)
 from lcsc3d.ui.localized_widgets import (QCheckBox, QComboBox, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem)
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
@@ -47,12 +47,12 @@ from lcsc3d.ui.shell_ui import PageHost, NotificationCenter, AccountPanel, Close
 from lcsc3d.ui.window_chrome import FramelessMainWindow, TitleBar
 from lcsc3d.ui.branding import BrandLogo
 from lcsc3d.services.international_store import storefront_url
-from lcsc3d.core.app_paths import data_directory, configure_runtime_paths, updates_directory
+from lcsc3d.core.app_paths import data_directory, configure_runtime_paths, updates_directory, default_download_directory
 from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.7.2'
+VERSION = '2.7.3'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -351,7 +351,6 @@ class MainWindow(FramelessMainWindow):
         self.current_preview = ''
         self.preview_state = 'empty'
         self.preview_mode = '3d'
-        self.navigation_collapsed = False
         self.current_3d = ''
         self.web_revision = 0
         self.viewer_started = False
@@ -418,10 +417,6 @@ class MainWindow(FramelessMainWindow):
         shell_layout = QVBoxLayout(shell)
         shell_layout.setContentsMargins(0, 0, 0, 0)
         shell_layout.setSpacing(0)
-        self.navigation_toggle = IconButton('', 'sidebar', role='titleIcon')
-        self.navigation_toggle.setMinimumSize(28, 28)
-        self.navigation_toggle.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self.navigation_toggle.clicked.connect(self.toggle_navigation)
         brand = QWidget()
         brand_layout = QHBoxLayout(brand)
         brand_layout.setContentsMargins(0, 0, 0, 0)
@@ -441,7 +436,7 @@ class MainWindow(FramelessMainWindow):
         self.account_button.setProperty('titleAction', True)
         self.account_button.clicked.connect(self.open_account)
         self.title_bar = TitleBar(self, self.account_button,
-                                  navigation_toggle=self.navigation_toggle, theme_toggle=self.theme_button, brand=brand)
+                                  theme_toggle=self.theme_button, brand=brand)
         self.refresh_theme_toggle()
         shell_layout.addWidget(self.title_bar)
         body = QWidget()
@@ -450,37 +445,33 @@ class MainWindow(FramelessMainWindow):
         body_layout.setSpacing(0)
         self.navigation = QFrame()
         self.navigation.setObjectName('navigation')
+        self.navigation.setFixedWidth(44)
         nav = QVBoxLayout(self.navigation)
         nav.setContentsMargins(4, 8, 4, 10)
         nav.setSpacing(4)
-        self.workspace_button = IconButton(ui_text('工作台'), 'workspace', role='navButton')
+
+        def nav_button(text, symbol):
+            button = IconButton('', symbol, role='navButton')
+            button.setProperty('collapsed', True)
+            button.setAccessibleName(text)
+            button.setToolTip(text)
+            return button
+
+        self.workspace_button = nav_button('工作台', 'workspace')
         self.workspace_button.setCheckable(True)
         self.workspace_button.setChecked(True)
         self.workspace_button.clicked.connect(lambda: self._page_host.present(self.content_scroll, navigation=True))
-        self.market_button = IconButton(ui_text('立创商城'), 'store', role='navButton')
-        self.market_button.setToolTip(ui_text('搜索商品、查看原图、登录及管理账号收藏'))
+        self.market_button = nav_button('立创商城', 'store')
         self.market_button.clicked.connect(self.open_favorites)
         nav.addWidget(self.workspace_button)
         nav.addWidget(self.market_button)
-        self.messages_button = IconButton(ui_text('消息'), 'messages', role='navButton')
+        self.messages_button = nav_button('消息', 'messages')
         self.messages_button.clicked.connect(self.open_messages)
         nav.addWidget(self.messages_button)
         nav.addStretch()
-        self.settings_button = IconButton(ui_text('设置'), 'settings', role='navButton')
+        self.settings_button = nav_button('设置', 'settings')
         self.settings_button.clicked.connect(self.open_settings)
         nav.addWidget(self.settings_button)
-        self.version_label = label('NaT Yu v' + VERSION, 'muted')
-        self.version_label.setAlignment(Qt.AlignCenter)
-        nav.addSpacing(8)
-        nav.addWidget(self.version_label)
-        self._navigation_labels = {
-            self.workspace_button: ('工作台', ''),
-            self.market_button: ('立创商城', '搜索商品、查看原图、登录及管理账号收藏'),
-            self.messages_button: ('消息', ''),
-            self.settings_button: ('设置', ''),
-        }
-        self._navigation_shortcut = QShortcut(QKeySequence('Ctrl+B'), self)
-        self._navigation_shortcut.activated.connect(self.toggle_navigation)
         body_layout.addWidget(self.navigation)
         right = QWidget()
         right_layout = QVBoxLayout(right)
@@ -556,7 +547,7 @@ class MainWindow(FramelessMainWindow):
         output_layout.setSpacing(8)
         path_row = QHBoxLayout()
         path_row.setSpacing(8)
-        path_row.addWidget(label(ui_text('导出设置'), 'section'))
+        path_row.addWidget(label(ui_text('导出路径'), 'section'))
         self.path_input = QLineEdit()
         self.path_input.setPlaceholderText(ui_text('选择资源保存目录'))
         path_row.addWidget(self.path_input, 1)
@@ -1033,32 +1024,6 @@ class MainWindow(FramelessMainWindow):
         footer.addWidget(source)
         layout.addLayout(footer)
 
-    def toggle_navigation(self):
-        self.set_navigation_collapsed(not self.navigation_collapsed, persist=True)
-
-    def set_navigation_collapsed(self, collapsed, *, persist=False):
-        collapsed = bool(collapsed)
-        self.navigation_collapsed = collapsed
-        for button, (text, tooltip) in self._navigation_labels.items():
-            button.setText('' if collapsed else text)
-            button.setToolTip(text if collapsed else tooltip)
-            button.setAccessibleName(text)
-            button.setProperty('collapsed', collapsed)
-            button.style().unpolish(button)
-            button.style().polish(button)
-        self.version_label.setVisible(not collapsed)
-        if collapsed:
-            self.navigation.setFixedWidth(44)
-        else:
-            self.navigation.setMinimumWidth(0)
-            self.navigation.setMaximumWidth(16777215)
-        self.navigation_toggle.setAccessibleName('展开导航' if collapsed else '收起导航')
-        self.navigation_toggle.setToolTip('展开导航 (Ctrl+B)' if collapsed else '收起导航 (Ctrl+B)')
-        self.navigation.updateGeometry()
-        if persist:
-            log_event('INFO', 'navigation.toggled', collapsed=collapsed)
-            self.save_settings()
-
     def page_changed(self, page):
         key = 'workspace'
         current = page
@@ -1080,7 +1045,7 @@ class MainWindow(FramelessMainWindow):
             self.account_menu.close()
 
     def _restore_settings(self):
-        default = str(data_directory() / 'downloads')
+        default = str(default_download_directory())
         self.path_input.setText(default)
         settings = {}
         if self.settings_enabled:
@@ -1162,7 +1127,6 @@ class MainWindow(FramelessMainWindow):
         set_log_level(self.preferences.log_level)
         set_language(self.preferences.language)
         theme_manager().apply(self.preferences)
-        self.set_navigation_collapsed(settings.get('navigation_collapsed') is True)
 
     def save_settings(self, preferences=None):
         if not self.settings_enabled:
@@ -1192,7 +1156,6 @@ class MainWindow(FramelessMainWindow):
                 'keep_schlib': self.keep_schlib_box.isChecked(), 'keep_pcblib': self.keep_pcblib_box.isChecked(),
                 'library_mode': self.library_mode('ad'),
                 'symbol_style': self.symbol_style_box.currentData(),
-                'navigation_collapsed': self.navigation_collapsed,
                 'welcome_about_seen': self.welcome_about_seen is True,
                 **self.export_targets,
                 **preferences.to_mapping()})
@@ -1314,7 +1277,12 @@ class MainWindow(FramelessMainWindow):
                     and self.update_dialog._page_finished and self.update_dialog.worker is None):
                 self.update_dialog.deleteLater()
                 self.update_dialog = None
-            self.settings_dialog.deleteLater()
+            self.settings_dialog.restore_preferences(self.preferences)
+            self.settings_dialog.select_section(initial_section)
+            self.settings_dialog.show()
+            self.settings_dialog.raise_()
+            self.settings_dialog.activateWindow()
+            return
         self.settings_dialog = SettingsDialog(self.preferences, self.apply_preferences, self, initial_section=initial_section)
         self.settings_dialog.show()
 
@@ -2139,7 +2107,7 @@ class MainWindow(FramelessMainWindow):
         if self.batch_running or self.worker and self.worker.isRunning():
             return
         try:
-            options = Options(data_directory() / 'downloads', (), append_mode=True, export_target=dialog.target, **values)
+            options = Options(default_download_directory(), (), append_mode=True, export_target=dialog.target, **values)
             has_targets = bool(options.existing_targets() and options.project_path)
         except (DownloadError, ValueError, OSError) as exc:
             record_error(exc, 'export.existing_import_rejected', stage='validate')

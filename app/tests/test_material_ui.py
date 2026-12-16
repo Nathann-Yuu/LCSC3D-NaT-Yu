@@ -56,8 +56,10 @@ class MaterialUiTests(unittest.TestCase):
 
     def test_upstream_theme_and_icons_are_cached_only_in_app_data_and_reused(self):
         manager = theme_manager()
-        self.assertIn('Qt-Material', self.app.styleSheet())
-        self.assertNotIn('icon:/', self.app.styleSheet())
+        self.assertIn('Qt-Material', manager.stylesheet)
+        self.assertNotIn('icon:/', manager.stylesheet)
+        self.assertIn('Qt-Material', self.window.styleSheet())
+        self.assertNotIn('icon:/', self.window.styleSheet())
         cache = data_directory() / 'cache' / 'qt-material-2.17'
         icons = list(cache.glob('*/icons/primary/downarrow.svg'))
         self.assertEqual(len(icons), 1)

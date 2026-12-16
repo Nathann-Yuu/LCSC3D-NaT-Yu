@@ -1,13 +1,15 @@
 """Qt Material themes, accessible application tokens and live appearance updates."""
 import hashlib
 import json
+import platform
+import re
+import sys
 import tempfile
 import time
 from pathlib import Path
-from xml.sax.saxutils import escape
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, Signal, QEvent
 from PySide6.QtGui import QColor, QPalette, QFont, QFontDatabase, QFontInfo
-from PySide6.QtWidgets import QApplication, QAbstractItemView
+from PySide6.QtWidgets import QApplication, QWidget
 
 from lcsc3d.core.app_settings import Preferences, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE, DEFAULT_ACCENT
 from lcsc3d.core.app_paths import data_directory
@@ -15,36 +17,75 @@ from lcsc3d.core.assets import RESOURCE_ROOT
 from lcsc3d.core.app_logging import log_event
 
 
+_MATERIAL_TEMPLATE = None
+_MATERIAL_SOURCES = {}
+
+
 def material_stylesheet(c):
-    """Build upstream Qt Material with all generated assets in local app data.
+    """Build upstream Qt Material QSS with reusable template and minimal assets.
 
     Each palette gets immutable assets so two running copies cannot remove one
-    another's icons. Absolute URLs also avoid Qt's global icon search path
-    selecting icons left over from a previously applied palette.
+    another's icons. Only icon files referenced by the template are generated,
+    and the Jinja template is compiled once per process.
     """
+    global _MATERIAL_TEMPLATE, _MATERIAL_SOURCES
     theme = dict(primaryColor=c['accent'], primaryLightColor=c['accent_hover'],
                  secondaryColor=c['field'], secondaryLightColor=c['border'],
                  secondaryDarkColor=c['surface'], primaryTextColor=c['text'],
                  secondaryTextColor=c['text'])
     extra = dict(font_family=c['font_family'], font_size=c['font_size'],
                  density_scale='0', danger=c['error'], warning=c['warning'], success=c['success'])
-    key = hashlib.sha256(json.dumps([theme, extra], sort_keys=True).encode()).hexdigest()[:20]
+    key = hashlib.sha256(json.dumps([theme, extra, 'system-font'], sort_keys=True).encode()).hexdigest()[:20]
     root = data_directory() / 'cache' / 'qt-material-2.17'
     root.mkdir(parents=True, exist_ok=True)
     cache = root / key
     qss = cache / 'material.qss'
     if qss.is_file():
         return qss.read_text(encoding='utf-8')
-    from qt_material import build_stylesheet
+    import jinja2
+    from qt_material import density, opacity, TEMPLATE_FILE
+    from qt_material.resources import ResourseGenerator
+    template_path = Path(TEMPLATE_FILE)
+    if _MATERIAL_TEMPLATE is None:
+        environment = jinja2.Environment(autoescape=False,
+                                         loader=jinja2.FileSystemLoader(str(template_path.parent)))
+        environment.filters['opacity'] = opacity
+        environment.filters['density'] = density
+        _MATERIAL_TEMPLATE = environment.get_template(template_path.name)
+        source = template_path.parent / 'resources' / 'source'
+        _MATERIAL_SOURCES = {path.name: path.read_text(encoding='utf-8') for path in source.glob('*.svg')}
+    context = {**theme}
+    context.setdefault('icon', None)
+    context.setdefault('font_family', 'Roboto')
+    context.setdefault('danger', '#dc3545')
+    context.setdefault('warning', '#ffc107')
+    context.setdefault('success', '#17a2b8')
+    context.setdefault('density_scale', '0')
+    context.setdefault('button_shape', 'default')
+    context.update(extra)
+    context.update(linux=platform.system() == 'Linux', windows=platform.system() == 'Windows',
+                   darwin=platform.system() == 'Darwin', pyqt6='PyQt6' in sys.modules,
+                   pyside6='PySide6' in sys.modules,
+                   pyqt5='PyQt5' in sys.modules, pyside2='PySide2' in sys.modules)
+    result = _MATERIAL_TEMPLATE.render(context)
+    # The base font is applied through QApplication so individual widgets can
+    # still override it (e.g. variable-size table rows); leaving font
+    # declarations in a widget-level sheet would pin every descendant.
+    result = re.sub(r'^\s*(?:font-family|font-size|line-height)\s*:.*;\s*$', '', result, flags=re.M)
+    needed = set(re.findall(r'icon:/(\w+)/([\w.\-]+)', result))
+    palette = {'active': '#707070', 'primary': theme['primaryColor'], 'disabled': theme['secondaryLightColor']}
     with tempfile.TemporaryDirectory(prefix='build-', dir=root) as directory:
         stage = Path(directory) / key
         stage.mkdir()
-        xml = stage / 'theme.xml'
-        xml.write_text('<resources>' + ''.join(
-            f'<color name="{name}">{escape(value)}</color>' for name, value in theme.items()) + '</resources>', encoding='utf-8')
-        # Upstream's explicit-output prefix is a leading dot, followed by the
-        # full path. export=True skips Roboto in favor of the chosen system font.
-        result = build_stylesheet(str(xml), extra=extra, parent='.' + str(stage / 'icons'), export=True)
+        for folder, name in sorted(needed):
+            content = _MATERIAL_SOURCES.get(name)
+            if content is None:
+                continue
+            target = stage / 'icons' / folder / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            content = ResourseGenerator.replace_color(None, content, palette[folder])
+            content = ResourseGenerator.replace_color(None, content, theme['secondaryColor'], '#ff0000')
+            target.write_text(content, encoding='utf-8')
         result = result.replace('icon:/', (cache / 'icons').as_posix() + '/')
         (stage / 'material.qss').write_text(result, encoding='utf-8')
         for attempt in range(5):
@@ -197,6 +238,18 @@ def stylesheet(c):
     return result
 
 
+class _WindowStyler(QObject):
+    """Apply the active sheet to newly shown top-level windows only."""
+    def __init__(self, manager):
+        super().__init__(manager.app)
+        self.manager = manager
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Show and isinstance(watched, QWidget) and watched.isWindow():
+            self.manager.style_window(watched)
+        return False
+
+
 class ThemeManager(QObject):
     changed = Signal()
 
@@ -207,8 +260,57 @@ class ThemeManager(QObject):
         self.dark = False
         self.tokens = colors()
         self.applied = False
+        self._version = 0
+        self._stylesheet = ''
+        self._styler = _WindowStyler(self)
+        app.installEventFilter(self._styler)
         app.styleHints().colorSchemeChanged.connect(self.system_changed)
         app.fontChanged.connect(self.system_font_changed)
+
+    def style_window(self, widget):
+        if not isinstance(widget, QWidget) or not widget.isWindow() or not self._stylesheet:
+            return
+        if getattr(widget, '_lcsc3d_theme_version', None) == self._version:
+            return
+        root = widget
+        while root.parentWidget() is not None:
+            root = root.parentWidget()
+        if root is not widget and getattr(root, '_lcsc3d_theme_version', None) == self._version:
+            return
+        widget.setStyleSheet(self._stylesheet)
+        widget._lcsc3d_theme_version = self._version
+
+    def _restyle_windows(self):
+        if self.app.styleSheet():
+            self.app.setStyleSheet('')
+        for widget in self.app.topLevelWidgets():
+            if widget.parentWidget() is None:
+                self.style_window(widget)
+
+    def _apply_app_font(self, font):
+        self.app.setFont(font)
+        # Item views copy QApplication's class font during construction. Set
+        # the default for future views; existing windows refresh their
+        # descendants' inherited fonts when their stylesheet is reapplied.
+        self.app.setFont(font, 'QAbstractItemView')
+        for widget in self.app.topLevelWidgets():
+            if widget.parentWidget() is not None:
+                continue
+            marker = getattr(widget, '_lcsc3d_root_font', None)
+            current = widget.font()
+            if widget.testAttribute(Qt.WA_SetFont):
+                same_family = current.family() == marker.family() if marker is not None else False
+                same_size = (current.pixelSize() == marker.pixelSize()
+                             and current.pointSize() == marker.pointSize()) if same_family else False
+                if not (same_family and same_size):
+                    continue
+            widget.setFont(QFont(font))
+            widget._lcsc3d_root_font = QFont(font)
+            widget.setAttribute(Qt.WA_SetFont, False)
+
+    @property
+    def stylesheet(self):
+        return self._stylesheet
 
     def system_font_changed(self, _font):
         if (self.applied and self.preferences.font_family == DEFAULT_FONT_FAMILY
@@ -226,24 +328,16 @@ class ThemeManager(QObject):
         c = colors(self.dark, preferences.accent_color, preferences.accent_text_color)
         c['font_family'] = effective_font_family(preferences.font_family)
         c.update(typography(preferences.font_size))
-        if self.applied and c == self.tokens and self.app.styleSheet() == self._stylesheet:
+        if self.applied and c == self.tokens:
             self.changed.emit()
             return
+        first = not self.applied
+        previous_font = (self.tokens.get('font_family'), self.tokens.get('font_size'))
         self.tokens = c
         self.applied = True
         font = ui_font(c['font_family'], preferences.font_size)
-        self.app.setFont(font)
-        # Item views copy QApplication's class font during construction. A
-        # later global font change does not replace that explicit font. Set
-        # the default for future views and repair the rendering properties of
-        # existing ones, preserving their sizes, weights and stylesheet roles.
-        self.app.setFont(font, 'QAbstractItemView')
-        for widget in self.app.allWidgets():
-            if isinstance(widget, QAbstractItemView):
-                view_font = widget.font()
-                view_font.setStyleStrategy(font.styleStrategy())
-                view_font.setHintingPreference(font.hintingPreference())
-                widget.setFont(view_font)
+        if first or previous_font != (c['font_family'], c['font_size']):
+            self._apply_app_font(font)
         palette = QPalette()
         roles = {'Window': 'bg', 'WindowText': 'text', 'Base': 'field', 'AlternateBase': 'surface',
                  'ToolTipBase': 'surface', 'ToolTipText': 'text', 'Text': 'text', 'Button': 'surface',
@@ -254,8 +348,11 @@ class ThemeManager(QObject):
         for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
             palette.setColor(QPalette.Disabled, role, QColor(c['disabled']))
         self._stylesheet = material_stylesheet(c) + '\n' + stylesheet(c)
+        self._version += 1
         self.app.setPalette(palette)
-        self.app.setStyleSheet(self._stylesheet)
+        # Restyle top-level windows individually: a global application sheet
+        # also re-polishes hidden combo popups and costs roughly ten times more.
+        self._restyle_windows()
         log_event('INFO', 'appearance.font_applied', font_family=c['font_family'],
                   font_source='system' if preferences.font_family == DEFAULT_FONT_FAMILY else 'custom',
                   resolved_family=QFontInfo(self.app.font()).family(), font_pixel_size=font.pixelSize(),
