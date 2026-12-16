@@ -18,7 +18,7 @@ from lcsc3d.services.store import (FAVORITES_URL, SEARCH_PAGE_SIZE, StoreClient,
 from lcsc3d.services.store_session import SessionVault, MemoryOnlyVault
 from lcsc3d.services.international_store import catalog_client, HOME
 from lcsc3d.ui.app_theme import theme_manager
-from lcsc3d.ui.ui_components import IconButton, title_block, scroll_page, surface, ColumnSplitter
+from lcsc3d.ui.ui_components import IconButton, action_bar, title_block, scroll_page, surface, ColumnSplitter
 from lcsc3d.ui.shell_ui import notify
 from shiboken6 import isValid
 from lcsc3d.ui.store_images import ImageGallery, ProductImage, HoverImagePreview, load_search_thumbnails, fetch_photo, decode_photo
@@ -286,7 +286,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         layout.setSpacing(10)
         account_row = QHBoxLayout()
         account_row.setSpacing(8)
-        account_row.addWidget(title_block(ui_text('立创商城'), ui_text('选型 · 资料 · 采购'), large=True), 1)
+        account_row.addWidget(title_block(ui_text('立创商城'), large=True), 1)
         self.account_label.setObjectName('badge')
         if self._page_host is None:
             account_row.addWidget(self.account_label)
@@ -469,17 +469,15 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 1)
         layout.addWidget(splitter, 1)
-        self.product_actions = QWidget()
-        actions = QHBoxLayout(self.product_actions)
-        actions.setContentsMargins(0, 0, 0, 0)
-        actions.setSpacing(8)
+        self.product_actions, actions = action_bar()
         self.select_button = QPushButton(ui_text('全选 / 取消'))
         self.select_button.setToolTip(str(ui_text('点击切换全选；Ctrl / Shift 点击行可多选')))
         self.select_button.clicked.connect(self.toggle_selection)
         actions.addWidget(self.select_button)
         self.count = plain_label(ui_text('已选 0 / 0'), 'muted')
+        self.count.setWordWrap(False)
+        self.count.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         actions.addWidget(self.count, 1)
-        actions.addSpacing(10)
         self.preview_button = QPushButton(ui_text('预览选中元件'))
         self.preview_button.clicked.connect(self.preview_selected)
         actions.addWidget(self.preview_button)
@@ -685,6 +683,11 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
             for column in (0, 1, 3, 4) + ((5, 6) if commercial else ()):
                 title = table.horizontalHeaderItem(column).text()
                 table.setColumnWidth(column, max(table.columnWidth(column), table.fontMetrics().horizontalAdvance(title) + 28))
+        numeric_columns = (table.quantity_column, table.step_column) + ((5, 6) if commercial else ())
+        for column in numeric_columns:
+            header_item = table.horizontalHeaderItem(column)
+            if header_item is not None:
+                header_item.setTextAlignment(Qt.AlignCenter)
         table.currentCellChanged.connect(self.selection_changed)
         table.itemChanged.connect(lambda item, source=table: self.checkbox_changed(source, item))
         table.checks_changed.connect(lambda source=table: self.selection_checks_changed(source))
@@ -871,7 +874,9 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.purchase_quantities[product['part']] = spin.value()
         spin.valueChanged.connect(lambda amount, part=product['part']: self.set_purchase_quantity(part, amount))
         table.setCellWidget(row, table.quantity_column, spin)
-        table.setItem(row, table.step_column, QTableWidgetItem(str(step)))
+        step_cell = QTableWidgetItem(str(step))
+        step_cell.setTextAlignment(Qt.AlignCenter)
+        table.setItem(row, table.step_column, step_cell)
         self.set_purchase_quantity(product['part'], spin.value())
         self.set_thumbnail(table, row, product)
         self.show_purchase_availability(table, row, product)
@@ -1030,13 +1035,14 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
     def append_commerce(self, row, product):
         stock = product.get('stock')
         cell = QTableWidgetItem(ui_message('{0:,}', stock) if isinstance(stock, int) else '—')
-        cell.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        cell.setTextAlignment(Qt.AlignCenter)
         cell.setToolTip(ui_text('商城现货库存，单位：') + product.get('unit', ui_text('个')))
         self.search_table.setItem(row, 6, cell)
         tiers = product.get('price_tiers') or []
         if not tiers:
             self.search_table.removeCellWidget(row, 5)
             cell = QTableWidgetItem('—')
+            cell.setTextAlignment(Qt.AlignCenter)
             cell.setToolTip(ui_text('商城暂未提供可显示的价格。'))
             self.search_table.setItem(row, 5, cell)
             return

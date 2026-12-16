@@ -83,7 +83,7 @@ class MessagesPage(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 12, 22, 12)
         layout.setSpacing(10)
-        layout.addWidget(title_block(ui_text('消息'), ui_text('软件弹出的通知会保存在这里，最新在前'), large=True))
+        layout.addWidget(title_block(ui_text('消息'), large=True))
 
         toolbar = QFrame()
         toolbar.setObjectName('storeToolbar')

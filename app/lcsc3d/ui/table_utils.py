@@ -242,10 +242,12 @@ def native_table(headers, stretch, *, checkable=False):
     return table
 
 
-def table_cell(table, row, column, value, right=False):
+def table_cell(table, row, column, value, right=False, center=False):
     item = QTableWidgetItem(str(value))
     item.setToolTip(str(value))
-    if right:
+    if center:
+        item.setTextAlignment(Qt.AlignCenter)
+    elif right:
         item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
     table.setItem(row, column, item)
     return item

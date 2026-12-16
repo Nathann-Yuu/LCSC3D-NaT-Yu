@@ -52,7 +52,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.5.4'
+VERSION = '2.5.5'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -881,7 +881,7 @@ class MainWindow(FramelessMainWindow):
         self.preview_header = QWidget()
         preview_header_layout = QVBoxLayout(self.preview_header)
         preview_header_layout.setContentsMargins(0, 0, 0, 0)
-        preview_header_layout.setSpacing(15)
+        preview_header_layout.setSpacing(4)
         self.preview_top_layout = QVBoxLayout()
         self.preview_top_layout.setSpacing(15)
         preview_head = QHBoxLayout()
@@ -907,9 +907,17 @@ class MainWindow(FramelessMainWindow):
         self.symbol_unit_box.setToolTip(ui_text('选择符号单元'))
         self.symbol_unit_box.currentIndexChanged.connect(self.show_symbol_unit)
         self.symbol_unit_box.hide()
-        preview_head.addWidget(self.symbol_unit_box)
-        self.preview_top_layout.addLayout(preview_modes)
+        mode_row = QHBoxLayout()
+        mode_row.setContentsMargins(0, 0, 0, 0)
+        mode_row.setSpacing(8)
+        mode_row.addLayout(preview_modes, 1)
+        mode_row.addWidget(self.symbol_unit_box, 0, Qt.AlignVCenter)
+        self.preview_top_layout.addLayout(mode_row)
         preview_header_layout.addLayout(self.preview_top_layout)
+        self.preview_options = QWidget()
+        options_layout = QVBoxLayout(self.preview_options)
+        options_layout.setContentsMargins(0, 0, 0, 0)
+        options_layout.setSpacing(0)
         self.symbol_style_row = QWidget()
         style_row = QHBoxLayout(self.symbol_style_row)
         style_row.setContentsMargins(0, 0, 0, 0)
@@ -925,13 +933,22 @@ class MainWindow(FramelessMainWindow):
         style_hint.setWordWrap(True)
         style_row.addWidget(style_hint, 1)
         self.symbol_style_row.setVisible(self.preview_mode == 'symbol')
-        preview_header_layout.addWidget(self.symbol_style_row)
+        options_layout.addWidget(self.symbol_style_row, 0, Qt.AlignVCenter)
         self.kicad_style_hint = label(ui_text('KiCad 风格 · 主体背景填充'), 'muted')
         self.kicad_style_hint.hide()
-        preview_header_layout.addWidget(self.kicad_style_hint)
+        options_layout.addWidget(self.kicad_style_hint, 0, Qt.AlignVCenter)
+        self.preview_legend = label(ui_text('<span style="color:#ff0000">■ 顶层焊盘</span>　'
+                                    '<span style="color:#0000ff">■ 底层焊盘</span>　'
+                                    '<span style="color:#cc9900">■ 丝印</span>　'
+                                    '<span style="color:#c0c0c0">■ 多层</span>'), 'muted')
+        self.preview_legend.setWordWrap(False)
+        self.preview_legend.setToolTip(str(ui_text('顶层焊盘：红色；底层焊盘：蓝色；丝印：黄色；多层：灰色')))
+        self.preview_legend.setVisible(self.preview_mode == 'footprint')
+        options_layout.addWidget(self.preview_legend, 0, Qt.AlignVCenter)
+        preview_header_layout.addWidget(self.preview_options)
         self.preview_caption = label('', 'muted')
-        self.preview_caption.setWordWrap(True)
-        self.preview_caption.hide()
+        self.preview_caption.setWordWrap(False)
+        self.preview_caption.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         preview_header_layout.addWidget(self.preview_caption)
         preview_header_layout.addStretch(1)
         preview_layout.addWidget(self.preview_header)
@@ -969,18 +986,17 @@ class MainWindow(FramelessMainWindow):
         self.preview_stack.addWidget(self.footprint_view)
         self.preview_stack.setMinimumHeight(180)
         preview_layout.addWidget(self.preview_stack, 1)
-        self.preview_legend = label(ui_text('<span style="color:#ff0000">■ 顶层焊盘</span>　'
-                                    '<span style="color:#0000ff">■ 底层焊盘</span>　'
-                                    '<span style="color:#cc9900">■ 丝印</span>　'
-                                    '<span style="color:#c0c0c0">■ 多层</span>'), 'muted')
-        self.preview_legend.setWordWrap(True)
-        self.preview_legend.hide()
-        preview_layout.addWidget(self.preview_legend)
+        self.preview_status_slot = QWidget()
+        status_slot_layout = QVBoxLayout(self.preview_status_slot)
+        status_slot_layout.setContentsMargins(0, 0, 0, 0)
+        status_slot_layout.setSpacing(0)
         self.preview_status = label('', 'muted')
         self.preview_status.setObjectName('previewStatus')
-        self.preview_status.setWordWrap(True)
+        self.preview_status.setWordWrap(False)
+        self.preview_status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.preview_status.hide()
-        preview_layout.addWidget(self.preview_status)
+        status_slot_layout.addWidget(self.preview_status, 0, Qt.AlignVCenter)
+        preview_layout.addWidget(self.preview_status_slot)
         preview_actions = QHBoxLayout()
         self.reload_button = IconButton(ui_text('重新加载'), 'refresh')
         self.reload_button.setEnabled(False)
@@ -1229,8 +1245,15 @@ class MainWindow(FramelessMainWindow):
         tokens = theme_manager().tokens
         scale = tokens['font_size'] / 13
         self.input.setFixedHeight(max(78, self.input.fontMetrics().lineSpacing() * 3 + 24))
-        for button in (self.queue_button, self.clear_button):
+        for button in (self.queue_button, self.clear_button, self.symbol_style_box):
             button.ensurePolished()
+        for widget in (self.preview_caption, self.preview_status, self.preview_legend):
+            widget.ensurePolished()
+        option_height = max(30, self.symbol_style_row.minimumSizeHint().height(),
+                           self.preview_legend.fontMetrics().height() + 4)
+        self.preview_options.setFixedHeight(option_height)
+        self.preview_caption.setFixedHeight(self.preview_caption.fontMetrics().height())
+        self.preview_status_slot.setFixedHeight(self.preview_status.fontMetrics().height() + 2)
         self.input_header.setMinimumHeight(self.queue_button.sizeHint().height())
         self.preview_top_layout.setSpacing(max(4, 2 + self.queue_button.sizeHint().height()
                                                - self.preview_title.sizeHint().height()))
@@ -2249,7 +2272,7 @@ class MainWindow(FramelessMainWindow):
 
     def set_preview_caption(self, text):
         self.preview_caption.setText(text)
-        self.preview_caption.setVisible(bool(text))
+        self.preview_caption.setToolTip(text)
         if hasattr(self, 'export_layout_timer'):
             self.export_layout_timer.start(0)
 
@@ -2676,6 +2699,7 @@ class MainWindow(FramelessMainWindow):
         self.preview_state = status
         text = message or ''
         self.preview_status.setText(text)
+        self.preview_status.setToolTip(text)
         self.preview_status.setVisible(status != 'empty' and bool(text))
         self.preview_status.setProperty('state', status)
         self.preview_status.style().unpolish(self.preview_status)

@@ -194,6 +194,15 @@ def title_block(title, subtitle='', *, large=False):
     return widget
 
 
+def action_bar():
+    bar = QWidget()
+    bar.setObjectName('storeActionBar')
+    layout = QHBoxLayout(bar)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(8)
+    return bar, layout
+
+
 def surface():
     frame = QFrame()
     frame.setObjectName('card')

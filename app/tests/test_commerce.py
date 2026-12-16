@@ -409,6 +409,69 @@ class CommerceUiTests(unittest.TestCase):
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
         self.assertFalse(table.findChildren(QMenu))
 
+    def test_numeric_columns_are_centered_and_action_bars_share_layout(self):
+        from PySide6.QtWidgets import QTableWidgetItem
+        product = dict(part='C1', title='One', min_quantity=1, quantity_step=5, stock=123,
+                       details_complete=True,
+                       price_tiers=[{'quantity': 1, 'end': None, 'price': '0.125'}])
+        self.dialog.append_row(self.dialog.search_table, product)
+        self.dialog.append_row(self.dialog.favorite_table, product)
+
+        def centered(table, row, column):
+            item = table.item(row, column)
+            return int(item.textAlignment()) & int(Qt.AlignHorizontal_Mask) == int(Qt.AlignHCenter)
+
+        def centered_header(table, column):
+            item = table.horizontalHeaderItem(column)
+            return int(item.textAlignment()) & int(Qt.AlignHorizontal_Mask) == int(Qt.AlignHCenter)
+
+        search = self.dialog.search_table
+        favorite = self.dialog.favorite_table
+        for table in (search, favorite):
+            self.assertTrue(centered(table, 0, table.step_column))
+            self.assertEqual(table.cellWidget(0, table.quantity_column).alignment(), Qt.AlignCenter)
+            self.assertTrue(centered_header(table, table.quantity_column))
+            self.assertTrue(centered_header(table, table.step_column))
+        self.assertTrue(centered(search, 0, 6))
+        self.assertTrue(centered_header(search, 6))
+        self.assertTrue(centered_header(search, 5))
+
+        rows = [dict(key='1', part='C1', title='One', package='', image='', status='现货',
+                     checked=False, price='1.25', total='2.50', quantity=2, minimum=1,
+                     quantity_step=1, currency='¥')]
+        panel = self.dialog.cart_panel
+        panel.show_rows(rows)
+        table = panel.table
+        for column in (4, 5, 6, 7, 8):
+            self.assertTrue(centered_header(table, column))
+        for column in (4, 6, 7, 8):
+            self.assertTrue(centered(table, 0, column))
+        self.assertEqual(table.cellWidget(0, 5).alignment(), Qt.AlignCenter)
+
+        fav_bar = self.dialog.product_actions
+        cart_bar = panel.action_bar
+        fav_layout, cart_layout = fav_bar.layout(), cart_bar.layout()
+        self.assertEqual(fav_bar.objectName(), cart_bar.objectName())
+        self.assertEqual(fav_layout.spacing(), cart_layout.spacing())
+        self.assertEqual(self.dialog.select_button.text(), panel.select.text())
+        self.assertEqual(self.dialog.count.objectName(), panel.summary.objectName())
+        self.assertEqual(self.dialog.import_button.objectName(), panel.download.objectName())
+        self.assertEqual(self.dialog.import_button.objectName(), 'primary')
+        self.assertIs(fav_layout.itemAt(fav_layout.count() - 1).widget(), self.dialog.import_button)
+        self.assertIs(cart_layout.itemAt(cart_layout.count() - 1).widget(), panel.download)
+        self.assertIs(fav_layout.itemAt(1).widget(), self.dialog.count)
+        self.assertIs(cart_layout.itemAt(1).widget(), panel.summary)
+        self.assertIn('Ctrl / Shift 多选', panel.summary.text())
+        self.assertEqual(self.dialog.favorite_remove_button.property('variant'), panel.remove.property('variant'))
+        self.dialog.resize(1200, 800)
+        panel.resize(1000, 500)
+        panel.show()
+        self.app.processEvents()
+        buttons = (self.dialog.select_button, self.dialog.preview_button, self.dialog.favorite_remove_button,
+                   self.dialog.cart_button, self.dialog.import_button, panel.select, panel.remove,
+                   panel.open_cart, panel.download)
+        self.assertEqual(len({button.sizeHint().height() for button in buttons}), 1)
+
     def test_cart_panel_switches_carts_and_filters_groups_without_management_buttons(self):
         self.service.carts.append({'cartCode': 'cart-2', 'cartName': '实验采购', 'isDefault': False, 'remark': ''})
         self.service.extra_cart_rows['cart-2'] = []

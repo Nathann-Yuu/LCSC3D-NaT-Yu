@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QCheckBox
+from PySide6.QtWidgets import QApplication, QCheckBox, QLabel
 from lcsc3d.core.app_logging import close_logging
 from lcsc3d.core.app_settings import Preferences
 from lcsc3d.ui.shell_ui import notify
@@ -162,6 +162,45 @@ class SingleWindowTests(unittest.TestCase):
                 self.assertFalse(popup.isVisible())
             settings.reject()
             self.assert_one_window()
+
+    def test_account_popup_closes_on_outside_click_and_window_deactivation(self):
+        w = self.window
+        store = w.ensure_store()
+        store.client.account = {'name': 'Account'}
+        w.refresh_store_account()
+        w.open_account()
+        self.settle()
+        self.assertTrue(w.account_menu.isVisible())
+        QTest.mouseClick(w.content_scroll.viewport(), Qt.LeftButton, Qt.NoModifier, QPoint(20, 20))
+        self.settle()
+        self.assertFalse(w.account_menu.isVisible())
+        w.open_account()
+        self.settle()
+        self.assertTrue(w.account_menu.isVisible())
+        self.app.sendEvent(w, QEvent(QEvent.WindowDeactivate))
+        self.settle()
+        self.assertFalse(w.account_menu.isVisible())
+        w.open_account()
+        self.settle()
+        self.assertTrue(w.account_menu.isVisible())
+        self.app.sendEvent(self.app, QEvent(QEvent.ApplicationDeactivate))
+        self.settle()
+        self.assertFalse(w.account_menu.isVisible())
+
+    def test_messages_and_store_headers_have_no_explanatory_subtitles(self):
+        w = self.window
+        w.open_messages()
+        self.settle()
+        self.assertFalse(any(label.objectName() == 'pageSubtitle'
+                             for label in w.messages_page.findChildren(QLabel)))
+        self.assertNotIn('软件弹出的通知会保存在这里，最新在前',
+                         [label.text() for label in w.messages_page.findChildren(QLabel)])
+        w.open_favorites('favorites')
+        store = w.favorites_dialog
+        self.settle()
+        labels = store.findChildren(QLabel)
+        self.assertFalse(any(label.objectName() == 'pageSubtitle' for label in labels))
+        self.assertNotIn('选型 · 资料 · 采购', [label.text() for label in labels])
 
     def test_account_rows_follow_content_width_without_clipping_names(self):
         w = self.window

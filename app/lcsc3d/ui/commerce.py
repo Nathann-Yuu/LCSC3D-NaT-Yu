@@ -9,7 +9,7 @@ from lcsc3d.core.i18n import text as tr, message as msg
 from lcsc3d.services.commerce import MAX_CART_QUANTITY
 from lcsc3d.ui.localized_widgets import (QComboBox, QLabel, QLineEdit, QPushButton,
                                           QTableWidget, QTableWidgetItem)
-from lcsc3d.ui.ui_components import surface
+from lcsc3d.ui.ui_components import IconButton, action_bar, surface
 from lcsc3d.ui.table_utils import FlexibleTable, native_table, table_cell
 from lcsc3d.ui.pagination import PaginationBar
 from lcsc3d.ui.product_summary import ProductSummaryDelegate, set_product_summary
@@ -28,7 +28,7 @@ class QuantityInput(QSpinBox):
         else:
             self.setValue(value)
         self.setKeyboardTracking(False)
-        self.setAlignment(Qt.AlignRight)
+        self.setAlignment(Qt.AlignCenter)
         self.setContextMenuPolicy(Qt.NoContextMenu)
         self.setAccessibleName(str(tr('数量')))
 
@@ -78,6 +78,8 @@ class PriceTierBox(QComboBox):
             span = f"{tier['quantity']}–{end}" if end is not None else f"{tier['quantity']}+"
             self.addItem(f"{span}  {symbol}{tier['price']}/{unit}", tier['quantity'])
         self.setToolTip(str(tr('单价按输入数量自动匹配；展开查看全部价格区间。')))
+        for index in range(self.count()):
+            self.setItemData(index, Qt.AlignCenter, Qt.TextAlignmentRole)
         self.activated.connect(lambda _: self.setCurrentIndex(self.actual_index))
 
     def set_quantity(self, amount):
@@ -181,31 +183,36 @@ class CartPanel(QWidget):
             current = header.visualIndex(logical)
             if current != position:
                 header.moveSection(current, position)
+        for column in (4, 5, 6, 7, 8):
+            header_item = self.table.horizontalHeaderItem(column)
+            if header_item is not None:
+                header_item.setTextAlignment(Qt.AlignCenter)
         self.table.itemChanged.connect(self._row_check_changed)
         self.table.checks_changed.connect(self._checks_changed)
         body.addWidget(self.table)
         layout.addWidget(card, 1)
-        actions = QHBoxLayout()
-        actions.setSpacing(8)
+        self.action_bar, actions = action_bar()
         self.select = QPushButton(tr('全选 / 取消'))
         self.select.setToolTip(str(tr('点击或使用 Ctrl / Shift 多选商品')))
         self.select.clicked.connect(self.toggle_selection)
         actions.addWidget(self.select)
+        self.summary = QLabel('')
+        self.summary.setObjectName('muted')
+        self.summary.setTextFormat(Qt.PlainText)
+        self.summary.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        actions.addWidget(self.summary, 1)
         self.remove = QPushButton(tr('移除所选'))
         self.remove.setProperty('variant', 'danger')
         self.remove.clicked.connect(self.remove_requested)
         actions.addWidget(self.remove)
-        self.download = QPushButton(tr('加入下载列表'))
-        self.download.clicked.connect(lambda: self.download_requested.emit(self.selected_rows()))
-        actions.addWidget(self.download)
-        self.summary = QLabel(''); self.summary.setObjectName('section')
-        actions.addWidget(self.summary, 1, Qt.AlignRight)
         self.open_cart = QPushButton(tr('跳转到购物车'))
-        self.open_cart.setObjectName('primary')
         self.open_cart.setToolTip(str(tr('在外部浏览器打开商城购物车')))
         self.open_cart.clicked.connect(self.open_cart_requested)
         actions.addWidget(self.open_cart)
-        layout.addLayout(actions)
+        self.download = IconButton(tr('加入下载列表'), 'add', role='primary')
+        self.download.clicked.connect(lambda: self.download_requested.emit(self.selected_rows()))
+        actions.addWidget(self.download)
+        layout.addWidget(self.action_bar)
         self.show_groups([], True)
         self.update_summary()
 
@@ -338,8 +345,9 @@ class CartPanel(QWidget):
                 photo.setTextAlignment(Qt.AlignCenter)
                 photo.setData(Qt.UserRole, row.get('image'))
                 photo.setToolTip(str(tr('正在加载图片…') if row.get('image') else tr('暂无商品图片')))
-                for column, key in ((1, 'part'), (2, 'title'), (3, 'package'), (7, 'status')):
+                for column, key in ((1, 'part'), (2, 'title'), (3, 'package')):
                     table_cell(self.table, index, column, row.get(key, ''))
+                table_cell(self.table, index, 7, row.get('status', ''), center=True)
                 if row.get('group_name'):
                     summary = dict(row)
                     summary['group_name'] = row['group_name']
@@ -350,9 +358,9 @@ class CartPanel(QWidget):
                     amount = format(Decimal(row[key]), '.2f' if key == 'total' else '.6f') if row.get(key) else ''
                     if key == 'price' and amount:
                         amount = amount.rstrip('0').rstrip('.')
-                    table_cell(self.table, index, column, row.get('currency', '¥') + amount if amount else '—', True)
+                    table_cell(self.table, index, column, row.get('currency', '¥') + amount if amount else '—', center=True)
                 step = row.get('quantity_step', 1)
-                table_cell(self.table, index, 8, step, True)
+                table_cell(self.table, index, 8, step, center=True)
                 spin = QuantityInput(row['quantity'], row.get('minimum', 1), step=step, preserve_initial=True)
                 spin.ensurePolished()
                 spin.valueChanged.connect(lambda amount, data=row: self.quantity_changed.emit(data, amount))
@@ -391,7 +399,8 @@ class CartPanel(QWidget):
             if row.get('total'):
                 totals[row.get('currency', '¥')] = totals.get(row.get('currency', '¥'), Decimal(0)) + Decimal(row['total'])
         amounts = ' + '.join(symbol + format(amount, '.2f') for symbol, amount in totals.items())
-        self.summary.setText(msg('已选 {0} 项', len(selected)) + (' · ' + amounts if amounts else ''))
+        self.summary.setText(msg('已选 {0} 项', len(selected)) + (' · ' + amounts if amounts else '')
+                            + ' · ' + tr('Ctrl / Shift 多选'))
         busy = self.busy
         self.remove.setEnabled(bool(selected) and not busy and not self.stale)
         self.download.setEnabled(bool(selected) and not busy and self.import_enabled)

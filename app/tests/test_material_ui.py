@@ -237,6 +237,28 @@ class MaterialUiTests(unittest.TestCase):
         self.assertGreater(clear_y, queue_y + w.queue_button.height() - 1)
         self.assertEqual(w.queue_button.width(), w.clear_button.width())
 
+    def test_preview_canvas_keeps_geometry_when_switching_modes_and_fonts(self):
+        w = self.window
+        w.resize(1380, 880)
+        for language, size in (('zh_CN', 13), ('en_US', 24)):
+            w.apply_preferences(Preferences(language=language, font_size=size))
+            QTest.qWait(80)
+            geometries = []
+            for mode in ('3d', 'symbol', 'footprint', 'photo', 'pdf'):
+                w.set_preview_caption('C2040 · ' + mode)
+                w.on_preview_state('ready', 'status ' + mode)
+                with patch.object(w, 'show_preview'):
+                    w.set_preview_mode(mode)
+                QTest.qWait(80)
+                geometries.append(w.preview_stack.geometry())
+            self.assertEqual(len(set(geometries)), 1, (language, size, geometries))
+            input_bottom = w.input_card.mapTo(w, QPoint(0, 0)).y() + w.input_card.height()
+            header_bottom = w.preview_header.mapTo(w, QPoint(0, 0)).y() + w.preview_header.height()
+            self.assertLessEqual(abs(input_bottom - header_bottom), 1, (language, size))
+            self.assertTrue(w.preview_legend.isHidden())
+            self.assertTrue(w.preview_caption.isVisible())
+            self.assertEqual(w.preview_caption.height(), w.preview_caption.fontMetrics().height())
+
     def test_switching_to_symbol_mode_does_not_stretch_the_input_card(self):
         w = self.window
         w.apply_preferences(Preferences(language='zh_CN', font_size=12))

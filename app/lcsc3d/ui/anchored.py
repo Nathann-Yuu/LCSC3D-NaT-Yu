@@ -35,20 +35,26 @@ class AnchoredPanel(W.QFrame):
 
     def eventFilter(self, watched, event):
         if self.isVisible():
-            if event.type() == QEvent.MouseButtonPress and hasattr(event, 'globalPosition'):
+            root = self.parentWidget()
+            kind = event.type()
+            if kind == QEvent.MouseButtonPress and hasattr(event, 'globalPosition'):
                 point = event.globalPosition().toPoint()
                 if (not self.rect().contains(self.mapFromGlobal(point))
                         and not self.anchor.rect().contains(self.anchor.mapFromGlobal(point))):
                     self.hide()
-            elif event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape:
+            elif kind == QEvent.KeyPress and event.key() == Qt.Key_Escape:
                 self.hide()
                 self.anchor.setFocus()
                 return True
-            elif watched is self.parentWidget() and event.type() in (QEvent.Resize, QEvent.Hide):
+            elif kind == QEvent.ApplicationDeactivate:
                 self.hide()
-            elif watched is self.anchor and event.type() == QEvent.Hide:
+            elif kind == QEvent.WindowDeactivate and (watched is root or watched is root.windowHandle()):
                 self.hide()
-            elif watched is self.anchor and event.type() in (QEvent.Resize, QEvent.Move):
+            elif watched is root and kind in (QEvent.Resize, QEvent.Hide):
+                self.hide()
+            elif watched is self.anchor and kind == QEvent.Hide:
+                self.hide()
+            elif watched is self.anchor and kind in (QEvent.Resize, QEvent.Move):
                 self.place(self.preferred_height, self.preferred_width)
         return super().eventFilter(watched, event)
 
