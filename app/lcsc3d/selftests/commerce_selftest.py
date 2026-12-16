@@ -156,7 +156,16 @@ def start(window, folder):
                 assert panel.table.cellWidget(0, panel.table.price_column) is None
                 assert panel.table.item(0, panel.table.stock_column).text() == '4,321'
                 assert not hasattr(panel, 'hint')
+                assert all(panel.table.item(row, column) is None or panel.table.item(row, column).toolTip() == ''
+                           for row in range(panel.table.rowCount())
+                           for column in range(panel.table.columnCount()) if column != 2)
+                part = panel.table.item(0, 1).text()
+                panel.table.cellClicked.emit(0, 1)
+                assert QApplication.clipboard().text() == part and part in dialog.status.text()
+                panel.table.cellClicked.emit(0, panel.table.price_column)
+                assert QApplication.clipboard().text() == part
                 report['cart_stock_read_only'] = True
+                report['cart_hover_copy_verified'] = True
                 report['cart_product_photos'] = True
                 for toast in list(window.notifications.toasts):
                     toast.close()
@@ -176,6 +185,10 @@ def start(window, folder):
                 state['mode'] = 'orders'
             elif mode == 'orders' and dialog.orders_panel.loaded:
                 assert dialog.orders_panel.table.item(0, 0).text() == 'TEST-20261013'
+                assert all(dialog.orders_panel.table.item(row, column) is None
+                           or dialog.orders_panel.table.item(row, column).toolTip() == ''
+                           for row in range(dialog.orders_panel.table.rowCount())
+                           for column in range(dialog.orders_panel.table.columnCount()) if column != 2)
                 report['native_order_list'] = True
                 window.grab().save(str(root / 'native-orders.png'))
                 state['browser_count'] = len(opened)
@@ -190,6 +203,14 @@ def start(window, folder):
                 report['order_product_photos'] = True
                 assert panel.content.currentWidget() is detail and not detail.isWindow()
                 assert detail.table.rowCount() == 2 and '¥12.50' in detail.summary.text()
+                assert all(detail.table.item(row, column) is None or detail.table.item(row, column).toolTip() == ''
+                           for row in range(detail.table.rowCount())
+                           for column in range(detail.table.columnCount()) if column != 2)
+                assert detail.back.geometry().x() > detail.details.geometry().x()
+                detail_part = detail.table.item(0, 1).text()
+                detail.table.cellClicked.emit(0, 1)
+                assert QApplication.clipboard().text() == detail_part and detail_part in dialog.status.text()
+                report['order_detail_copy_and_back_right'] = True
                 assert len(opened) == state['browser_count']
                 window.grab().save(str(root / 'native-order-items.png'))
                 detail.select.click(); detail.download.click()

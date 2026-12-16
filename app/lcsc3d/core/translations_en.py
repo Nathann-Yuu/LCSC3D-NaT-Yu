@@ -183,6 +183,7 @@ ENGLISH = {
     '标题': 'Title',
     '清空记录': 'Clear history',
     '清空输入': 'Clear input',
+    '已复制商品编号：{0}': 'Part number copied: {0}',
     '复制消息': 'Copy message',
     '选择消息查看完整内容': 'Select a message to read its full content',
     '消息保存失败，当前记录仅在本次运行中可用。': 'Could not save messages; current records are available for this session.',

@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from PySide6.QtCore import Qt, Signal, QSize, QEvent, QTimer
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout
-from lcsc3d.ui.table_utils import native_table, table_cell
+from lcsc3d.ui.table_utils import native_table, table_cell, copy_part_cell
 from lcsc3d.core.i18n import text as tr, message as msg
 from lcsc3d.ui.localized_widgets import QLabel, QPushButton, QTableWidgetItem
 from lcsc3d.ui.ui_components import surface
@@ -17,6 +17,7 @@ class OrderDetailPanel(QWidget):
     download_requested = Signal(object)
     thumbnails_requested = Signal()
     preview_requested = Signal(object)
+    part_copied = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -26,8 +27,6 @@ class OrderDetailPanel(QWidget):
         self.import_enabled = True
         layout = QVBoxLayout(self); layout.setContentsMargins(0, 8, 0, 0); layout.setSpacing(8)
         header = QHBoxLayout(); header.setSpacing(8)
-        self.back = QPushButton(tr('返回订单列表')); self.back.setObjectName('compactButton'); self.back.clicked.connect(self.back_requested)
-        header.addWidget(self.back)
         self.heading = QLabel(tr('订单商品')); self.heading.setObjectName('section')
         self.heading.setTextFormat(Qt.PlainText); self.heading.setWordWrap(True)
         header.addWidget(self.heading, 1)
@@ -38,12 +37,16 @@ class OrderDetailPanel(QWidget):
         self.details.setToolTip(str(tr('在外部浏览器查看商城完整订单')))
         self.details.clicked.connect(lambda: self.open_requested.emit(self.order['url']) if self.order else None)
         header.addWidget(self.details)
+        self.back = QPushButton(tr('返回订单列表')); self.back.setObjectName('compactButton'); self.back.clicked.connect(self.back_requested)
+        header.addWidget(self.back)
         layout.addLayout(header)
         self.hint = QLabel(''); self.hint.setObjectName('storeMeta')
         self.hint.setTextFormat(Qt.PlainText); self.hint.setWordWrap(True)
         layout.addWidget(self.hint)
         card, body = surface(); body.setContentsMargins(0, 0, 0, 0)
         self.table = native_table(['', '商品编号', '商品 / 简介', '封装', '购买数量', '单价', '金额', '类别', '图片'], 2, checkable=True)
+        self.table.setObjectName('orderDetailProducts')
+        self.table.horizontalHeader().setToolTip('')
         self.table.summary_delegate = ProductSummaryDelegate(self.table)
         self.table.hideColumn(3)
         self.table.thumbnail_column = 8
@@ -61,6 +64,7 @@ class OrderDetailPanel(QWidget):
         self.table.verticalScrollBar().valueChanged.connect(lambda: self.thumbnail_timer.start(0))
         self.table.viewport().installEventFilter(self)
         self.table.cellDoubleClicked.connect(self.preview)
+        self.table.cellClicked.connect(self._cell_clicked)
         for column, width in ((0, 34), (1, 135), (3, 130), (4, 120), (5, 120), (6, 130), (7, 100)):
             self.table.setColumnWidth(column, width)
         self.table.itemChanged.connect(lambda item: self.update_actions() if item.column() == 0 else None)
@@ -93,19 +97,18 @@ class OrderDetailPanel(QWidget):
             if row['downloadable']:
                 flags |= Qt.ItemIsUserCheckable
                 choice.setCheckState(Qt.Unchecked)
-            else:
-                choice.setToolTip(str(tr('此物品没有可导入的器件编号')))
             choice.setFlags(flags); self.table.setItem(index, 0, choice)
             title = '\n'.join(dict.fromkeys(value for value in (row['title'], row['name']) if value))
             for col, value in ((1, row['code']), (2, title), (3, row['package']),
                                (4, (row['quantity'] + ' ' + row['unit']).strip()), (7, row['kind'])):
-                table_cell(self.table, index, col, value or '—', col == 4)
+                table_cell(self.table, index, col, value or '—', col == 4, tooltip=False)
+            self.table.item(index, 1).setData(Qt.UserRole, row)
             set_product_summary(self.table.item(index, 2), row)
             for col, key in ((5, 'price'), (6, 'total')):
                 value = row[key]
                 if value:
                     value = (format(Decimal(value), '.2f') if key == 'total' else value) + ('/' + row['unit'] if key == 'price' and row['unit'] else '')
-                table_cell(self.table, index, col, result['currency'] + value if value else '—', True)
+                table_cell(self.table, index, col, result['currency'] + value if value else '—', True, tooltip=False)
             photo = QTableWidgetItem('…' if row.get('image') or row.get('part') else '—')
             photo.setTextAlignment(Qt.AlignCenter)
             photo.setData(Qt.UserRole, row.get('image') or ('lcsc-part:' + row['part'] if row.get('part') else ''))
@@ -130,6 +133,11 @@ class OrderDetailPanel(QWidget):
     def preview(self, index, column):
         if column == self.table.thumbnail_column and 0 <= index < len(self.rows):
             self.preview_requested.emit(self.rows[index])
+
+    def _cell_clicked(self, row, column):
+        part = copy_part_cell(self.table, row, column)
+        if part:
+            self.part_copied.emit(part)
 
     def fail(self, error):
         self.loaded = False

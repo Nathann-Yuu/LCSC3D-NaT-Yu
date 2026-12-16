@@ -27,7 +27,7 @@ from lcsc3d.core.app_logging import (log_event, new_context, log_context, contex
 from lcsc3d.ui.commerce_actions import CommerceActions
 from lcsc3d.ui.commerce import stock_text, unit_price_text
 from lcsc3d.services.commerce import purchase_rules_known
-from lcsc3d.ui.table_utils import CheckSelectionTable
+from lcsc3d.ui.table_utils import CheckSelectionTable, copy_part_cell
 from lcsc3d.ui.catalog_actions import CatalogActions
 from lcsc3d.ui.pagination import PaginationBar
 from lcsc3d.ui.product_summary import ProductSummaryDelegate, set_product_summary
@@ -250,7 +250,6 @@ class ParameterPanel(QWidget):
             for row, (key, value) in enumerate(rows):
                 for column, text in enumerate((key, value)):
                     item = QTableWidgetItem(text)
-                    item.setToolTip(text)
                     item.setTextAlignment(Qt.AlignLeft | Qt.AlignTop)
                     table.setItem(row, column, item)
             table.reflow.start(0)
@@ -665,7 +664,8 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.hover_preview = HoverImagePreview(self)
         self.hover_preview.hide()
         self.hover_controllers = [ThumbnailHoverController(self, table)
-                                  for table in (self.search_table, self.favorite_table, self.cart_panel.table)]
+                                  for table in (self.search_table, self.favorite_table,
+                                                self.cart_panel.table, self.orders_panel.detail.table)]
 
     def show_hover_preview(self, table, row, url, global_pos):
         if self.closing or self.hover_preview is None:
@@ -674,13 +674,21 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         cell = table.item(row, 1) if 0 <= row < table.rowCount() else None
         product = cell.data(Qt.UserRole) if cell is not None else None
         if isinstance(product, dict):
-            caption = ' · '.join(value for value in (product.get('part'), product.get('title')) if value)
+            caption = ' · '.join(value for value in (
+                product.get('part') or product.get('code'), product.get('title')) if value)
         elif cell is not None:
             caption = cell.text()
-        source_url = original_image(url) if isinstance(url, str) and url.startswith(('http://', 'https://')) else url
+        resolved = self.thumbnail_sources.get(url, '') if isinstance(url, str) and url.startswith('lcsc-part:') else url
+        source_url = original_image(resolved) if isinstance(resolved, str) and resolved.startswith(('http://', 'https://')) else resolved or ''
         self.hover_url = url
         self.hover_source = source_url
         self.hover_caption = caption
+        if not source_url:
+            self.hover_preview.set_loading(caption)
+            self.position_hover_preview(global_pos)
+            self.hover_preview.show()
+            self.hover_preview.raise_()
+            return
         if source_url in self.hover_cache:
             self.hover_preview.set_pixmap(self.hover_cache[source_url], caption)
             self.position_hover_preview(global_pos)
@@ -810,6 +818,8 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         table.setColumnWidth(3, 100)
         table.setColumnWidth(4, 115)
         table.setObjectName('searchProducts' if search else 'favoriteProducts')
+        table.horizontalHeader().setToolTip('')
+        table.cellClicked.connect(lambda row, column, source=table: self.copy_part_number(source, row, column))
         table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         header = table.horizontalHeader()
@@ -1029,7 +1039,6 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         table.setItem(row, 0, check)
         for column, key in enumerate(('part', 'title', 'manufacturer', 'package'), 1):
             cell = QTableWidgetItem(product.get(key, ''))
-            cell.setToolTip(product.get(key, ''))
             table.setItem(row, column, cell)
         table.item(row, 1).setTextAlignment(Qt.AlignCenter)
         table.item(row, 1).setData(Qt.UserRole, product)
@@ -1075,7 +1084,6 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         cell = QTableWidgetItem('…' if url else '—')
         cell.setTextAlignment(Qt.AlignCenter)
         cell.setData(Qt.UserRole, url)
-        cell.setToolTip(ui_text('正在加载图片…') if url else ui_text('暂无商品图片'))
         table.setItem(row, table.thumbnail_column, cell)
         if url in self.thumbnail_cache:
             self.thumbnail_loaded(table, row, (url, self.thumbnail_cache[url]))
@@ -1151,7 +1159,6 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
             cell.setData(Qt.UserRole + 1, False)
             return
         cell.setText('—' if image.isNull() else '')
-        cell.setToolTip(ui_text('图片加载失败') if image.isNull() else ui_text('悬停查看商品大图'))
         if not image.isNull():
             icon = QIcon()
             pixmap = QPixmap.fromImage(image)
@@ -1173,28 +1180,31 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
                 self.thumbnail_cache.popitem(last=False)
 
     def update_commerce_cells(self, table, row, product):
-        def centered(column, value, tooltip):
+        def centered(column, value):
             cell = table.item(row, column)
             if cell is None:
                 cell = QTableWidgetItem()
                 table.setItem(row, column, cell)
             cell.setText(str(value))
             cell.setTextAlignment(Qt.AlignCenter)
-            cell.setToolTip(str(tooltip))
             return cell
 
         stock = product.get('stock')
-        unit = product.get('unit') or ui_text('个')
-        centered(table.stock_column, stock_text(stock), ui_text('商城现货库存，单位：') + unit)
+        centered(table.stock_column, stock_text(stock))
         tiers = product.get('price_tiers') or []
         price = product.get('price')
         if not price and tiers:
             price = tiers[0].get('price')
-        tooltip = ui_text('商城商品单价；完整价格梯度见商品详情。') if price else ui_text('商城暂未提供可显示的价格。')
-        centered(table.price_column, unit_price_text(price, product.get('currency_symbol', '¥')), tooltip)
+        centered(table.price_column, unit_price_text(price, product.get('currency_symbol', '¥')))
         status = product.get('purchase_status')
         status_text = ui_text('已停售') if status == 'unavailable' else ui_text('在售') if status == 'available' else '—'
-        centered(table.status_column, status_text, status_text)
+        centered(table.status_column, status_text)
+
+    def copy_part_number(self, table, row, column):
+        part = copy_part_cell(table, row, column)
+        if part:
+            self.show_part_copied(part, 'search' if table is self.search_table else 'favorites')
+        return part
 
     def checkbox_changed(self, table, item):
         if item.column() != 0:
@@ -1538,7 +1548,6 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.update_commerce_cells(self.table, row, selected)
         for column, key in ((2, 'title'), (3, 'manufacturer'), (4, 'package')):
             self.table.item(row, column).setText(product.get(key, ''))
-            self.table.item(row, column).setToolTip(product.get(key, ''))
         self.show_purchase_availability(self.table, row, selected)
         self.table.blockSignals(False)
         self.show_detail(selected)

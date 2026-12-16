@@ -1,7 +1,7 @@
 """Resizable table columns with a flexible default and explicit user overrides."""
 from PySide6.QtCore import QEvent, QItemSelection, QItemSelectionModel, QTimer, Qt, Signal
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QWidget, QVBoxLayout
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QHeaderView, QWidget, QVBoxLayout
 from lcsc3d.ui.localized_widgets import QTableWidget, QTableWidgetItem
 from lcsc3d.core.i18n import text as tr
 
@@ -242,12 +242,26 @@ def native_table(headers, stretch, *, checkable=False):
     return table
 
 
-def table_cell(table, row, column, value, right=False, center=False):
+def table_cell(table, row, column, value, right=False, center=False, tooltip=True):
     item = QTableWidgetItem(str(value))
-    item.setToolTip(str(value))
+    if tooltip:
+        item.setToolTip(str(value))
     if center:
         item.setTextAlignment(Qt.AlignCenter)
     elif right:
         item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
     table.setItem(row, column, item)
     return item
+
+
+def copy_part_cell(table, row, column=1):
+    if column != 1:
+        return ''
+    item = table.item(row, column)
+    part = item.text().strip() if item is not None else ''
+    if not part:
+        return ''
+    clipboard = QApplication.clipboard()
+    if clipboard is not None:
+        clipboard.setText(part)
+    return part

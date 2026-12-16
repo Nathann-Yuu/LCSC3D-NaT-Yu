@@ -31,8 +31,8 @@ def verify(exe, root):
     report = json.loads((destination / 'commerce-verification.json').read_text('utf-8'))
     assert process.returncode == 0 and report['success'] and report['frozen'], report
     for flag in ('context_download_and_quantity_sync', 'inline_add_without_navigation', 'no_storefront_webview',
-                 'native_cart_quantity_saved', 'external_cart_without_checkout', 'native_order_list',
-                 'read_only_search_table',
+                 'cart_stock_read_only', 'external_cart_without_checkout', 'native_order_list',
+                 'read_only_search_table', 'cart_hover_copy_verified', 'order_detail_copy_and_back_right',
                  'batch_rejection_continues', 'per_item_cart_results',
                  'favorite_rules_checked_before_write',
                  'cart_product_photos', 'native_order_items_in_place', 'order_parts_to_download',

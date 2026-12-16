@@ -194,6 +194,16 @@ class ExperienceUiTests(unittest.TestCase):
         delegate.hide_popup()
         self.assertFalse(delegate.popup.isVisible())
 
+    def test_parameter_panel_cells_do_not_show_native_hover_tooltips(self):
+        from lcsc3d.ui.favorites import ParameterPanel
+        panel = self.show(ParameterPanel())
+        panel.set_parameters([('CPU Core', 'ARM Cortex-M0+'), ('RAM Size', '264KB'), ('Flash', '2MB')])
+        QTest.qWait(30)
+        for table in panel.tables:
+            for row in range(table.rowCount()):
+                for column in range(table.columnCount()):
+                    self.assertEqual(table.item(row, column).toolTip(), '')
+
     def test_missing_description_and_stopped_status_translate_without_changing_product_text(self):
         set_language('en_US')
         title, _, description, _ = summary_lines(dict(title='设置', purchase_status='unavailable'))

@@ -10,15 +10,18 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from PySide6.QtCore import Qt, QCoreApplication, QEvent
+from PySide6.QtCore import QPoint, Qt, QCoreApplication, QEvent
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 from lcsc3d.core import app_logging as logs
+from lcsc3d.core.app_settings import get_preferences
 from lcsc3d.services.store import StoreError
 from lcsc3d.services.commerce import add_to_cart
 from lcsc3d.services.order_details import parse_order_details, read_order_details
 from lcsc3d.selftests.favorites_selftest import OfflineStore, fixture_order_detail
+from lcsc3d.ui.app_theme import theme_manager
 from lcsc3d.ui.favorites import FavoritesDialog
+from lcsc3d.ui.product_summary import SUMMARY_ROLE
 from qt_wait import wait_until
 
 
@@ -226,3 +229,112 @@ class OrderUiTests(unittest.TestCase):
         self.wait(lambda: panel.detail.loaded and not self.dialog.has_jobs())
         self.assertEqual(len([row for row in self.service.requests if row[1] == '/query/product']), before)
         self.assertFalse(table.item(0, table.thumbnail_column).icon().isNull())
+
+    def assert_no_cell_tooltips(self, table, allowed=()):
+        for row in range(table.rowCount()):
+            for column in range(table.columnCount()):
+                if column in allowed:
+                    continue
+                item = table.item(row, column)
+                if item is not None:
+                    self.assertEqual(item.toolTip(), '', (table.objectName(), row, column))
+
+    def test_storefront_tables_only_hover_summary_and_image_and_copy_part_numbers(self):
+        original = get_preferences()
+        self.addCleanup(lambda: theme_manager().apply(original))
+        theme_manager().apply(original)
+        dialog = self.dialog
+        product = dict(part='C2040', title='RP2040', manufacturer='Offline fixture',
+                       package='LQFN-56', details_complete=True)
+        for table in (dialog.search_table, dialog.favorite_table):
+            dialog.append_row(table, product)
+            self.assertEqual(table.horizontalHeader().toolTip(), '')
+            self.assert_no_cell_tooltips(table, allowed=(2,))
+            self.assertIsNotNone(table.item(0, 2).data(SUMMARY_ROLE))
+            self.assertEqual(table.item(0, 8).toolTip(), '')
+        QApplication.clipboard().setText('keep')
+        for table in (dialog.search_table, dialog.favorite_table):
+            table.cellClicked.emit(0, 5)
+        self.assertEqual(QApplication.clipboard().text(), 'keep')
+        dialog.search_table.cellClicked.emit(0, 1)
+        self.assertEqual(QApplication.clipboard().text(), 'C2040')
+        self.assertIn('已复制商品编号', dialog.status.text())
+        QApplication.clipboard().setText('keep')
+        dialog.favorite_table.cellClicked.emit(0, 1)
+        self.assertEqual(QApplication.clipboard().text(), 'C2040')
+        self.assertIn('已复制商品编号', dialog.status.text())
+
+        add_to_cart(self.client, {'part': 'C2040'}, 5)
+        dialog.tabs.setCurrentIndex(2)
+        cart = dialog.cart_panel
+        self.wait(lambda: cart.loaded and not cart.table.item(0, cart.table.thumbnail_column).icon().isNull())
+        self.wait(lambda: not dialog.has_jobs())
+        cart_table = cart.table
+        self.assertEqual(cart_table.horizontalHeader().toolTip(), '')
+        self.assert_no_cell_tooltips(cart_table, allowed=(2,))
+        self.assertEqual(cart_table.item(0, cart_table.thumbnail_column).toolTip(), '')
+        QApplication.clipboard().setText('keep')
+        cart_table.cellClicked.emit(0, 5)
+        self.assertEqual(QApplication.clipboard().text(), 'keep')
+        cart_table.cellClicked.emit(0, 1)
+        self.assertEqual(QApplication.clipboard().text(), 'C2040')
+        self.assertIn('已复制商品编号', dialog.status.text())
+
+        dialog.tabs.setCurrentIndex(3)
+        panel = dialog.orders_panel
+        self.wait(lambda: panel.loaded)
+        self.assertEqual(panel.table.horizontalHeader().toolTip(), '')
+        self.assert_no_cell_tooltips(panel.table, allowed=(2,))
+        panel.table.setCurrentCell(0, 0)
+        panel.table.cellClicked.emit(0, 0)
+        self.wait(lambda: panel.detail.loaded)
+        detail = panel.detail
+        detail_table = detail.table
+        self.wait(lambda: not detail_table.item(0, detail_table.thumbnail_column).icon().isNull())
+        self.assertEqual(detail_table.horizontalHeader().toolTip(), '')
+        self.assert_no_cell_tooltips(detail_table, allowed=(2,))
+        self.assertEqual(detail_table.item(0, detail_table.thumbnail_column).toolTip(), '')
+        QApplication.clipboard().setText('keep')
+        detail_table.cellClicked.emit(0, 5)
+        self.assertEqual(QApplication.clipboard().text(), 'keep')
+        detail_table.cellClicked.emit(0, 1)
+        self.assertEqual(QApplication.clipboard().text(), 'C2040')
+        self.assertIn('已复制商品编号', dialog.status.text())
+
+        QApplication.processEvents()
+        self.assertGreater(detail.back.geometry().x(), detail.details.geometry().x())
+        self.assertGreater(detail.details.geometry().x(), detail.refresh.geometry().x())
+
+        controller = next(c for c in dialog.hover_controllers if c.table is detail_table)
+        point = detail_table.visualItemRect(detail_table.item(0, detail_table.thumbnail_column)).center()
+        controller._hover(point, detail_table.viewport().mapToGlobal(point))
+        controller._show()
+        self.wait(lambda: dialog.hover_preview.isVisible()
+                  and dialog.hover_source in dialog.hover_cache)
+        self.assertIn('C2040', dialog.hover_preview.caption.text())
+        controller._clear()
+        self.assertFalse(dialog.hover_preview.isVisible())
+
+        heights = {}
+        for name, tab, table in (
+                ('search', 0, dialog.search_table), ('favorites', 1, dialog.favorite_table),
+                ('cart', 2, cart_table), ('orders', 3, panel.table)):
+            busy = dialog.busy
+            dialog.busy = True
+            dialog.tabs.setCurrentIndex(tab)
+            QApplication.processEvents()
+            dialog.busy = busy
+            table.ensurePolished()
+            heights[name] = table.horizontalHeader().height()
+        dialog.tabs.setCurrentIndex(3)
+        QApplication.processEvents()
+        detail_table.ensurePolished()
+        heights['orderDetail'] = detail_table.horizontalHeader().height()
+        self.assertEqual(len(set(heights.values())), 1, heights)
+        service_log = (logs.get_log_directory() / 'LCSC3D.log').read_text('utf-8')
+        copied = [entry for entry in (json.loads(line) for line in service_log.splitlines() if line.strip())
+                  if entry.get('event') == 'store.part_copied']
+        self.assertTrue(copied)
+        self.assertTrue(any(entry.get('part') == 'C2040' and entry.get('surface') == 'search' for entry in copied))
+        self.assertTrue(any(entry.get('part') == 'C2040' and entry.get('surface') == 'cart' for entry in copied))
+        self.assertTrue(any(entry.get('part') == 'C2040' and entry.get('surface') == 'order' for entry in copied))

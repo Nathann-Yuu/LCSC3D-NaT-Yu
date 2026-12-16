@@ -76,8 +76,8 @@ QTableView::item:selected:focus, QTreeView::item:selected:focus, QListView::item
 QHeaderView { background:%(field)s; border:0; }
 QHeaderView::section { background:%(field)s; color:%(muted)s; border:0; border-right:1px solid %(border)s; border-bottom:1px solid %(border)s; padding:10px 6px; font-weight:600; }
 QHeaderView::section:hover { background:%(hover)s; }
-QTableWidget#downloadTable QHeaderView::section, QTableWidget#searchProducts QHeaderView::section, QTableWidget#favoriteProducts QHeaderView::section { height:%(control_height)spx; padding:6px; }
-QTableWidget#searchProducts QHeaderView::section, QTableWidget#favoriteProducts QHeaderView::section { text-transform:none; }
+QTableWidget#downloadTable QHeaderView::section, QTableWidget#searchProducts QHeaderView::section, QTableWidget#favoriteProducts QHeaderView::section, QTableWidget#cartProducts QHeaderView::section, QTableWidget#orderProducts QHeaderView::section, QTableWidget#orderDetailProducts QHeaderView::section { height:%(control_height)spx; padding:6px; }
+QTableWidget#searchProducts QHeaderView::section, QTableWidget#favoriteProducts QHeaderView::section, QTableWidget#cartProducts QHeaderView::section, QTableWidget#orderProducts QHeaderView::section, QTableWidget#orderDetailProducts QHeaderView::section { text-transform:none; }
 QTableCornerButton::section { background:%(field)s; border:0; }
 QProgressBar { color:%(text)s; border:0; background:%(hover)s; border-radius:3px; height:6px; text-align:center; }
 QProgressBar::chunk { background:%(accent)s; border-radius:3px; }
@@ -88,9 +88,9 @@ QScrollBar:horizontal { background:transparent; height:10px; margin:0; }
 QScrollBar::handle:horizontal { background:%(border)s; border-radius:5px; min-width:26px; }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width:0; }
 QScrollBar::add-page, QScrollBar::sub-page { background:transparent; }
-QTableWidget#downloadTable QScrollBar:vertical, QTableWidget#searchProducts QScrollBar:vertical, QTableWidget#favoriteProducts QScrollBar:vertical { width:14px; }
-QTableWidget#downloadTable QScrollBar::handle:vertical, QTableWidget#searchProducts QScrollBar::handle:vertical, QTableWidget#favoriteProducts QScrollBar::handle:vertical { background:%(control_border)s; border-radius:6px; min-height:36px; }
-QTableWidget#downloadTable QScrollBar::handle:vertical:hover, QTableWidget#searchProducts QScrollBar::handle:vertical:hover, QTableWidget#favoriteProducts QScrollBar::handle:vertical:hover { background:%(accent_ink)s; }
+QTableWidget#downloadTable QScrollBar:vertical, QTableWidget#searchProducts QScrollBar:vertical, QTableWidget#favoriteProducts QScrollBar:vertical, QTableWidget#cartProducts QScrollBar:vertical, QTableWidget#orderProducts QScrollBar:vertical, QTableWidget#orderDetailProducts QScrollBar:vertical { width:14px; }
+QTableWidget#downloadTable QScrollBar::handle:vertical, QTableWidget#searchProducts QScrollBar::handle:vertical, QTableWidget#favoriteProducts QScrollBar::handle:vertical, QTableWidget#cartProducts QScrollBar::handle:vertical, QTableWidget#orderProducts QScrollBar::handle:vertical, QTableWidget#orderDetailProducts QScrollBar::handle:vertical { background:%(control_border)s; border-radius:6px; min-height:36px; }
+QTableWidget#downloadTable QScrollBar::handle:vertical:hover, QTableWidget#searchProducts QScrollBar::handle:vertical:hover, QTableWidget#favoriteProducts QScrollBar::handle:vertical:hover, QTableWidget#cartProducts QScrollBar::handle:vertical:hover, QTableWidget#orderProducts QScrollBar::handle:vertical:hover, QTableWidget#orderDetailProducts QScrollBar::handle:vertical:hover { background:%(accent_ink)s; }
 QSplitter::handle { background:transparent; }
 QSplitter#productColumns::handle { image:none; margin:0; padding:0; border:0; }
 QListWidget#catalogGroups, QListWidget#filterOptions, QTreeWidget#catalogTree { background:%(surface)s; border:0; padding:4px; outline:0; }

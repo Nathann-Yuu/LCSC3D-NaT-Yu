@@ -50,6 +50,7 @@ class CommerceActions:
         self.cart_panel.download_requested.connect(lambda rows: self.import_requested.emit(normalize_items(rows)) if self.import_enabled else None)
         self.cart_panel.thumbnails_requested.connect(lambda: self.start_thumbnails(self.cart_panel.table))
         self.cart_panel.cart_selected.connect(self.select_cart)
+        self.cart_panel.part_copied.connect(lambda part: self.show_part_copied(part, 'cart'))
         self.orders_panel.read_requested.connect(self.load_orders)
         self.orders_panel.open_requested.connect(lambda url: self.open_commerce_link(url, 'order'))
         self.orders_panel.detail_requested.connect(self.load_order_detail)
@@ -57,6 +58,12 @@ class CommerceActions:
         self.orders_panel.download_requested.connect(self.import_order_products)
         self.orders_panel.detail.thumbnails_requested.connect(lambda: self.start_thumbnails(self.orders_panel.detail.table))
         self.orders_panel.detail.preview_requested.connect(self.preview_order_image)
+        self.orders_panel.detail.part_copied.connect(lambda part: self.show_part_copied(part, 'order'))
+
+    def show_part_copied(self, part, source):
+        if hasattr(self, 'status'):
+            self.status.setText(msg('已复制商品编号：{0}', part))
+        log_event('INFO', 'store.part_copied', part=safe_part(part), surface=source)
 
     def commerce_tab_changed(self):
         index = self.tabs.currentIndex()

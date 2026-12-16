@@ -9,7 +9,7 @@ from lcsc3d.services.store import decimal_number
 from lcsc3d.ui.localized_widgets import (QComboBox, QLabel, QLineEdit, QPushButton,
                                           QTableWidget, QTableWidgetItem)
 from lcsc3d.ui.ui_components import IconButton, action_bar, surface
-from lcsc3d.ui.table_utils import FlexibleTable, native_table, table_cell
+from lcsc3d.ui.table_utils import FlexibleTable, native_table, table_cell, copy_part_cell
 from lcsc3d.ui.pagination import PaginationBar
 from lcsc3d.ui.product_summary import ProductSummaryDelegate, set_product_summary
 
@@ -112,6 +112,7 @@ class CartPanel(QWidget):
     download_requested = Signal(object)
     thumbnails_requested = Signal()
     cart_selected = Signal(str)
+    part_copied = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -170,6 +171,8 @@ class CartPanel(QWidget):
         card, body = surface()
         body.setContentsMargins(0, 0, 0, 0)
         self.table = native_table(['', '商品编号', '商品 / 简介', '厂商', '封装', '单价', '库存', '状态', '图片'], 2, checkable=True)
+        self.table.setObjectName('cartProducts')
+        self.table.horizontalHeader().setToolTip('')
         self.table.summary_delegate = ProductSummaryDelegate(self.table)
         self.table.hideColumn(3)
         self.table.hideColumn(4)
@@ -196,6 +199,7 @@ class CartPanel(QWidget):
                 header_item.setTextAlignment(Qt.AlignCenter)
         self.table.itemChanged.connect(self._row_check_changed)
         self.table.checks_changed.connect(self._checks_changed)
+        self.table.cellClicked.connect(self._cell_clicked)
         body.addWidget(self.table)
         layout.addWidget(card, 1)
         self.action_bar, actions = action_bar()
@@ -304,6 +308,11 @@ class CartPanel(QWidget):
                 if index < self.table.rowCount() and self.table.item(index, 0) is not None
                 and self.table.item(index, 0).checkState() == Qt.Checked]
 
+    def _cell_clicked(self, row, column):
+        part = copy_part_cell(self.table, row, column)
+        if part:
+            self.part_copied.emit(part)
+
     def _row_check_changed(self, item):
         if item.column() != 0:
             return
@@ -348,14 +357,14 @@ class CartPanel(QWidget):
                 checked = row['key'] in self._checked_keys
                 item.setCheckState(Qt.Checked if checked else Qt.Unchecked)
                 self.table.setItem(index, 0, item)
-                photo = table_cell(self.table, index, self.table.thumbnail_column, '…' if row.get('image') else '—')
+                photo = table_cell(self.table, index, self.table.thumbnail_column,
+                                   '…' if row.get('image') else '—', tooltip=False)
                 photo.setTextAlignment(Qt.AlignCenter)
                 photo.setData(Qt.UserRole, row.get('image'))
-                photo.setToolTip(str(tr('正在加载图片…') if row.get('image') else tr('暂无商品图片')))
                 for column, key in ((1, 'part'), (2, 'title'), (3, 'package')):
-                    table_cell(self.table, index, column, row.get(key, ''))
+                    table_cell(self.table, index, column, row.get(key, ''), tooltip=False)
                 self.table.item(index, 1).setTextAlignment(Qt.AlignCenter)
-                table_cell(self.table, index, 7, row.get('status', ''), center=True)
+                table_cell(self.table, index, 7, row.get('status', ''), center=True, tooltip=False)
                 if row.get('group_name'):
                     summary = dict(row)
                     summary['group_name'] = row['group_name']
@@ -363,10 +372,8 @@ class CartPanel(QWidget):
                 else:
                     set_product_summary(self.table.item(index, 2), row)
                 table_cell(self.table, index, 5,
-                           unit_price_text(row.get('price'), row.get('currency', '¥')), center=True)
-                stock = table_cell(self.table, index, 6, stock_text(row.get('stock')), center=True)
-                unit = row.get('unit') or str(tr('个'))
-                stock.setToolTip(str(tr('商城现货库存，单位：')) + unit)
+                           unit_price_text(row.get('price'), row.get('currency', '¥')), center=True, tooltip=False)
+                table_cell(self.table, index, 6, stock_text(row.get('stock')), center=True, tooltip=False)
         finally:
             self.table.blockSignals(False)
         self.table.sync_selection_from_checks()
@@ -469,6 +476,8 @@ class OrdersPanel(QWidget):
         list_layout.addWidget(self.hint)
         card, body = surface(); body.setContentsMargins(0, 0, 0, 0)
         self.table = native_table(['订单号', '下单时间', '商品', '金额', '订单状态', '付款状态'], 2)
+        self.table.setObjectName('orderProducts')
+        self.table.horizontalHeader().setToolTip('')
         for col, width in ((0, 190), (1, 175), (3, 120), (4, 115), (5, 110)):
             self.table.setColumnWidth(col, width)
         self.table.cellClicked.connect(self.open_row)
@@ -504,7 +513,7 @@ class OrdersPanel(QWidget):
         for index, row in enumerate(result['items']):
             for col, key in enumerate(('code', 'date', 'summary', 'total', 'status', 'payment')):
                 value = row['currency'] + row[key] if key == 'total' and row[key] else row[key] or '—'
-                table_cell(self.table, index, col, value, key == 'total')
+                table_cell(self.table, index, col, value, key == 'total', tooltip=(key == 'summary'))
             self.table.item(index, 0).setData(Qt.UserRole, row)
         self.page, self.pages = result['page'], result['pages']
         self.loaded = True
