@@ -120,11 +120,18 @@ class SingleWindowTests(unittest.TestCase):
         self.assertTrue(settings.sponsor_popup.pinned)
         self.assertIs(settings.sponsor_popup.parentWidget(), settings)
         self.assertTrue(settings.rect().contains(settings.sponsor_popup.geometry()))
-        self.assertFalse(settings.sponsor_popup.hint.isHidden())
+        self.assertFalse(settings.sponsor_popup.image.pixmap().isNull())
+        self.assertTrue(settings.sponsor_popup.hint.isHidden())
         settings.sponsor_button.click()
         self.assertFalse(settings.sponsor_popup.isVisible())
+        qr_missing = Path(self.folder.name) / 'missing-sponsor-qr.png'
+        with patch('lcsc3d.ui.settings_ui.SPONSOR_QR_PATH', qr_missing):
+            settings.sponsor_button.click()
+            self.assertTrue(settings.sponsor_popup.hint.isVisible())
+            self.assertTrue(settings.sponsor_popup.image.pixmap().isNull())
+            settings.sponsor_button.click()
         qr_file = Path(self.folder.name) / 'sponsor-qr.png'
-        qr_pixmap = QPixmap(64, 64)
+        qr_pixmap = QPixmap(120, 64)
         qr_pixmap.fill(QColor('white'))
         self.assertTrue(qr_pixmap.save(str(qr_file)))
         with patch('lcsc3d.ui.settings_ui.SPONSOR_QR_PATH', qr_file):

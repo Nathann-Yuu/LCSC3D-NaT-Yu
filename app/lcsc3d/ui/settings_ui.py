@@ -55,7 +55,8 @@ HELP_SECTIONS = (
 class SponsorQrPopup(AnchoredPanel):
     """Hover/click QR card anchored to the sponsor button inside settings."""
 
-    BOX_SIZE = 228
+    IMAGE_WIDTH = 464
+    IMAGE_HEIGHT = 252
 
     def __init__(self, anchor):
         super().__init__(anchor)
@@ -66,24 +67,21 @@ class SponsorQrPopup(AnchoredPanel):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(8)
-        self.heading = QLabel(ui_text('赞助支持'))
-        self.heading.setObjectName('section')
-        self.heading.setAlignment(Qt.AlignCenter)
         self.image = QLabel()
         self.image.setObjectName('sponsorQrImage')
         self.image.setAlignment(Qt.AlignCenter)
-        self.image.setFixedSize(self.BOX_SIZE, self.BOX_SIZE)
+        self.image.setFixedSize(self.IMAGE_WIDTH, self.IMAGE_HEIGHT)
         self.caption = QLabel(ui_text('感谢你支持 LCSC3D 的开发与维护！'))
         self.caption.setObjectName('muted')
         self.caption.setAlignment(Qt.AlignCenter)
         self.caption.setWordWrap(True)
-        self.caption.setFixedWidth(self.BOX_SIZE)
+        self.caption.setFixedWidth(self.IMAGE_WIDTH)
         self.hint = QLabel(ui_text('请将收款二维码图片保存为 assets/branding/sponsor-qr.png'))
         self.hint.setObjectName('muted')
         self.hint.setAlignment(Qt.AlignCenter)
         self.hint.setWordWrap(True)
-        self.hint.setFixedWidth(self.BOX_SIZE)
-        for widget in (self.heading, self.image, self.caption, self.hint):
+        self.hint.setFixedWidth(self.IMAGE_WIDTH)
+        for widget in (self.image, self.caption, self.hint):
             widget.setAttribute(Qt.WA_TransparentForMouseEvents, True)
             layout.addWidget(widget, 0, Qt.AlignHCenter)
         self.hide()
@@ -91,7 +89,8 @@ class SponsorQrPopup(AnchoredPanel):
     def refresh_image(self):
         pixmap = QPixmap(str(SPONSOR_QR_PATH)) if SPONSOR_QR_PATH.is_file() else QPixmap()
         if not pixmap.isNull():
-            scaled = pixmap.scaled(self.BOX_SIZE - 16, self.BOX_SIZE - 16, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            scaled = pixmap.scaled(self.IMAGE_WIDTH - 8, self.IMAGE_HEIGHT - 8,
+                                   Qt.KeepAspectRatio, Qt.SmoothTransformation)
             self.image.setPixmap(scaled)
             self.hint.hide()
             self._has_image = True
@@ -110,7 +109,7 @@ class SponsorQrPopup(AnchoredPanel):
 
     def place(self, height=None, width=None):
         root = self.parentWidget()
-        width = self.BOX_SIZE + 32
+        width = self.IMAGE_WIDTH + 32
         self.setFixedWidth(width)
         self.layout().activate()
         height = self.layout().heightForWidth(width)

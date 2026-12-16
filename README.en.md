@@ -85,7 +85,7 @@ Storefront pages cover **product search, categories and filters, favorites, cart
 - **Settings** opens as a standalone window with Appearance, Network, Logs & diagnostics, Help, About & support and Backups pages; changes apply on save.
 - **Appearance**: Simplified Chinese / English, system / light / dark theme, preset or custom accent, button text color, system or installed font, and 10–24px text size (default 12px).
 - **Network and logs**: storefront and update checks can independently use the system proxy or connect directly. Log level, open log folder, package diagnostics and clear logs are available; diagnostic packages exclude credentials, and logging and crash capture continue after clearing.
-- **Help and support**: Settings includes a condensed Help page (Quick start, LCSC Store & account, Export & 3D preview, Updates & diagnostics, Sources & license), while About & support provides the repository, issue feedback and a sponsor payment QR card shown on hover or click.
+- **Help and support**: Settings includes a condensed Help page (Quick start, LCSC Store & account, Export & 3D preview, Updates & diagnostics, Sources & license), while About & support provides the repository, issue feedback and a sponsor card with Alipay and WeChat Pay QR codes shown on hover or click.
 - **Backups and updates**: existing AD / KiCad libraries are backed up before modification and can be restored or cleaned in Settings. Startup checks for updates in the background; manual checks, SHA-256 verification and restart-to-update are also supported.
 - Settings, sessions, logs, caches, backups and update files live under `%LOCALAPPDATA%\LCSC3D\`; user-selected export folders are separate.
 
