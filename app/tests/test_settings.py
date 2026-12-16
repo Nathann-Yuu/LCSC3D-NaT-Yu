@@ -214,7 +214,10 @@ class SettingsPersistenceTests(PreferencesTestCase):
 
     def test_existing_and_invalid_preferences_get_compatible_defaults(self):
         self.assertEqual(Preferences.from_mapping({'destination': 'existing'}), Preferences())
-        invalid = {'store_proxy': {'invalid': 1}, 'update_proxy': [], 'log_level': False}
+        self.assertEqual(Preferences.from_mapping({'close_action': 'exit'}).close_action, 'exit')
+        self.assertEqual(Preferences.from_mapping({'close_action': 'tray'}).close_action, 'tray')
+        invalid = {'store_proxy': {'invalid': 1}, 'update_proxy': [], 'log_level': False,
+                   'close_action': 'invalid'}
         self.assertEqual(Preferences.from_mapping(invalid), Preferences())
 
     def test_interrupted_save_preserves_previous_file_and_removes_temporary_file(self):
@@ -351,6 +354,28 @@ class SettingsWindowTests(PreferencesTestCase):
         reopened = self.window.settings_dialog
         self.assertEqual(reopened.store_proxy_combo.currentData(), 'direct')
         self.assertEqual(reopened.log_level_combo.currentData(), 'WARNING')
+
+    def test_close_action_can_be_remembered_and_reset_in_settings(self):
+        self.window.settings_button.click()
+        dialog = self.window.settings_dialog
+        self.assertEqual(dialog.close_action_combo.currentData(), 'ask')
+        self.assertEqual([dialog.close_action_combo.itemData(i) for i in range(dialog.close_action_combo.count())],
+                         ['ask', 'tray', 'exit'])
+        dialog.close_action_combo.setCurrentIndex(dialog.close_action_combo.findData('tray'))
+        dialog.save_button.click()
+        self.assertFalse(dialog.isVisible())
+        self.assertEqual(get_preferences().close_action, 'tray')
+        saved = json.loads(self.settings_path.read_text(encoding='utf-8'))
+        self.assertEqual(saved['close_action'], 'tray')
+        set_preferences(Preferences())
+        self.window._restore_settings()
+        self.assertEqual(self.window.preferences.close_action, 'tray')
+        self.window.open_settings()
+        reopened = self.window.settings_dialog
+        self.assertEqual(reopened.close_action_combo.currentData(), 'tray')
+        reopened.close_action_combo.setCurrentIndex(reopened.close_action_combo.findData('ask'))
+        reopened.save_button.click()
+        self.assertEqual(get_preferences().close_action, 'ask')
 
     def test_cancelling_does_not_change_proxy_or_log_level(self):
         self.window.settings_button.click()

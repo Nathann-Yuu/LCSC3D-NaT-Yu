@@ -17,6 +17,7 @@ PROXY_OPTIONS = (('使用系统代理', 'system'), ('不使用系统代理', 'di
 LOG_LEVELS = ('DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL')
 LANGUAGES = (('简体中文', 'zh_CN'), ('English', 'en_US'))
 THEME_MODES = (('跟随系统', 'system'), ('浅色', 'light'), ('深色', 'dark'))
+CLOSE_ACTIONS = ('ask', 'tray', 'exit')
 ACCENT_COLORS = (('品牌蓝', '#087af5'), ('青绿', '#168878'), ('蓝色', '#2563eb'), ('紫色', '#7c3aed'),
                  ('玫红', '#be185d'), ('橙色', '#c2410c'))
 DEFAULT_ACCENT = '#087af5'
@@ -41,6 +42,7 @@ class Preferences:
     font_family: str = DEFAULT_FONT_FAMILY
     font_size: int = DEFAULT_FONT_SIZE
     auto_backup: bool = True
+    close_action: str = 'ask'
 
     @classmethod
     def from_mapping(cls, values):
@@ -57,7 +59,8 @@ class Preferences:
                    and not any(ord(c) < 32 for c in values['font_family']) else DEFAULT_FONT_FAMILY,
                    font_size=values['font_size'] if type(values.get('font_size')) is int
                    and MIN_FONT_SIZE <= values['font_size'] <= MAX_FONT_SIZE else DEFAULT_FONT_SIZE,
-                   auto_backup=values.get('auto_backup') if type(values.get('auto_backup')) is bool else True)
+                   auto_backup=values.get('auto_backup') if type(values.get('auto_backup')) is bool else True,
+                   close_action=values.get('close_action') if values.get('close_action') in CLOSE_ACTIONS else 'ask')
 
     def to_mapping(self):
         return asdict(self)

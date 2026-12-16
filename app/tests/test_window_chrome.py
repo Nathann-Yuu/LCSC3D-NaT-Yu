@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -86,6 +87,9 @@ class WindowChromeTests(unittest.TestCase):
         self.assertTrue(w.isVisible())
         self.assertEqual(overlay.state_title.text(), '当前没有进行中的任务')
         self.assertEqual(overlay.confirm_button.text(), '退出程序')
+        self.assertIsNotNone(overlay.remember_box)
+        self.assertEqual(overlay.remember_box.text(), '记住我的选择，下次不再询问')
+        self.assertFalse(overlay.remember_box.isChecked())
         overlay.cancel_button.click()
         self.settle()
         self.assertIsNone(w.close_overlay)
@@ -114,6 +118,79 @@ class WindowChromeTests(unittest.TestCase):
         w.close_overlay.confirm_button.click()
         self.settle()
         self.assertFalse(w.isVisible())
+
+    def test_close_dialog_remembers_tray_choice_and_reopens_settings_prompt(self):
+        w = self.window
+        with patch.object(main.QSystemTrayIcon, 'isSystemTrayAvailable', return_value=True):
+            w.tray_icon = None
+            w.request_close()
+            self.settle()
+            overlay = w.close_overlay
+            overlay.remember_box.setChecked(True)
+            overlay.tray_button.click()
+            self.settle()
+            self.assertEqual(w.preferences.close_action, 'tray')
+            self.assertIsNone(w.close_overlay)
+            self.assertFalse(w.isVisible())
+            w.show_from_tray()
+            self.settle()
+            w.request_close()
+            self.settle()
+            self.assertIsNone(w.close_overlay)
+            self.assertFalse(w.isVisible())
+            w.show_from_tray()
+            self.settle()
+            w.request_close(from_tray=True)
+            self.settle()
+            self.assertIsNotNone(w.close_overlay)
+            self.assertIsNotNone(w.close_overlay.remember_box)
+            self.assertFalse(w.close_overlay.remember_box.isChecked())
+            w.close_overlay.cancel_button.click()
+            self.settle()
+            self.assertEqual(w.preferences.close_action, 'tray')
+        if w.tray_icon is not None:
+            w.tray_icon.hide()
+
+    def test_close_dialog_remembers_exit_but_keeps_warning_for_active_tasks(self):
+        w = self.window
+        w.request_close()
+        self.settle()
+        overlay = w.close_overlay
+        overlay.remember_box.setChecked(True)
+        with patch.object(w, 'close') as closed:
+            overlay.confirm_button.click()
+            self.settle()
+            self.assertTrue(closed.called)
+            self.assertEqual(w.preferences.close_action, 'exit')
+            self.assertIsNone(w.close_overlay)
+        with patch.object(w, 'close') as closed:
+            w.request_close()
+            self.settle()
+            self.assertTrue(closed.called)
+            self.assertIsNone(w.close_overlay)
+        w.batch_running, w.ids = True, ['C2040']
+        try:
+            w.request_close()
+            self.settle()
+            self.assertIsNotNone(w.close_overlay)
+            self.assertEqual(w.close_overlay.state_title.text(), '有任务正在进行')
+            w.close_overlay.cancel_button.click()
+            self.settle()
+            self.assertEqual(w.preferences.close_action, 'exit')
+        finally:
+            w.batch_running, w.ids = False, []
+
+    def test_close_dialog_cancel_never_remembers_choice(self):
+        w = self.window
+        self.assertEqual(w.preferences.close_action, 'ask')
+        w.request_close()
+        self.settle()
+        overlay = w.close_overlay
+        overlay.remember_box.setChecked(True)
+        overlay.cancel_button.click()
+        self.settle()
+        self.assertEqual(w.preferences.close_action, 'ask')
+        self.assertIsNone(w.close_overlay)
 
     def test_close_dialog_tray_option_hides_window_and_restores_it(self):
         w = self.window

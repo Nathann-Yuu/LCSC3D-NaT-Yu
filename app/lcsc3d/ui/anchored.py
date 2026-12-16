@@ -60,14 +60,14 @@ class AnchoredPanel(W.QFrame):
 
 
 class AccountPanel(AnchoredPanel):
-    """Account summary and actions sized to its content instead of the title button."""
+    """Compact account summary popover sized to its content."""
     def __init__(self, anchor):
         super().__init__(anchor)
         self._actions = []
         self.buttons = []
         self.rows = W.QVBoxLayout(self)
-        self.rows.setContentsMargins(16, 14, 16, 14)
-        self.rows.setSpacing(8)
+        self.rows.setContentsMargins(18, 16, 18, 14)
+        self.rows.setSpacing(7)
         self.heading = W.QLabel(render('立创商城账号'))
         self.heading.setObjectName('accountPanelHeading')
         self.name = W.QLabel()
@@ -77,7 +77,8 @@ class AccountPanel(AnchoredPanel):
         self.name.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.status = W.QLabel()
         self.status.setObjectName('accountPanelStatus')
-        self.status.setWordWrap(True)
+        self.status.setWordWrap(False)
+        self.status.setSizePolicy(W.QSizePolicy.Maximum, W.QSizePolicy.Fixed)
         self.divider = W.QFrame()
         self.divider.setObjectName('accountPanelDivider')
         self.divider.setFixedHeight(1)
@@ -85,11 +86,20 @@ class AccountPanel(AnchoredPanel):
         self.note.setObjectName('accountPanelNote')
         self.note.setWordWrap(True)
         self.note.setTextFormat(Qt.PlainText)
-        for widget in (self.heading, self.name, self.status, self.divider):
+        for widget in (self.heading, self.name):
             self.rows.addWidget(widget)
+        self.rows.addWidget(self.status, 0, Qt.AlignLeft)
+        self.rows.addSpacing(2)
+        self.rows.addWidget(self.divider)
+        self.rows.addSpacing(2)
         self.status.hide()
         self.note.hide()
         self.rows.addWidget(self.note)
+        self.shadow = W.QGraphicsDropShadowEffect(self)
+        self.shadow.setBlurRadius(26)
+        self.shadow.setOffset(0, 7)
+        self.shadow.setColor(QColor(15, 23, 42, 90))
+        self.setGraphicsEffect(self.shadow)
 
     def set_account(self, name, status='', note=''):
         self.name.setText(render(name))
@@ -103,14 +113,22 @@ class AccountPanel(AnchoredPanel):
         action = QAction(render(text), self)
         button = W.QPushButton(render(text))
         button.setObjectName('accountPanelAction')
-        button.setSizePolicy(W.QSizePolicy.Expanding, W.QSizePolicy.Fixed)
-        button.setMinimumHeight(34)
+        button.setSizePolicy(W.QSizePolicy.Maximum, W.QSizePolicy.Fixed)
+        button.setMinimumWidth(88)
+        button.setMinimumHeight(30)
+        button.setCursor(Qt.PointingHandCursor)
         button.setToolTip(text)
         action.changed.connect(lambda: button.setEnabled(action.isEnabled()))
         button.clicked.connect(lambda: (self.hide(), action.trigger()))
         if callback:
             action.triggered.connect(callback)
-        self.rows.insertWidget(self.rows.indexOf(self.note), button)
+        row = W.QWidget()
+        row_layout = W.QHBoxLayout(row)
+        row_layout.setContentsMargins(0, 4, 0, 0)
+        row_layout.setSpacing(0)
+        row_layout.addStretch(1)
+        row_layout.addWidget(button)
+        self.rows.addWidget(row)
         self._actions.append(action)
         self.buttons.append(button)
         return action
@@ -121,7 +139,7 @@ class AccountPanel(AnchoredPanel):
     def popup(self, unused=None):
         self.ensurePolished()
         root = self.parentWidget()
-        width = min(max(self.anchor.width(), 320), max(220, root.width() - 16))
+        width = min(max(self.anchor.width(), 280), max(240, root.width() - 16))
         if self.rows.hasHeightForWidth():
             height = self.rows.heightForWidth(width)
         else:

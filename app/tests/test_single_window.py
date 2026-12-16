@@ -211,13 +211,16 @@ class SingleWindowTests(unittest.TestCase):
             w.open_account()
             self.settle()
             panel = w.account_menu
-            self.assertGreaterEqual(panel.width(), 320)
+            self.assertGreaterEqual(panel.width(), 260)
+            self.assertLessEqual(panel.width(), 300)
             self.assertLessEqual(panel.width(), w.width() - 16)
             self.assertEqual(panel.name.text(), name)
             self.assertTrue(panel.name.wordWrap())
             self.assertEqual(panel.geometry().right() + 1,
                              w.account_button.mapTo(w, QPoint(w.account_button.width(), 0)).x())
             self.assertEqual(len({button.width() for button in panel.buttons}), 1)
+            self.assertLess(panel.buttons[0].width(), panel.width() - 20)
+            self.assertLess(panel.status.width(), panel.width() - 20)
             self.assert_one_window()
             panel.close()
 

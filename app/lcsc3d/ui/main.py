@@ -52,7 +52,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.5.5'
+VERSION = '2.5.6'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -2889,9 +2889,19 @@ class MainWindow(FramelessMainWindow):
             self.tray_icon.activated.connect(self._tray_activated)
         return True
 
-    def minimize_to_tray(self):
+    def remember_close_action(self, action):
+        if action not in ('tray', 'exit') or self.preferences.close_action == action:
+            return
+        self.preferences = replace(self.preferences, close_action=action)
+        set_preferences(self.preferences)
+        self.save_settings()
+        log_event('INFO', 'window.close_remembered', action=action)
+
+    def minimize_to_tray(self, remember=False):
         if not self.ensure_tray():
             return
+        if remember:
+            self.remember_close_action('tray')
         self.close_overlay = None
         log_event('INFO', 'window.minimized_to_tray')
         self.hide()
@@ -2920,9 +2930,9 @@ class MainWindow(FramelessMainWindow):
 
     def quit_from_tray(self):
         self.show_from_tray()
-        self.request_close()
+        self.request_close(from_tray=True)
 
-    def request_close(self):
+    def request_close(self, from_tray=False):
         if self.close_when_finished:
             return
         if self.close_overlay is not None and isValid(self.close_overlay):
@@ -2930,6 +2940,15 @@ class MainWindow(FramelessMainWindow):
             return
         active, lines = self.shutdown_activity()
         tray_available = self.ensure_tray()
+        remembered = self.preferences.close_action
+        if not from_tray and remembered == 'tray' and tray_available:
+            log_event('INFO', 'window.close_requested', active=active, tasks=len(lines))
+            self.minimize_to_tray()
+            return
+        if not from_tray and remembered == 'exit' and not active:
+            log_event('INFO', 'window.close_requested', active=active, tasks=len(lines))
+            self.confirm_close()
+            return
         note = (ui_text('继续退出会取消这些任务；已经写入磁盘的文件会保留。') if active
                 else ui_text('退出后将保存设置并关闭主窗口，未保存的界面状态不会保留。'))
         if tray_available:
@@ -2947,9 +2966,12 @@ class MainWindow(FramelessMainWindow):
             on_confirm=self.confirm_close,
             on_cancel=self.cancel_close,
             tray_text=ui_text('最小化到托盘') if tray_available else '',
-            on_tray=self.minimize_to_tray if tray_available else None)
+            on_tray=self.minimize_to_tray if tray_available else None,
+            remember_text=ui_text('记住我的选择，下次不再询问'))
 
-    def confirm_close(self):
+    def confirm_close(self, remember=False):
+        if remember:
+            self.remember_close_action('exit')
         self.close_overlay = None
         log_event('INFO', 'window.close_confirmed')
         self.close()

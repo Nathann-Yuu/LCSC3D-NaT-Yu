@@ -1,5 +1,5 @@
 """Preferences, diagnostics and project support in the settings window."""
-from lcsc3d.core.i18n import text as ui_text, message as ui_message
+from lcsc3d.core.i18n import text as ui_text, message as ui_message, render
 
 from PySide6.QtCore import Qt, QUrl, QThread
 from PySide6.QtGui import QColor, QDesktopServices, QPixmap, QIcon, QFontDatabase
@@ -309,6 +309,12 @@ class SettingsDialog(QDialog):
         preview_row.addWidget(self.color_preview)
         preview_row.addWidget(theme_hint, 1)
         theme_grid.addLayout(preview_row, 3, 0, 1, 2)
+        self.close_action_combo = QComboBox()
+        for title, value in (('每次询问', 'ask'), ('最小化到托盘', 'tray'), ('退出程序', 'exit')):
+            self.close_action_combo.addItem(render(ui_text(title)), value)
+        self.close_action_combo.setFixedWidth(180)
+        self.close_action_combo.setCurrentIndex(max(0, self.close_action_combo.findData(preferences.close_action)))
+        theme_grid.addWidget(field(ui_text('关闭主窗口时'), self.close_action_combo), 4, 0)
         page_layouts[0].addWidget(theme_group)
 
         proxy_group = QGroupBox(ui_text('代理设置'))
@@ -525,7 +531,8 @@ class SettingsDialog(QDialog):
                                   accent_text_color=self.text_color_combo.currentData(),
                                   font_family=self.font_combo.currentData() or DEFAULT_FONT_FAMILY,
                                   font_size=self.font_size_spin.value(),
-                                  auto_backup=self.backup_panel.auto_box.isChecked())
+                                  auto_backup=self.backup_panel.auto_box.isChecked(),
+                                  close_action=self.close_action_combo.currentData())
         if self.save(preferences):
             self.accept()
         else:

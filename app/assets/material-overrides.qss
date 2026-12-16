@@ -117,12 +117,13 @@ QListWidget#thumbnailStrip::item:selected { border-color:%(accent)s; background:
 QFrame#anchoredPanel { background:transparent; border:0; }
 QLabel#accountPanelHeading { color:%(muted)s; font-size:%(small_font_size)spx; font-weight:600; }
 QLabel#accountPanelName { color:%(text)s; font-size:%(section_font_size)spx; font-weight:700; }
-QLabel#accountPanelStatus { color:%(accent_ink)s; background:%(accent_soft)s; border-radius:8px; padding:4px 8px; font-size:%(small_font_size)spx; }
+QLabel#accountPanelStatus { color:%(accent_ink)s; background:%(accent_soft)s; border-radius:10px; padding:2px 9px; font-size:%(small_font_size)spx; }
 QFrame#accountPanelDivider { background:%(border)s; border:0; }
 QLabel#accountPanelNote { color:%(muted)s; font-size:%(small_font_size)spx; }
-QPushButton#accountPanelAction { background:%(surface)s; color:%(text)s; border:1px solid %(border)s; border-radius:8px; padding:6px 12px; text-align:left; font-weight:600; }
-QPushButton#accountPanelAction:hover { background:%(hover)s; border-color:%(window_border)s; }
+QPushButton#accountPanelAction { background:%(bg)s; color:%(text)s; border:1px solid %(border)s; border-radius:7px; padding:4px 14px; font-weight:600; }
+QPushButton#accountPanelAction:hover { background:%(hover)s; border-color:%(accent_ink)s; }
 QPushButton#accountPanelAction:pressed { background:%(accent_soft)s; }
+QCheckBox#closeRemember { color:%(muted)s; spacing:8px; }
 QLabel#closeOverline { color:%(muted)s; font-size:%(small_font_size)spx; font-weight:700; }
 QLabel#closeHeading { color:%(text)s; font-size:%(section_font_size)spx; font-weight:700; }
 QFrame#closeStateBox { background:%(bg)s; border:1px solid %(border)s; border-radius:10px; }

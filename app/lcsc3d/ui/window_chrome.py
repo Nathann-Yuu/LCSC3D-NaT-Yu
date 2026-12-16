@@ -81,7 +81,7 @@ class TitleBar(QFrame):
         self.minimize_button.clicked.connect(owner.showMinimized)
         self.maximize_button.clicked.connect(owner.toggle_maximized)
         # Ask for confirmation before cancelling tasks and closing the window.
-        self.close_button.clicked.connect(owner.request_close)
+        self.close_button.clicked.connect(lambda: owner.request_close())
 
     def is_drag_position(self, point):
         return self.isVisible() and self.owner.childAt(point) is self

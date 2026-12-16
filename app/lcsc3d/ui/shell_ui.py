@@ -305,7 +305,7 @@ def choose_color(parent, color, title, callback):
 class CloseConfirmOverlay(W.QFrame):
     """In-window confirmation page used when the user closes the main window."""
     def __init__(self, root, *, heading, state_title, details, note, confirm_text, cancel_text,
-                 active, on_confirm, on_cancel, tray_text='', on_tray=None):
+                 active, on_confirm, on_cancel, tray_text='', on_tray=None, remember_text=''):
         super().__init__(root)
         self.on_confirm, self.on_cancel, self.on_tray = on_confirm, on_cancel, on_tray
         self.setObjectName('modalBackdrop')
@@ -348,6 +348,13 @@ class CloseConfirmOverlay(W.QFrame):
         self.note_label.setTextFormat(Qt.PlainText)
         self.note_label.setWordWrap(True)
         layout.addWidget(self.note_label)
+        self.remember_box = None
+        if remember_text:
+            from lcsc3d.ui.localized_widgets import QCheckBox
+            self.remember_box = QCheckBox(render(remember_text), self.card)
+            self.remember_box.setObjectName('closeRemember')
+            self.remember_box.setChecked(False)
+            layout.addWidget(self.remember_box, 0, Qt.AlignLeft)
         buttons = W.QHBoxLayout()
         buttons.setContentsMargins(0, 4, 0, 0)
         buttons.setSpacing(8)
@@ -407,15 +414,20 @@ class CloseConfirmOverlay(W.QFrame):
             return
         super().keyPressEvent(event)
 
+    def _remembered(self):
+        return bool(self.remember_box is not None and self.remember_box.isChecked())
+
     def confirm(self):
+        remember = self._remembered()
         self._close_popup()
-        self.on_confirm()
+        self.on_confirm(remember)
 
     def minimize_to_tray(self):
         callback = self.on_tray
+        remember = self._remembered()
         self._close_popup()
         if callback is not None:
-            callback()
+            callback(remember)
 
     def cancel(self):
         self._close_popup()
