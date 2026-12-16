@@ -360,13 +360,14 @@ class CommerceUiTests(unittest.TestCase):
             self.dialog.append_row(self.dialog.search_table, product)
         return rows
 
-    def test_removed_product_quotes_clear_the_previous_price_widget(self):
+    def test_search_price_refresh_is_read_only_and_clears_to_unknown(self):
         table = self.dialog.search_table
         product = dict(part='C1', title='One', min_quantity=1, quantity_step=1, details_complete=True,
                        price_tiers=[{'quantity': 1, 'end': None, 'price': '0.125'}])
         self.dialog.append_row(table, product)
         table.selectRow(0)
-        self.assertIsNotNone(table.cellWidget(0, 5))
+        self.assertIsNone(table.cellWidget(0, 5))
+        self.assertEqual(table.item(0, 5).text(), '¥0.125')
         self.dialog.detail_loaded(dict(product, price_tiers=[]))
         self.assertIsNone(table.cellWidget(0, 5))
         self.assertEqual(table.item(0, 5).text(), '—')
@@ -456,26 +457,24 @@ class CommerceUiTests(unittest.TestCase):
 
         search = self.dialog.search_table
         favorite = self.dialog.favorite_table
-        for table in (search,):
-            self.assertTrue(centered(table, 0, table.step_column))
-            self.assertEqual(table.cellWidget(0, table.quantity_column).alignment(), Qt.AlignCenter)
-            self.assertTrue(centered_header(table, table.quantity_column))
-            self.assertTrue(centered_header(table, table.step_column))
-        self.assertTrue(centered(search, 0, 6))
-        self.assertTrue(centered_header(search, 6))
-        self.assertTrue(centered_header(search, 5))
-        self.assertFalse(hasattr(favorite, 'quantity_column'))
-        self.assertFalse(hasattr(favorite, 'step_column'))
-        self.assertEqual(favorite.cellWidget(0, favorite.stock_column), None)
-        self.assertEqual(favorite.item(0, favorite.stock_column).text(), '123')
-        self.assertEqual(favorite.horizontalHeaderItem(1).text(), '商品编号')
-        self.assertEqual(favorite.horizontalHeaderItem(favorite.stock_column).text(), '库存')
-        for column in (1, 5, 6, 7):
-            self.assertTrue(centered_header(favorite, column))
-            self.assertTrue(centered(favorite, 0, column))
-        headers = [favorite.horizontalHeaderItem(c).text() for c in range(favorite.columnCount())]
-        self.assertNotIn('递增量', headers)
-        self.assertNotIn('小计', headers)
+        for table in (search, favorite):
+            self.assertFalse(hasattr(table, 'quantity_column'))
+            self.assertFalse(hasattr(table, 'step_column'))
+            self.assertIsNone(table.cellWidget(0, table.price_column))
+            self.assertIsNone(table.cellWidget(0, table.stock_column))
+            self.assertIsNone(table.cellWidget(0, table.status_column))
+            self.assertEqual(table.item(0, table.stock_column).text(), '123')
+            self.assertEqual(table.item(0, table.price_column).text(), '¥0.125')
+            self.assertEqual(table.horizontalHeaderItem(1).text(), '商品编号')
+            self.assertEqual(table.horizontalHeaderItem(table.stock_column).text(), '库存')
+            for column in (1, 5, 6, 7):
+                self.assertTrue(centered_header(table, column))
+                self.assertTrue(centered(table, 0, column))
+            headers = [table.horizontalHeaderItem(c).text() for c in range(table.columnCount())]
+            self.assertNotIn('数量', headers)
+            self.assertNotIn('递增量', headers)
+            self.assertNotIn('小计', headers)
+            self.assertNotIn('单价 / 梯度', headers)
 
         rows = [dict(key='1', part='C1', title='One', package='', image='', status='现货',
                      checked=False, price='1.25', total='2.50', quantity=2, minimum=1,
@@ -635,37 +634,27 @@ class CommerceUiTests(unittest.TestCase):
         self.assertIn('收藏完成 1 项', self.dialog.status.source_text())
         self.assertIn('重新登录', self.dialog.status.source_text())
 
-    def test_search_increment_typed_quantity_and_price_tiers_stay_in_sync(self):
-        rows = [dict(part='C1', title='One', min_quantity=5, quantity_step=5, stock=999, details_complete=True,
+    def test_search_and_favorite_rows_share_read_only_commerce_columns(self):
+        rows = [dict(part='C1', title='One', min_quantity=5, quantity_step=5, stock=999,
+                     purchase_status='available', details_complete=True,
                      price_tiers=[{'quantity': 5, 'end': 45, 'price': '1.2345'},
                                   {'quantity': 50, 'end': None, 'price': '0.99'}])]
         table = self.dialog.search_table
         self.dialog.append_row(table, rows[0])
-        spin, price = table.cellWidget(0, table.quantity_column), table.cellWidget(0, 5)
-        self.assertEqual(table.item(0, table.step_column).text(), '5')
-        self.assertEqual((spin.minimum(), spin.singleStep(), spin.value()), (5, 5, 5))
-        spin.stepUp(); self.assertEqual(spin.value(), 10)
-        spin.stepDown(); self.assertEqual(spin.value(), 5)
-        spin.lineEdit().setText('46'); spin.interpretText()
-        self.assertEqual(spin.value(), 50)
-        self.assertEqual(price.currentData(), 50)
-        self.assertIn('0.99', price.currentText())
-        self.assertIn('5–45', price.itemText(0))
-        price.setCurrentIndex(0); price.activated.emit(0)
-        self.assertEqual(price.currentData(), 50)  # Viewing a tier cannot override the actual price.
-        self.assertEqual(spin.value(), 50)
         self.dialog.append_row(self.dialog.favorite_table, rows[0])
-        favorite = self.dialog.favorite_table
-        self.assertFalse(hasattr(favorite, 'quantity_column'))
-        self.assertIsNone(favorite.cellWidget(0, favorite.stock_column))
-        self.assertEqual(favorite.item(0, favorite.stock_column).text(), '999')
-        self.assertEqual(favorite.item(0, favorite.price_column).text(), '¥1.2345')
-        spin.setValue(15)
-        self.assertEqual(self.dialog.purchase_quantities['C1'], 15)
-        self.assertEqual(price.currentData(), 5)
+        for target in (table, self.dialog.favorite_table):
+            self.assertFalse(hasattr(target, 'quantity_column'))
+            self.assertFalse(hasattr(target, 'step_column'))
+            self.assertIsNone(target.cellWidget(0, target.price_column))
+            self.assertIsNone(target.cellWidget(0, target.stock_column))
+            self.assertIsNone(target.cellWidget(0, target.status_column))
+            self.assertEqual(target.item(0, target.price_column).text(), '¥1.2345')
+            self.assertEqual(target.item(0, target.stock_column).text(), '999')
+            self.assertEqual(target.item(0, target.status_column).text(), '在售')
+        self.assertEqual(self.dialog.purchase_quantities['C1'], 5)
         self.dialog.make_product_menu(rows, table).actions()[2].trigger()
         self.wait(lambda: not self.dialog.cart_busy)
-        self.assertEqual(self.service.cart_adds[0]['productNumber'], ['15'])
+        self.assertEqual(self.service.cart_adds[0]['productNumber'], ['5'])
 
     def test_cart_increment_saves_physical_quantity_as_pack_count(self):
         self.service.cart_steps['C2040'] = 5
@@ -700,44 +689,32 @@ class CommerceUiTests(unittest.TestCase):
         spin.stepDown()
         self.assertEqual(spin.value(), 10)
 
-    def test_right_click_adds_inline_quantities_without_page_or_dialog(self):
+    def test_right_click_adds_default_order_quantities_without_page_or_dialog(self):
         from PySide6.QtWebEngineWidgets import QWebEngineView
         products = self.products(); table = self.dialog.search_table
-        table.cellWidget(0, table.quantity_column).setValue(25)
-        table.cellWidget(1, table.quantity_column).setValue(7)
         for row in range(2):
             table.item(row, 0).setCheckState(Qt.Checked)
         menu = self.dialog.make_product_menu(self.dialog.context_products(table, 0), table)
         menu.actions()[2].trigger(); menu.actions()[2].trigger()
         self.wait(lambda: not self.dialog.cart_busy)
-        self.assertEqual([r['productNumber'][0] for r in self.service.cart_adds], ['25', '7'])
+        self.assertEqual([r['productNumber'][0] for r in self.service.cart_adds], ['5', '1'])
         self.assertEqual(self.dialog.tabs.currentIndex(), 0)
         self.assertFalse(self.dialog.findChildren(QWebEngineView))
         self.assertFalse(hasattr(self.dialog, 'cart_dialog'))
 
-    def test_quantities_survive_page_changes_and_sync_favorites(self):
+    def test_stored_quantities_survive_page_changes_and_sync_favorites(self):
         rows = self.products(); table = self.dialog.search_table
-        table.cellWidget(0, table.quantity_column).setValue(30)
+        self.dialog.set_purchase_quantity('C1', 30)
         table.setRowCount(0)
         self.dialog.append_row(table, rows[0])
-        self.assertEqual(table.cellWidget(0, table.quantity_column).value(), 30)
         self.dialog.append_row(self.dialog.favorite_table, rows[0])
         favorite = self.dialog.favorite_table
         self.assertIsNone(favorite.cellWidget(0, favorite.stock_column))
         self.assertEqual(self.dialog.purchase_quantities['C1'], 30)
-        table.cellWidget(0, table.quantity_column).setValue(50)
+        self.dialog.set_purchase_quantity('C1', 50)
         self.assertEqual(self.dialog.purchase_quantities['C1'], 50)
-        self.assertEqual(table.cellWidget(0, table.quantity_column).value(), 50)
+        self.assertEqual(table.cellWidget(0, table.price_column), None)
         self.assertEqual(self.dialog.context_products(table, 0)[0]['part'], 'C1')
-
-    def test_add_commits_active_quantity_editor_without_opening_another_page(self):
-        rows = self.products(); table = self.dialog.search_table
-        editor = table.cellWidget(0, table.quantity_column)
-        editor.lineEdit().setText('37')
-        self.dialog.make_product_menu([rows[0]], table).actions()[2].trigger()
-        self.wait(lambda: not self.dialog.cart_busy)
-        self.assertEqual(self.service.cart_adds[0]['productNumber'], ['37'])
-        self.assertEqual(self.dialog.tabs.currentIndex(), 0)
 
     def test_partial_add_stops_without_replaying_prior_rows(self):
         rows = self.products() + [dict(part='C3', title='Three')]

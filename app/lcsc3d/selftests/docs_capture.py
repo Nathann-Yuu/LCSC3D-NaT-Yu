@@ -133,7 +133,8 @@ def start(window, destination):
                 state['phase'] = 'store-details'
             elif phase == 'store-details' and not dialog.searching and not dialog.has_jobs():
                 assert dialog.current_product and dialog.current_product['part'] == 'C499531'
-                assert dialog.search_table.cellWidget(0, 5).currentData() == 1
+                assert dialog.search_table.cellWidget(0, 5) is None
+                assert dialog.search_table.item(0, dialog.search_table.price_column).text() != '—'
                 capture(dialog, 'store-details')
                 dialog.search_table.item(0, 0).setCheckState(Qt.Checked)
                 dialog.import_button.click()

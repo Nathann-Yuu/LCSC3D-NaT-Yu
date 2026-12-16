@@ -103,19 +103,25 @@ def start(window, folder):
                 for product in rows:
                     dialog.append_row(dialog.search_table, product)
                 table = dialog.search_table
-                for row, amount in ((0, 5), (1, 20)):
+                assert not hasattr(table, 'quantity_column') and not hasattr(table, 'step_column')
+                headers = [table.horizontalHeaderItem(column).text() for column in range(table.columnCount())]
+                assert '数量' not in headers and '递增量' not in headers and '单价 / 梯度' not in headers
+                assert table.horizontalHeaderItem(1).text() == '商品编号'
+                assert table.horizontalHeaderItem(table.price_column).text() == '单价'
+                assert table.horizontalHeaderItem(table.stock_column).text() == '库存'
+                assert table.horizontalHeaderItem(table.status_column).text() == '状态'
+                for row in range(2):
+                    for column in (table.price_column, table.stock_column, table.status_column):
+                        assert table.cellWidget(row, column) is None
+                assert table.item(0, table.price_column).text() == '¥0.5'
+                assert table.item(1, table.price_column).text() == '—'
+                assert table.item(0, table.stock_column).text() == '—'
+                assert dialog.purchase_quantities['C2861386'] == 5
+                assert dialog.purchase_quantities['C507270'] == 10
+                report['read_only_search_table'] = True
+                report['default_purchase_quantities'] = True
+                for row in range(2):
                     table.item(row, 0).setCheckState(Qt.Checked)
-                    table.cellWidget(row, table.quantity_column).setValue(amount)
-                spin = table.cellWidget(0, table.quantity_column)
-                spin.lineEdit().setText('46'); spin.interpretText()
-                assert spin.value() == 50 and spin.singleStep() == 5
-                assert table.item(0, table.step_column).text() == '5'
-                price = table.cellWidget(0, 5)
-                assert price.currentData() == 50 and '0.40' in price.currentText()
-                price.setCurrentIndex(0); price.activated.emit(0)
-                assert price.currentData() == 50 and '5–45' in price.itemText(0)
-                spin.setValue(5)
-                report['quantity_increments_and_price_tiers'] = True
                 table.selectRow(0)
                 table.item(1, 0).setCheckState(Qt.Checked)
                 assert dialog.datasheet_button.isEnabled()
@@ -132,7 +138,7 @@ def start(window, folder):
                 menu.actions()[2].trigger(); menu.actions()[2].trigger()
                 state['mode'] = 'added'
             elif mode == 'added' and not dialog.cart_busy:
-                assert [row['productNumber'][0] for row in service.cart_adds] == ['5', '20']
+                assert [row['productNumber'][0] for row in service.cart_adds] == ['5', '10']
                 assert window._page_host.current_page() is dialog
                 assert not hasattr(dialog, 'cart_dialog')
                 assert not dialog.findChildren(QWebEngineView)
@@ -192,8 +198,9 @@ def start(window, folder):
                 assert panel.content.currentWidget() is panel.list_page and panel.table.currentRow() == 0
                 report['native_order_items_in_place'] = report['order_parts_to_download'] = True
                 dialog.tabs.setCurrentIndex(0)
-                assert dialog.search_table.cellWidget(0, dialog.search_table.quantity_column).value() == 5
-                report['quantity_preserved_between_tabs'] = True
+                assert dialog.search_table.cellWidget(0, dialog.search_table.price_column) is None
+                assert dialog.purchase_quantities['C2861386'] == 5
+                report['read_only_search_preserved_between_tabs'] = True
                 batch_products = (
                     dict(part='C20618009', title='OD1EL89CEIBXE6YLC-100M', details_complete=True),
                     dict(part='C5832372', title='FTC252012S2R2MBCA', details_complete=True,

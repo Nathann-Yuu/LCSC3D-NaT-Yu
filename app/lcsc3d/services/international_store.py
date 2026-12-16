@@ -3,8 +3,8 @@ import json
 from urllib.parse import urlsplit, urlencode
 
 from lcsc3d.core.app_settings import get_preferences
-from lcsc3d.services.store import (MemorySession, StoreClient, StoreError, PART, SEARCH_PAGE_SIZE,
-                   _PageData, text, public_url, quantity, decimal_number, check_cancelled)
+from lcsc3d.services.store import (MemorySession, StoreClient, StoreError, PART, SEARCH_PAGE_SIZES,
+                   SEARCH_PAGE_SIZE, _PageData, text, public_url, quantity, decimal_number, check_cancelled)
 
 HOME = 'https://www.lcsc.com'
 API = 'https://wmsc.lcsc.com'
@@ -100,9 +100,9 @@ class InternationalStoreClient:
         except (ValueError, KeyError, TypeError):
             raise StoreError('LCSC International has no readable details for this part. Open its product page or retry.') from None
 
-    def search_results_page(self, keyword, page=1, cancelled=None, *, catalog_id=None):
+    def search_results_page(self, keyword, page=1, cancelled=None, *, catalog_id=None, page_size=SEARCH_PAGE_SIZE):
         keyword = keyword.strip()[:160]
-        if not keyword or type(page) is not int or page < 1:
+        if not keyword or type(page) is not int or page < 1 or page_size not in SEARCH_PAGE_SIZES:
             raise StoreError('Enter a keyword and a valid page number.')
         if keyword not in self.discovery:
             result = self._json('/ftps/wm/search/v3/global', {'keyword': keyword}, cancelled)
@@ -113,41 +113,41 @@ class InternationalStoreClient:
             part = (result.get('tipProductDetailUrlVO') or {}).get('productCode', '')
             if page != 1:
                 raise StoreError('This search has only one page.')
-            return dict(items=[self.product(part, cancelled)], page=1, pages=1, total=1, size=SEARCH_PAGE_SIZE, categories=[])
+            return dict(items=[self.product(part, cancelled)], page=1, pages=1, total=1, size=page_size, categories=[])
         categories = sorted(categories_from(result.get('catalogVOS')), key=lambda c: -c['count'])
         if categories:
             selected = next((c for c in categories if c['id'] == catalog_id), categories[0])
             payload = {'keyword': '', 'globalKeyword': keyword, 'catalogIdList': [selected['id']],
                        'brandIdList': [], 'encapValueList': [], 'isStock': False, 'isOtherSuppliers': False,
                        'isAsianBrand': False, 'isDeals': False, 'isRohsCert': False, 'paramNameValueMap': {},
-                       'currentPage': page, 'pageSize': SEARCH_PAGE_SIZE}
+                       'currentPage': page, 'pageSize': page_size}
             if result.get('scene') == 'FULL_MATCH':
                 payload['scene'] = 'FULL_MATCH'
             values = self._json('/ftps/wm/product/query/list', payload, cancelled)
             total = quantity(values.get('actualTotalRow', values.get('totalRow')))
-            if values.get('currPage') != page or values.get('pageRow') != SEARCH_PAGE_SIZE or total is None:
+            if values.get('currPage') != page or values.get('pageRow') != page_size or total is None:
                 raise StoreError('The international catalog pagination changed. Please search again.')
             rows = values.get('dataList')
         elif result.get('productSearchResultVO') is not None:
-            values = self._json('/ftps/wm/search/v3/global', {'keyword': keyword, 'currentPage': page, 'pageSize': SEARCH_PAGE_SIZE}, cancelled)
+            values = self._json('/ftps/wm/search/v3/global', {'keyword': keyword, 'currentPage': page, 'pageSize': page_size}, cancelled)
             rows = (values.get('productSearchResultVO') or {}).get('productList')
             total = quantity(values.get('totalCount'))
         elif result.get('scene') == 'NO_RESULT' or result.get('totalCount') == 0:
             rows, total = [], 0
         else:
             raise StoreError('Please enter a part number or a more specific product keyword.')
-        if not isinstance(rows, list) or total is None or len(rows) > SEARCH_PAGE_SIZE:
+        if not isinstance(rows, list) or total is None or len(rows) > page_size:
             raise StoreError('The international catalog returned an incomplete page. Please retry.')
-        if not rows and total > (page - 1) * SEARCH_PAGE_SIZE:
+        if not rows and total > (page - 1) * page_size:
             raise StoreError('The international catalog returned an incomplete page. Please retry.')
-        pages = (total + SEARCH_PAGE_SIZE - 1) // SEARCH_PAGE_SIZE
+        pages = (total + page_size - 1) // page_size
         if page > max(1, pages):
             raise StoreError('This search page no longer exists. Please search again.')
         products = [international_product(row) for row in rows]
         if len({p['part'] for p in products}) != len(products):
             raise StoreError('The international catalog returned duplicate products. Please retry.')
         check_cancelled(cancelled)
-        return dict(items=products, total=total, page=page, pages=pages, size=SEARCH_PAGE_SIZE,
+        return dict(items=products, total=total, page=page, pages=pages, size=page_size,
                     categories=categories, catalog_id=selected['id'] if categories else None)
 
     def image(self, url, cancelled=None):

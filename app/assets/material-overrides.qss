@@ -206,7 +206,16 @@ QTableWidget#messagesTable QHeaderView::section { height:%(control_height)spx; p
 QFrame#storeToolbar { background:%(surface)s; border:1px solid %(border)s; border-radius:10px; }
 QLabel#storeMeta { color:%(muted)s; font-size:%(small_font_size)spx; }
 QComboBox#storeSelector, QLineEdit#storeFilter { min-width:160px; }
-QComboBox#storeSelector:focus, QLineEdit#storeFilter:focus { border:1px solid %(accent_ink)s; }
+QComboBox#pageSizeCombo { min-width:52px; padding:4px 8px; }
+QComboBox#storeSelector:focus, QLineEdit#storeFilter:focus, QComboBox#pageSizeCombo:focus { border:1px solid %(accent_ink)s; }
+QLabel#productTitle { font-size:%(section_font_size)spx; font-weight:700; }
+QLabel#detailKey { color:%(muted)s; font-size:%(small_font_size)spx; padding-top:1px; }
+QLabel#detailSection { font-size:%(section_font_size)spx; font-weight:600; }
+QLabel#detailBadge { color:%(error)s; background:%(error_soft)s; border-radius:8px; padding:2px 8px; font-size:%(small_font_size)spx; font-weight:600; }
+QFrame#detailDivider { background:%(border)s; border:0; }
+QTableWidget#parameterTable { background:%(surface)s; alternate-background-color:%(surface)s; border:1px solid %(border)s; border-radius:8px; gridline-color:%(border)s; }
+QTableWidget#parameterTable::item { padding:7px 8px; border:0; border-bottom:1px solid %(border)s; }
+QTableWidget#parameterTable QHeaderView::section { background:%(field)s; color:%(muted)s; font-weight:600; height:%(control_height)spx; padding:6px 8px; border:0; border-bottom:1px solid %(border)s; }
 QPushButton#compactButton { border-radius:6px; }
 QPushButton#compactButton[variant="primary"] { background:%(accent)s; color:%(on_accent)s; border:1px solid %(accent)s; font-weight:600; }
 QPushButton#compactButton[variant="primary"]:hover { background:%(accent_hover)s; color:%(on_accent_hover)s; }

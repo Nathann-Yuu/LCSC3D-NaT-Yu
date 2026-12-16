@@ -841,16 +841,23 @@ def start(window, destination):
                 report['row_thumbnails'] = 20
                 report['search_total'] = 75
                 report['search_pages'] = 4
-                first, second = dialog.search_table.cellWidget(0, 5), dialog.search_table.cellWidget(1, 5)
-                assert first.currentData() == 1 and second.currentData() == 5
-                assert '0.012345' in first.currentText()
-                assert dialog.search_table.item(0, 6).text() == '12,345'
-                assert dialog.search_table.item(1, 6).text() == '0'
-                assert dialog.search_table.item(2, 5).text() == '—' and dialog.search_table.item(2, 6).text() == '—'
-                dialog.search_table.cellWidget(0, dialog.search_table.quantity_column).setValue(100)
-                assert second.currentData() == 5
-                report['independent_price_tiers'] = True
-                report['minimum_order_tier'] = 5
+                table = dialog.search_table
+                assert not hasattr(table, 'quantity_column') and not hasattr(table, 'step_column')
+                headers = [table.horizontalHeaderItem(column).text() for column in range(table.columnCount())]
+                assert '数量' not in headers and '递增量' not in headers and '单价 / 梯度' not in headers
+                assert table.horizontalHeaderItem(1).text() == '商品编号'
+                assert table.horizontalHeaderItem(table.price_column).text() == '单价'
+                assert table.horizontalHeaderItem(table.stock_column).text() == '库存'
+                assert table.horizontalHeaderItem(table.status_column).text() == '状态'
+                for row in range(3):
+                    for column in (table.price_column, table.stock_column, table.status_column):
+                        assert table.cellWidget(row, column) is None
+                assert table.item(0, table.price_column).text() == '¥0.012345'
+                assert table.item(0, table.stock_column).text() == '12,345'
+                assert table.item(1, table.stock_column).text() == '0'
+                assert table.item(2, table.price_column).text() == '—' and table.item(2, table.stock_column).text() == '—'
+                assert dialog.purchase_quantities['C1000'] == 1 and dialog.purchase_quantities['C1001'] == 5
+                report['read_only_search_table'] = True
                 report['price_precision'] = True
                 report['stock_column'] = True
                 report['unknown_price_and_stock'] = True
@@ -870,8 +877,9 @@ def start(window, destination):
                 assert dialog.search_page == 1 and dialog.search_table.item(0, 0).checkState() == Qt.Checked
                 assert len(dialog.selected_items()) == 2
                 report['cross_page_selection'] = True
-                assert dialog.search_table.cellWidget(0, 5).currentData() == 100
-                report['price_tier_survives_paging'] = True
+                assert dialog.search_table.cellWidget(0, dialog.search_table.price_column) is None
+                assert dialog.search_table.item(0, dialog.search_table.price_column).text() == '¥0.012345'
+                report['read_only_table_survives_paging'] = True
                 dialog.grab().save(str(destination / '分页搜索与跨页勾选-离线验证.png'))
                 dialog.close()
                 dialog.deleteLater()
@@ -958,7 +966,8 @@ def start(window, destination):
                 label = dialog.product_description
                 assert label.height() >= label.heightForWidth(label.width())
                 assert dialog.parameters.rowHeight(12) > 60
-                assert dialog.parameters.viewport().height() >= dialog.parameters.verticalHeader().length()
+                assert all(table.viewport().height() >= table.verticalHeader().length()
+                           for table in dialog.parameters.tables)
                 report['full_description'] = True
                 report['wrapped_parameter_values'] = True
                 dialog.grab().save(str(destination / '长商品介绍-离线验证.png'))
@@ -1102,17 +1111,18 @@ def start_live(window, destination):
             elif state['phase'] == 'dcdc' and not dialog.searching and not dialog.has_jobs():
                 product = dialog.current_product
                 assert product and product['part'] == 'C499531' and product.get('details_complete')
-                combo = dialog.search_table.cellWidget(0, 5)
-                assert combo and combo.currentData() == 1 and combo.count() > 1
-                assert dialog.search_table.item(0, 6).text() != '—'
+                table = dialog.search_table
+                assert table.cellWidget(0, table.price_column) is None
+                price_text = table.item(0, table.price_column).text()
+                stock_text = table.item(0, table.stock_column).text()
+                assert price_text != '—' and stock_text != '—'
                 assert any(k == '功能特性' and '可调限流' in v for k, v in product['parameters'])
                 assert dialog.product_description.height() >= dialog.product_description.heightForWidth(dialog.product_description.width())
-                report['dcdc_commerce'] = {'part': product['part'], 'tiers': combo.count(),
-                    'default_quantity': combo.currentData(), 'stock': product.get('stock'),
+                report['dcdc_commerce'] = {'part': product['part'], 'price': price_text,
+                    'stock_text': stock_text, 'stock': product.get('stock'),
+                    'default_quantity': dialog.purchase_quantities[product['part']],
                     'description_length': len(product['description']), 'parameter_count': len(product['parameters'])}
-                dialog.search_table.cellWidget(0, dialog.search_table.quantity_column).setValue(product['price_tiers'][1]['quantity'])
-                assert combo.currentData() == product['price_tiers'][1]['quantity']
-                report['real_price_tier_switch'] = True
+                report['read_only_price_and_stock'] = True
                 dialog.account_label.setText('已登录 · 实网验证（账号信息已隐藏）')
                 state['phase'] = 'dcdc-description'
             elif state['phase'] == 'dcdc-description':

@@ -293,7 +293,7 @@ class ProductSummaryDelegate(QStyledItemDelegate):
 
     def refresh_rows(self):
         header = self.table.horizontalHeaderItem(self.column)
-        self.table.minimum_flexible_width = max(250, self.table.fontMetrics().height() * 16,
+        self.table.minimum_flexible_width = max(220, self.table.fontMetrics().height() * 15,
             self.table.fontMetrics().horizontalAdvance(header.text()) + 24 if header else 0)
         self.table.column_timer.start(0)
         self.table.verticalHeader().setDefaultSectionSize(self.row_height())

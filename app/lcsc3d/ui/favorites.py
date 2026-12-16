@@ -8,12 +8,12 @@ from collections import OrderedDict
 
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal, Slot, QEvent, QSize, QPersistentModelIndex, QItemSelectionModel
 from PySide6.QtGui import QCursor, QDesktopServices, QPixmap, QIcon
-from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QScrollArea, QSizePolicy, QSplitter, QVBoxLayout, QWidget, QStackedWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QScrollArea, QSizePolicy, QSplitter, QVBoxLayout, QWidget, QStackedWidget)
 from lcsc3d.ui.localized_widgets import (QCheckBox, QComboBox, QDialog, QLabel, QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QTabWidget)
 
 from lcsc3d.core.errors import Cancelled
 from lcsc3d.core.versions import APP_NAME
-from lcsc3d.services.store import (FAVORITES_URL, SEARCH_PAGE_SIZE, StoreClient, StoreError, SessionExpired,
+from lcsc3d.services.store import (FAVORITES_URL, SEARCH_PAGE_SIZES, SEARCH_PAGE_SIZE, StoreClient, StoreError, SessionExpired,
                    CaptchaRequired, is_favorites_url, normalize_items, original_image)
 from lcsc3d.services.store_session import SessionVault, MemoryOnlyVault
 from lcsc3d.services.international_store import catalog_client, HOME
@@ -25,7 +25,7 @@ from lcsc3d.ui.store_images import ImageGallery, ProductImage, HoverImagePreview
 from lcsc3d.services.store_diagnostics import record_request_error
 from lcsc3d.core.app_logging import (log_event, new_context, log_context, contextual, record_error, traced, safe_part)
 from lcsc3d.ui.commerce_actions import CommerceActions
-from lcsc3d.ui.commerce import QuantityInput, PriceTierBox, stock_text, unit_price_text
+from lcsc3d.ui.commerce import stock_text, unit_price_text
 from lcsc3d.services.commerce import purchase_rules_known
 from lcsc3d.ui.table_utils import CheckSelectionTable
 from lcsc3d.ui.catalog_actions import CatalogActions
@@ -35,7 +35,7 @@ from lcsc3d.ui.jobs import Jobs, RequestWorker
 from lcsc3d.ui.login_ui import LoginDialog
 
 
-THUMBNAIL_COLUMN = 9
+THUMBNAIL_COLUMN = 8
 
 
 class ProductTable(CheckSelectionTable):
@@ -179,25 +179,42 @@ class DetailLabel(QLabel):
 
 
 class ParameterTable(QTableWidget):
-    """Wrap every value and let the surrounding details area scroll the table."""
+    """Wrap every value; the two-column panel scrolls with the details area."""
     def __init__(self):
         super().__init__(0, 2)
-        self.setHorizontalHeaderLabels([ui_text('参数'), ui_text('数值')])
+        self.setObjectName('parameterTable')
+        self.setHorizontalHeaderLabels([ui_text('属性'), ui_text('参数值')])
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.setSelectionMode(QAbstractItemView.NoSelection)
+        self.setFocusPolicy(Qt.NoFocus)
         self.setWordWrap(True)
         self.setTextElideMode(Qt.ElideNone)
+        self.setShowGrid(False)
         self.verticalHeader().hide()
-        self.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        header = self.horizontalHeader()
+        header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        header.setMinimumSectionSize(52)
+        header.setSectionResizeMode(0, QHeaderView.Interactive)
+        header.setSectionResizeMode(1, QHeaderView.Stretch)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.reflow = QTimer(self)
         self.reflow.setSingleShot(True)
         self.reflow.timeout.connect(self.fit_rows)
-        self.horizontalHeader().sectionResized.connect(lambda *args: self.reflow.start(0))
+        header.sectionResized.connect(lambda *args: self.reflow.start(0))
+
+    def _fit_columns(self):
+        width = self.viewport().width()
+        if width <= 0:
+            return
+        first = max(64, min(round(width * 0.44), max(64, width - 72)))
+        if self.columnWidth(0) != first:
+            self.setColumnWidth(0, first)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if event.size().width() != event.oldSize().width():
+            self._fit_columns()
             self.reflow.start(0)
 
     def changeEvent(self, event):
@@ -206,10 +223,60 @@ class ParameterTable(QTableWidget):
             self.reflow.start(0)
 
     def fit_rows(self):
+        self._fit_columns()
         self.resizeRowsToContents()
         height = self.horizontalHeader().height() + self.verticalHeader().length() + 2 * self.frameWidth() + 2
         if self.height() != height:
             self.setFixedHeight(height)
+
+
+class ParameterPanel(QWidget):
+    """Side-by-side attribute/value tables matching the LCSC parameter layout."""
+    def __init__(self):
+        super().__init__()
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        self.tables = (ParameterTable(), ParameterTable())
+        for table in self.tables:
+            layout.addWidget(table, 1)
+        self.values = []
+
+    def set_parameters(self, params):
+        self.values = [(str(key), str(value)) for key, value in (params or [])]
+        half = (len(self.values) + 1) // 2
+        for table, rows in zip(self.tables, (self.values[:half], self.values[half:])):
+            table.setRowCount(len(rows))
+            for row, (key, value) in enumerate(rows):
+                for column, text in enumerate((key, value)):
+                    item = QTableWidgetItem(text)
+                    item.setToolTip(text)
+                    item.setTextAlignment(Qt.AlignLeft | Qt.AlignTop)
+                    table.setItem(row, column, item)
+            table.reflow.start(0)
+
+    def clear_parameters(self):
+        self.values = []
+        for table in self.tables:
+            table.setRowCount(0)
+            table.reflow.start(0)
+
+    def rowCount(self):
+        return len(self.values)
+
+    def _locate(self, row):
+        half = (len(self.values) + 1) // 2
+        if row < half:
+            return self.tables[0], row
+        return self.tables[1], row - half
+
+    def item(self, row, column):
+        table, local = self._locate(row)
+        return table.item(local, column) if 0 <= local < table.rowCount() else None
+
+    def rowHeight(self, row):
+        table, local = self._locate(row)
+        return table.rowHeight(local) if 0 <= local < table.rowCount() else 0
 
 
 class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
@@ -243,6 +310,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.collecting = False
         self.search_total, self.search_pages = 0, 0
         self.search_page = 0
+        self.search_page_size = SEARCH_PAGE_SIZE
         self.search_keyword = ''
         self.search_selected = {}
         self.thumbnail_cache = OrderedDict()
@@ -302,7 +370,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
             self.login_button.setParent(self)
             self.login_button.hide()
         layout.addLayout(account_row)
-        splitter = self.product_splitter = ColumnSplitter()
+        splitter = self.product_splitter = ColumnSplitter(0.64)
         self.tabs = QTabWidget()
         self.tabs.setObjectName('storeTabs')
         self.tabs.setDocumentMode(True)
@@ -363,14 +431,28 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         search_body.addWidget(self.search_table)
         results_layout.addWidget(search_card, 1)
         pagination = QHBoxLayout()
+        pagination.setSpacing(6)
+        self.page_size_label = plain_label(ui_text('每页'), 'storeMeta')
+        self.page_size_label.setWordWrap(False)
+        pagination.addWidget(self.page_size_label)
+        self.page_size_combo = QComboBox()
+        self.page_size_combo.setObjectName('pageSizeCombo')
+        self.page_size_combo.setFixedWidth(72)
+        for size in SEARCH_PAGE_SIZES:
+            self.page_size_combo.addItem(str(size), size)
+        self.page_size_combo.setCurrentIndex(max(0, self.page_size_combo.findData(self.search_page_size)))
+        self.page_size_combo.setToolTip(ui_text('设置每页显示的搜索结果数量'))
+        self.page_size_combo.currentIndexChanged.connect(self.change_page_size)
+        pagination.addWidget(self.page_size_combo)
+        self.page_size_suffix = plain_label(ui_text('个'), 'storeMeta')
+        self.page_size_suffix.setWordWrap(False)
+        pagination.addWidget(self.page_size_suffix)
+        pagination.addSpacing(8)
         self.pagination = PaginationBar()
         self.pagination.page_requested.connect(self.load_search_page)
         self.previous_page_button = self.pagination.previous
-        self.page_label = plain_label(ui_message('每页 {0} 个', SEARCH_PAGE_SIZE), 'muted')
-        self.page_label.setWordWrap(False)
-        pagination.addWidget(self.page_label)
-        pagination.addWidget(self.pagination, 1)
         self.next_page_button = self.pagination.next
+        pagination.addWidget(self.pagination, 1)
         results_layout.addLayout(pagination)
         self.tabs.addTab(search_panel, ui_text('搜索商品'))
         favorite_panel = QWidget()
@@ -413,16 +495,9 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         splitter.addWidget(self.tabs)
         inspector, detail = surface()
         self.inspector = inspector
-        inspector.setMinimumWidth(280)
-        detail.addWidget(plain_label(ui_text('商品详情'), 'section'))
-        self.image_label = ProductImage()
-        self.image_label.clicked.connect(self.open_gallery)
-        self.image_label.setFixedHeight(185)
-        self.image_label.setAlignment(Qt.AlignCenter)
-        self.image_label.setObjectName('productImage')
-
-        self.gallery_button = QPushButton(ui_text('查看商品原图'))
-        self.gallery_button.clicked.connect(self.open_gallery)
+        inspector.setMinimumWidth(360)
+        detail.setContentsMargins(14, 12, 14, 12)
+        detail.setSpacing(10)
 
         self.detail_scroll = QScrollArea()
         self.detail_scroll.setFrameShape(QFrame.NoFrame)
@@ -433,15 +508,87 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.detail_body = QVBoxLayout(content)
         self.detail_body.setContentsMargins(0, 0, 0, 0)
         self.detail_body.setSpacing(14)
-        self.detail_body.addWidget(self.image_label)
-        self.detail_body.addWidget(self.gallery_button)
-        self.product_title = DetailLabel(ui_text('选择一个元件'), 'section')
-        self.product_meta = DetailLabel('', 'muted')
+
+        hero = QWidget()
+        hero_layout = QHBoxLayout(hero)
+        hero_layout.setContentsMargins(0, 0, 0, 0)
+        hero_layout.setSpacing(12)
+        image_column = QWidget()
+        image_layout = QVBoxLayout(image_column)
+        image_layout.setContentsMargins(0, 0, 0, 0)
+        image_layout.setSpacing(8)
+        self.image_label = ProductImage()
+        self.image_label.clicked.connect(self.open_gallery)
+        self.image_label.setFixedSize(168, 168)
+        self.image_label.setAlignment(Qt.AlignCenter)
+        self.image_label.setObjectName('productImage')
+        image_layout.addWidget(self.image_label)
+        self.gallery_button = QPushButton(ui_text('查看商品原图'))
+        self.gallery_button.setObjectName('compactButton')
+        self.gallery_button.clicked.connect(self.open_gallery)
+        self.gallery_button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        image_layout.addWidget(self.gallery_button)
+        image_layout.addStretch(1)
+        hero_layout.addWidget(image_column, 0, Qt.AlignTop)
+
+        info = QVBoxLayout()
+        info.setContentsMargins(0, 0, 0, 0)
+        info.setSpacing(8)
+        title_row = QHBoxLayout()
+        title_row.setContentsMargins(0, 0, 0, 0)
+        title_row.setSpacing(6)
+        self.product_title = DetailLabel(ui_text('选择一个元件'), 'productTitle')
+        self.product_title.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        title_row.addWidget(self.product_title, 1)
+        self.status_badge = QLabel('')
+        self.status_badge.setObjectName('detailBadge')
+        self.status_badge.setTextFormat(Qt.PlainText)
+        self.status_badge.hide()
+        title_row.addWidget(self.status_badge, 0, Qt.AlignTop)
+        info.addLayout(title_row)
         self.product_description = DetailLabel('')
-        for label in (self.product_title, self.product_meta, self.product_description):
-            self.detail_body.addWidget(label)
-        self.parameters = ParameterTable()
+
+        fields = (
+            ('description', ui_text('描述'), self.product_description),
+            ('brand', ui_text('品牌名称'), DetailLabel('')),
+            ('part', ui_text('商品编号'), DetailLabel('')),
+            ('package', ui_text('商品封装'), DetailLabel('')),
+            ('category', ui_text('商品类别'), DetailLabel('')),
+            ('resources', ui_text('可用资源'), DetailLabel('')),
+        )
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(6)
+        grid.setColumnMinimumWidth(0, 58)
+        grid.setColumnStretch(1, 1)
+        self._info_labels = {}
+        for row, (key, label, value_label) in enumerate(fields):
+            key_label = plain_label(label, 'detailKey')
+            key_label.setWordWrap(False)
+            key_label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+            value_label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+            grid.addWidget(key_label, row, 0, Qt.AlignTop)
+            grid.addWidget(value_label, row, 1)
+            self._info_labels[key] = (key_label, value_label)
+        info.addLayout(grid)
+        info.addStretch(1)
+        hero_layout.addLayout(info, 1)
+        self.detail_body.addWidget(hero)
+
+        divider = QFrame()
+        divider.setObjectName('detailDivider')
+        divider.setFixedHeight(1)
+        self.detail_body.addWidget(divider)
+
+        self.parameter_title = plain_label(ui_text('商品参数'), 'detailSection')
+        self.parameter_title.setWordWrap(False)
+        self.detail_body.addWidget(self.parameter_title)
+        self.parameters = ParameterPanel()
         self.detail_body.addWidget(self.parameters)
+        self.parameter_empty = plain_label(ui_text('暂无商品参数'), 'muted')
+        self.detail_body.addWidget(self.parameter_empty)
+        self.parameter_empty.hide()
         self.detail_body.addStretch()
         self.detail_scroll.setWidget(content)
         detail.addWidget(self.detail_scroll, 1)
@@ -465,9 +612,9 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.detail_hint = plain_label(ui_text('资料来自立创商城。'), 'muted')
         detail.addWidget(self.detail_hint)
         splitter.addWidget(inspector)
-        splitter.setSizes([1000, 360])
+        splitter.setSizes([1000, 560])
         splitter.setStretchFactor(0, 3)
-        splitter.setStretchFactor(1, 1)
+        splitter.setStretchFactor(1, 2)
         layout.addWidget(splitter, 1)
         self.product_actions, actions = action_bar()
         self.select_button = QPushButton(ui_text('全选 / 取消'))
@@ -632,9 +779,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
             table.setColumnWidth(table.thumbnail_column, max(edge + 16, table.fontMetrics().horizontalAdvance(ui_text('图片')) + 16))
             row_height = max(row_height, edge + 12)
             table.verticalHeader().setDefaultSectionSize(row_height)
-            widths = (((0, 34), (1, 110), (3, 90), (4, 100), (5, 165), (6, 80), (7, 130), (8, 85))
-                      if table is self.search_table else
-                      ((0, 34), (1, 115), (3, 100), (4, 115), (5, 110), (6, 105), (7, 86)))
+            widths = ((0, 34), (1, 115), (3, 100), (4, 115), (5, 110), (6, 105), (7, 86))
             for column, width in widths:
                 if column < table.thumbnail_column:
                     title = table.horizontalHeaderItem(column).text()
@@ -642,12 +787,8 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
             table.column_timer.start(0)
 
     def make_table(self, search=False):
-        if search:
-            labels = ['', ui_text('商品编号'), ui_text('商品 / 简介'), ui_text('厂商'), ui_text('封装'),
-                      ui_text('单价 / 梯度'), ui_text('库存'), ui_text('数量'), ui_text('递增量'), ui_text('图片')]
-        else:
-            labels = ['', ui_text('商品编号'), ui_text('商品 / 简介'), ui_text('厂商'), ui_text('封装'),
-                      ui_text('单价'), ui_text('库存'), ui_text('状态'), ui_text('图片')]
+        labels = ['', ui_text('商品编号'), ui_text('商品 / 简介'), ui_text('厂商'), ui_text('封装'),
+                  ui_text('单价'), ui_text('库存'), ui_text('状态'), ui_text('图片')]
         table = ProductTable(0, len(labels))
         table.setHorizontalHeaderLabels(labels)
         table.summary_delegate = ProductSummaryDelegate(table)
@@ -657,11 +798,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         table.hideColumn(4)
         table.price_column = 5
         table.stock_column = 6
-        if search:
-            table.quantity_column = 7
-            table.step_column = 8
-        else:
-            table.status_column = 7
+        table.status_column = 7
         table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         table.setWordWrap(False)
         table.setShowGrid(False)
@@ -669,36 +806,23 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         table.verticalHeader().hide()
         table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
         table.setColumnWidth(0, 34)
-        table.setColumnWidth(1, 110 if search else 115)
+        table.setColumnWidth(1, 115)
         table.setColumnWidth(3, 100)
         table.setColumnWidth(4, 115)
         table.setObjectName('searchProducts' if search else 'favoriteProducts')
         table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         header = table.horizontalHeader()
-        if search:
-            table.setColumnWidth(5, 210)
-            table.setColumnWidth(6, 80)
-            table.setColumnWidth(table.quantity_column, 130)
-            table.setColumnWidth(table.step_column, 85)
-            # Stable data/price columns; visually place photos after checkboxes.
-            header.moveSection(table.thumbnail_column, 1)
-            header.moveSection(header.visualIndex(table.quantity_column), 4)
-            header.moveSection(header.visualIndex(table.step_column), 5)
-            header.moveSection(header.visualIndex(5), 6)
-            numeric_columns = (table.quantity_column, table.step_column, 5, 6)
-            width_columns = (0, 1, 3, 4, 5, 6)
-        else:
-            table.setColumnWidth(5, 110)
-            table.setColumnWidth(6, 105)
-            table.setColumnWidth(7, 86)
-            visual_order = [0, 8, 1, 2, 5, 6, 7, 3, 4]
-            for position, logical in enumerate(visual_order):
-                current = header.visualIndex(logical)
-                if current != position:
-                    header.moveSection(current, position)
-            numeric_columns = (1, 5, 6, 7)
-            width_columns = (0, 1, 3, 4, 5, 6, 7)
+        table.setColumnWidth(5, 110)
+        table.setColumnWidth(6, 105)
+        table.setColumnWidth(7, 86)
+        visual_order = [0, 8, 1, 2, 5, 6, 7, 3, 4]
+        for position, logical in enumerate(visual_order):
+            current = header.visualIndex(logical)
+            if current != position:
+                header.moveSection(current, position)
+        numeric_columns = (1, 5, 6, 7)
+        width_columns = (0, 1, 3, 4, 5, 6, 7)
         table.thumbnails_requested.connect(lambda: self.start_thumbnails(table))
         if self.international:
             for column in width_columns:
@@ -797,6 +921,24 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.search_pages = 0
         self.load_search_page(1)
 
+    def change_page_size(self, *args):
+        size = self.page_size_combo.currentData()
+        if size not in SEARCH_PAGE_SIZES or size == self.search_page_size:
+            return
+        if self.searching:
+            self.page_size_combo.blockSignals(True)
+            self.page_size_combo.setCurrentIndex(max(0, self.page_size_combo.findData(self.search_page_size)))
+            self.page_size_combo.blockSignals(False)
+            return
+        self.search_page_size = size
+        log_event('INFO', 'catalog.search_page_size', page_size=size, keyword_length=len(self.search_keyword))
+        self.search_page = 0
+        self.search_pages = 0
+        if self.search_keyword or self.catalog_filters.get('catalogIdFilter'):
+            self.load_search_page(1)
+        else:
+            self.update_pagination()
+
     def load_search_page(self, page):
         if not (self.search_keyword or self.catalog_filters.get('catalogIdFilter')) or page < 1 or self.searching:
             return
@@ -809,8 +951,10 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.update_count()
         self.update_pagination()
         client, keyword = self.catalog, self.search_keyword
-        extra = {'catalog_id': self.category_combo.currentData()} if self.international else {}
-        if not self.international and self.catalog_filters:
+        extra = {'page_size': self.search_page_size}
+        if self.international:
+            extra['catalog_id'] = self.category_combo.currentData()
+        elif self.catalog_filters:
             extra['filters'] = self.catalog_filters
         self.jobs.start('search', lambda stop, progress: client.search_results_page(keyword, page, stop, **extra),
                         self.search_loaded, self.search_failed)
@@ -854,6 +998,8 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
 
     def update_pagination(self):
         self.pagination.set_state(self.search_page, self.search_pages, self.searching)
+        if hasattr(self, 'page_size_combo'):
+            self.page_size_combo.setEnabled(not self.searching)
 
     def search_failed(self, error):
         self.searching = False
@@ -889,18 +1035,8 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         table.item(row, 1).setData(Qt.UserRole, product)
         table.part_indexes[product['part']] = QPersistentModelIndex(table.model().index(row, 1))
         self.update_commerce_cells(table, row, product)
-        minimum, step = self.set_purchase_rules(product)
-        if table is self.search_table:
-            spin = QuantityInput(self.purchase_quantities.get(product['part'], minimum), minimum, step=step)
-            self.purchase_quantities[product['part']] = spin.value()
-            spin.valueChanged.connect(lambda amount, part=product['part']: self.set_purchase_quantity(part, amount))
-            table.setCellWidget(row, table.quantity_column, spin)
-            step_cell = QTableWidgetItem(str(step))
-            step_cell.setTextAlignment(Qt.AlignCenter)
-            table.setItem(row, table.step_column, step_cell)
-            self.set_purchase_quantity(product['part'], spin.value())
-        else:
-            self.set_purchase_quantity(product['part'], self.purchase_quantities.get(product['part'], minimum))
+        minimum, _ = self.set_purchase_rules(product)
+        self.set_purchase_quantity(product['part'], self.purchase_quantities.get(product['part'], minimum))
         self.set_thumbnail(table, row, product)
         self.show_purchase_availability(table, row, product)
         table.blockSignals(was_blocked)
@@ -930,23 +1066,6 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         if self.purchase_quantities.get(part) != amount:
             log_event('DEBUG', 'store.purchase_quantity', part=safe_part(part), quantity=amount, increment=step)
         self.purchase_quantities[part] = amount
-        table = self.search_table
-        index = table.part_indexes.get(part)
-        if index is not None and index.isValid():
-            row = index.row()
-            if table.item(row, 1).text() == part:
-                spin = table.cellWidget(row, table.quantity_column)
-                if spin:
-                    blocked = spin.blockSignals(True)
-                    spin.set_rules(minimum, step); spin.setValue(amount)
-                    spin.blockSignals(blocked)
-                cell = table.item(row, table.step_column)
-                if cell:
-                    cell.setText(str(step) if self.purchase_rule_sources.get(part) else '—')
-                    cell.setToolTip('' if self.purchase_rule_sources.get(part) else ui_text('购买规则待核实，加购前自动检查。'))
-                price = table.cellWidget(row, 5)
-                if price:
-                    price.set_quantity(amount)
 
     def set_thumbnail(self, table, row, product):
         urls = product.get('thumbnails') or product.get('images') or [product.get('image', '')]
@@ -1068,15 +1187,6 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         unit = product.get('unit') or ui_text('个')
         centered(table.stock_column, stock_text(stock), ui_text('商城现货库存，单位：') + unit)
         tiers = product.get('price_tiers') or []
-        if table is self.search_table:
-            if not tiers:
-                table.removeCellWidget(row, 5)
-                centered(table.price_column, '—', ui_text('商城暂未提供可显示的价格。'))
-                return
-            combo = PriceTierBox(product)
-            combo.set_quantity(self.purchase_quantities.get(product['part'], product.get('min_quantity', 1)))
-            table.setCellWidget(row, table.price_column, combo)
-            return
         price = product.get('price')
         if not price and tiers:
             price = tiers[0].get('price')
@@ -1365,10 +1475,16 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.current_product = None
         self.pending_gallery_part = ''
         self.product_title.setText(ui_text('选择一个元件'))
-        self.product_meta.clear()
-        self.product_description.clear()
-        self.parameters.setRowCount(0)
-        self.parameters.reflow.start(0)
+        self.status_badge.clear()
+        self.status_badge.hide()
+        for key_label, value_label in self._info_labels.values():
+            key_label.hide()
+            value_label.clear()
+            value_label.hide()
+        self.parameters.clear_parameters()
+        self.parameters.hide()
+        self.parameter_title.hide()
+        self.parameter_empty.hide()
         self.detail_scroll.verticalScrollBar().setValue(0)
         self.image_label.clear()
         self.image_label.setText(ui_text('选择元件查看图片'))
@@ -1433,25 +1549,33 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
             self.pending_gallery_part = ''
             self.open_gallery()
 
+    def set_detail_field(self, key, value):
+        key_label, value_label = self._info_labels[key]
+        text = str(value or '').strip()
+        value_label.setText(text)
+        key_label.setVisible(bool(text))
+        value_label.setVisible(bool(text))
+
     def show_detail(self, product):
         self.jobs.cancel('image')
         self.current_product = product
         self.product_title.setText(product.get('title') or product['part'])
-        meta = [product['part'], product.get('manufacturer'), product.get('package'), product.get('category')]
-        if product.get('purchase_status') == 'unavailable':
-            meta.append(ui_text('已停售'))
+        stopped = product.get('purchase_status') == 'unavailable'
+        self.status_badge.setText(ui_text('已停售') if stopped else '')
+        self.status_badge.setVisible(stopped)
         resources = product.get('resources', {})
         available = [label for key, label in (('Symbol', ui_text('符号')), ('Footprint', ui_text('封装')), ('3D Model', ui_text('3D 模型'))) if resources.get(key)]
-        self.product_meta.setText(' · '.join(v for v in meta if v) + (ui_text('\n可用资源：') + ' / '.join(available) if available else ''))
-        self.product_description.setText(product.get('description', ''))
+        self.set_detail_field('description', product.get('description', ''))
+        self.set_detail_field('brand', product.get('manufacturer', ''))
+        self.set_detail_field('part', product.get('part', ''))
+        self.set_detail_field('package', product.get('package', ''))
+        self.set_detail_field('category', product.get('category', ''))
+        self.set_detail_field('resources', ' / '.join(available))
         params = product.get('parameters', [])
-        self.parameters.setRowCount(len(params))
-        for row, (key, value) in enumerate(params):
-            self.parameters.setItem(row, 0, QTableWidgetItem(key))
-            self.parameters.setItem(row, 1, QTableWidgetItem(value))
-            self.parameters.item(row, 0).setToolTip(key)
-            self.parameters.item(row, 1).setToolTip(value)
-        self.parameters.reflow.start(0)
+        self.parameters.set_parameters(params)
+        self.parameter_title.show()
+        self.parameters.setVisible(bool(params))
+        self.parameter_empty.setVisible(not params)
         self.datasheet_button.setEnabled(bool(product.get('datasheet')))
         self.store_button.setEnabled(bool(product.get('store_url')))
         images = product.get('images') or ([product['image']] if product.get('image') else [])

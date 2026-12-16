@@ -47,6 +47,7 @@ STORE_SEARCH_URL = 'https://so.szlcsc.com/query/product'
 FAVORITE_STATE_URL = 'https://member.szlcsc.com/select/product/favorite/v2'
 FAVORITE_TOGGLE_URL = 'https://member.szlcsc.com/async/favorite/add/dynamic'
 FAVORITE_CANCEL_URL = 'https://member.szlcsc.com/async/favorite/cancel'
+SEARCH_PAGE_SIZES = (10, 20, 50)
 SEARCH_PAGE_SIZE = 20
 USER_AGENT = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
               '(KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36')
@@ -1012,21 +1013,22 @@ class StoreClient:
         return search_page_products(result, page, category=not keyword)
 
     @traced('catalog.search_page', lambda self, keyword, page=1, cancelled=None, **kw: {'page': page, 'query_length': len(keyword)}, level='INFO')
-    def search_results_page(self, keyword, page=1, cancelled=None, *, filters=None):
-        """Read the native 30-result pages covering one software page."""
+    def search_results_page(self, keyword, page=1, cancelled=None, *, filters=None, page_size=SEARCH_PAGE_SIZE):
+        """Read native 30-result pages and slice them into the selected software page size."""
         keyword = keyword.strip()[:160]
-        if not (keyword or filters and filters.get('catalogIdFilter')) or not isinstance(page, int) or page < 1:
+        if (not (keyword or filters and filters.get('catalogIdFilter')) or not isinstance(page, int)
+                or page < 1 or page_size not in SEARCH_PAGE_SIZES):
             raise StoreError('请输入关键词和有效页码。')
-        start = (page - 1) * SEARCH_PAGE_SIZE
+        start = (page - 1) * page_size
         native_size = 30
         native_page = start // native_size + 1
         extra = {'filters': filters} if filters is not None else {}
         first = self.search_page(keyword, native_page, cancelled, **extra)
         total = first['total']
-        pages = (total + SEARCH_PAGE_SIZE - 1) // SEARCH_PAGE_SIZE
+        pages = (total + page_size - 1) // page_size
         if page > max(1, pages):
             raise StoreError('该搜索页已不存在，请重新搜索。')
-        count = min(SEARCH_PAGE_SIZE, max(0, total - start))
+        count = min(page_size, max(0, total - start))
         slots, fingerprints = [], set()
         current = first
         offset = start % native_size
@@ -1055,8 +1057,9 @@ class StoreClient:
         if exact and not (filters or {}).get('sortNumber'):
             products.sort(key=lambda p: (p['part'] != exact, p['title'].upper() != exact))
         check_cancelled(cancelled)
-        log_event('INFO', 'catalog.search_result', page=page, total=total, count=len(products), pages=pages)
-        return {'items': products, 'total': total, 'page': page, 'pages': pages, 'size': SEARCH_PAGE_SIZE,
+        log_event('INFO', 'catalog.search_result', page=page, total=total, count=len(products), pages=pages,
+                  page_size=page_size)
+        return {'items': products, 'total': total, 'page': page, 'pages': pages, 'size': page_size,
                 'facets': first.get('facets', [])}
 
     def search(self, keyword, cancelled=None):

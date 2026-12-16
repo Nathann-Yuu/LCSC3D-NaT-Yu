@@ -481,6 +481,17 @@ class InternationalCatalogTests(unittest.TestCase):
         self.assertTrue(all(json.loads(c.kwargs['data'])['pageSize'] == 20 for c in calls[1:]))
         self.assertTrue(all(c.kwargs['headers']['Referer'] == HOME + '/' for c in calls))
 
+    def test_international_page_size_uses_requested_ten_twenty_or_fifty(self):
+        discovery = self.discovery()
+        fifty = self.page(FIXTURE['search_rows'], total=52)
+        fifty['result']['pageRow'] = 50
+        client, session = self.client([discovery, fifty])
+        result = client.search_results_page('STM32', page_size=50)
+        self.assertEqual((result['size'], result['pages']), (50, 2))
+        self.assertEqual(json.loads(session.request.call_args_list[1].kwargs['data'])['pageSize'], 50)
+        with self.assertRaises(StoreError):
+            client.search_results_page('STM32', page_size=30)
+
     def test_bad_pagination_is_reported_instead_of_showing_a_wrong_page(self):
         client, _ = self.client([self.discovery(), self.page(FIXTURE['search_rows'], page=1)])
         with self.assertRaises(StoreError):

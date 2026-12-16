@@ -52,7 +52,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.5.9'
+VERSION = '2.6.0'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -2736,9 +2736,9 @@ class MainWindow(FramelessMainWindow):
             '2. 载入列表后自动查询型号，勾选需要下载的器件；可使用「全选」「反选」「删除已勾选器件」。删除只移除列表记录，保留已下载文件。<br>'
             '3. 选择保存目录和 3D 格式，点击「开始下载」，仅下载勾选的器件。<br>'
             '4. 载入列表后自动预览首个器件，单击其他器件即可切换预览。<br><br>'
-            '立创商城：按 C 编号、型号或关键词搜索，每页 20 个，翻页读取；勾选跨页保留，新搜索清空。<br>'
-            '搜索结果显示现货库存与人民币单价，每个商品独立选择价格梯度，默认 1+ 或最低起订量；翻页保留选择。<br>'
-            '商品介绍和参数自动换行，可在右侧文字详情区滚动阅读完整内容。<br>'
+            '立创商城：按 C 编号、型号或关键词搜索，每页数量可选 10 / 20 / 50 个，翻页读取；勾选跨页保留，新搜索清空。<br>'
+            '搜索结果表格与收藏、购物车统一：只读显示人民币单价、现货库存与状态，不提供数量输入框或递增量；加购按商品默认起订量提交，翻页保留选择和数量规则。<br>'
+            '右侧商品详情采用左图右信息、参数左右双栏布局，长文本自动换行并可滚动阅读完整内容。<br>'
             '顶部「账号登录」支持微信扫码、账号密码和手机验证码三种登录方式；服务端图片验证也在原生界面完成。<br>'
             '账号收藏：登录后获取收藏，搜索商品可收藏到账号，也可取消当前元件的收藏。'
             '搜索结果和账号收藏均可勾选加入下载列表，保留已有勾选与下载结果。'

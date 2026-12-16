@@ -32,12 +32,12 @@ def verify(exe, root):
     assert process.returncode == 0 and report['success'] and report['frozen'], report
     for flag in ('context_download_and_quantity_sync', 'inline_add_without_navigation', 'no_storefront_webview',
                  'native_cart_quantity_saved', 'external_cart_without_checkout', 'native_order_list',
-                 'quantity_increments_and_price_tiers',
+                 'read_only_search_table',
                  'batch_rejection_continues', 'per_item_cart_results',
                  'favorite_rules_checked_before_write',
                  'cart_product_photos', 'native_order_items_in_place', 'order_parts_to_download',
                  'native_catalog_and_filters', 'mcu_range_survives_refresh', 'order_product_photos', 'download_list_without_quantity',
-                 'quantity_preserved_between_tabs', 'logout_clears_account_tables',
+                 'read_only_search_preserved_between_tabs', 'logout_clears_account_tables',
                  'logs_package_and_continue_after_clear', 'single_native_window'):
         assert report[flag], flag
     assert {p.name for p in application.iterdir()} == {'LCSC3D.exe'}

@@ -325,11 +325,6 @@ class CommerceActions:
     def add_cart_products(self, products):
         if not products or self.cart_busy or not self.require_commerce_account():
             return
-        # Interpret any active search quantity editor before taking a snapshot for this write.
-        for index in range(self.search_table.rowCount()):
-            spin = self.search_table.cellWidget(index, self.search_table.quantity_column)
-            if spin is not None:
-                spin.interpretText()
         products = list({p['part']: dict(p) for p in products}.values())
         for product in products:
             if self.purchase_rule_sources.get(product['part']):
@@ -373,8 +368,7 @@ class CommerceActions:
                     table.item(index, 1).setData(Qt.UserRole, product)
                     if part in self.search_selected:
                         self.search_selected[part] = product
-                    if table is self.favorite_table:
-                        self.update_commerce_cells(table, index, product)
+                    self.update_commerce_cells(table, index, product)
                 if part in added_parts:
                     table.item(index, 0).setCheckState(Qt.Unchecked)
                 if part in stopped_parts:
@@ -383,8 +377,7 @@ class CommerceActions:
                     table.item(index, 1).setData(Qt.UserRole, product)
                     if part in self.search_selected:
                         self.search_selected[part] = product
-                    if table is self.favorite_table:
-                        self.update_commerce_cells(table, index, product)
+                    self.update_commerce_cells(table, index, product)
                     self.show_purchase_availability(table, index, product)
             table.blockSignals(False)
             table.sync_selection_from_checks()

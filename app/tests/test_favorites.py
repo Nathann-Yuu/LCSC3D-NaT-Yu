@@ -462,6 +462,19 @@ class StoreProtocolTests(unittest.TestCase):
             self.service.search_pages[('单片机', page)] = fixture_search(rows[(page-1)*30:page*30], page, len(rows))
         return rows
 
+    def test_page_size_slices_native_pages_for_ten_twenty_and_fifty(self):
+        rows = self.multi_page_search()
+        ten = self.client.search_results_page('单片机', page_size=10)
+        self.assertEqual([p['part'] for p in ten['items']], [part for part, _ in rows[:10]])
+        self.assertEqual((ten['pages'], ten['size']), (8, 10))
+        fifty_first = self.client.search_results_page('单片机', page_size=50)
+        fifty_last = self.client.search_results_page('单片机', 2, page_size=50)
+        self.assertEqual([p['part'] for p in fifty_first['items']], [part for part, _ in rows[:50]])
+        self.assertEqual([p['part'] for p in fifty_last['items']], [part for part, _ in rows[50:]])
+        self.assertEqual((fifty_last['pages'], fifty_last['size']), (2, 50))
+        with self.assertRaises(StoreError):
+            self.client.search_results_page('单片机', page_size=30)
+
     def test_twenty_result_pages_cover_native_page_boundaries_without_gaps(self):
         rows = self.multi_page_search()
         first = self.client.search_results_page('单片机')
@@ -926,47 +939,58 @@ class NativeStoreWindowTests(unittest.TestCase):
         self.assertEqual(self.dialog.search_table.item(0, 1).text(), 'C2')
         self.assertNotIn('old', self.dialog.thumbnail_cache)
 
-    def test_each_search_product_has_independent_precise_price_tiers_and_stock(self):
+    def test_search_rows_show_read_only_unit_price_stock_and_status_like_favorites(self):
         payload = fixture_search([('C2040', 'RP2040'), ('C2', 'Other')])
         payload['result']['searchResult']['productRecordList'][1]['productVO']['minBuyNumber'] = 5
         self.service.search_pages[('报价', 1)] = payload
         self.search_ready('报价')
         table = self.dialog.search_table
-        first, second = table.cellWidget(0, 5), table.cellWidget(1, 5)
-        self.assertEqual((first.currentData(), second.currentData()), (1, 5))
-        self.assertIn('0.012345', first.currentText())
-        self.assertEqual(table.item(0, 6).text(), '12,345')
-        count = len(self.service.requests)
-        table.cellWidget(0, table.quantity_column).setValue(100)
-        self.assertEqual((first.currentData(), second.currentData()), (100, 5))
-        self.assertEqual(len(self.service.requests), count)
+        for column in (table.price_column, table.stock_column, table.status_column):
+            self.assertIsNone(table.cellWidget(0, column))
+            self.assertIsNone(table.cellWidget(1, column))
+        self.assertEqual(table.item(0, table.price_column).text(), '¥0.012345')
+        self.assertEqual(table.item(0, table.stock_column).text(), '12,345')
+        self.assertEqual(table.item(0, table.status_column).text(), '—')
+        headers = [table.horizontalHeaderItem(column).text() for column in range(table.columnCount())]
+        self.assertNotIn('数量', headers)
+        self.assertNotIn('递增量', headers)
+        self.assertNotIn('单价 / 梯度', headers)
+        self.assertEqual(table.horizontalHeaderItem(1).text(), '商品编号')
+        self.assertEqual(table.horizontalHeaderItem(table.stock_column).text(), '库存')
+        self.assertEqual(self.dialog.purchase_quantities['C2040'], 1)
+        self.assertEqual(self.dialog.purchase_quantities['C2'], 5)
         self.assertEqual(table.item(0, 0).checkState(), Qt.Unchecked)
 
-    def test_quantity_driven_price_survives_pages_and_search_refresh(self):
+    def test_search_pages_keep_read_only_table_and_default_purchase_quantities(self):
         rows = [(f'C{1000+i}', f'MCU{i}') for i in range(75)]
         for page in range(1, 4):
             self.service.search_pages[('分页报价', page)] = fixture_search(rows[(page-1)*30:page*30], page, 75)
         self.search_ready('分页报价')
         table = self.dialog.search_table
-        table.cellWidget(0, table.quantity_column).setValue(100)
-        self.dialog.next_page_button.click()
-        self.wait_until(lambda: not self.dialog.searching and not self.dialog.has_jobs())
-        self.assertEqual(self.dialog.search_table.cellWidget(0, 5).currentData(), 1)
-        self.dialog.previous_page_button.click()
-        self.wait_until(lambda: not self.dialog.searching and not self.dialog.has_jobs())
-        self.assertEqual(self.dialog.search_table.cellWidget(0, 5).currentData(), 100)
+        self.assertEqual(self.dialog.purchase_quantities['C1000'], 1)
+        for button, page in ((self.dialog.next_page_button, 2), (self.dialog.previous_page_button, 1)):
+            button.click()
+            self.wait_until(lambda: not self.dialog.searching and self.dialog.search_page == page)
+            self.assertEqual(table.rowCount(), 20)
+            for column in (table.price_column, table.stock_column, table.status_column):
+                self.assertIsNone(table.cellWidget(0, column))
+        self.assertEqual(self.dialog.purchase_quantities['C1000'], 1)
         self.dialog.start_search()
         self.wait_until(lambda: not self.dialog.searching and not self.dialog.has_jobs())
-        self.assertEqual(self.dialog.search_table.cellWidget(0, 5).currentData(), 100)
+        self.assertEqual(table.rowCount(), 20)
+        self.assertIsNone(table.cellWidget(0, table.price_column))
 
     def test_unknown_search_price_and_stock_and_zero_stock_are_distinct(self):
         products = [{'part': 'C404', 'title': 'Unknown', 'details_complete': True},
                     {'part': 'C405', 'title': 'Out of stock', 'stock': 0, 'details_complete': True}]
         self.dialog.search_loaded({'items': products, 'page': 1, 'pages': 1, 'total': 2})
-        self.assertIsNone(self.dialog.search_table.cellWidget(0, 5))
-        self.assertEqual(self.dialog.search_table.item(0, 5).text(), '—')
-        self.assertEqual(self.dialog.search_table.item(0, 6).text(), '—')
-        self.assertEqual(self.dialog.search_table.item(1, 6).text(), '0')
+        table = self.dialog.search_table
+        self.assertIsNone(table.cellWidget(0, 5))
+        self.assertEqual(table.item(0, 5).text(), '—')
+        self.assertEqual(table.item(0, 6).text(), '—')
+        self.assertEqual(table.item(1, 6).text(), '0')
+        for column in (table.price_column, table.stock_column, table.status_column):
+            self.assertIsNone(table.cellWidget(0, column))
 
     def test_long_description_and_parameter_values_are_readable_in_details_scroll(self):
         self.dialog.resize(1180, 700)
@@ -981,7 +1005,8 @@ class NativeStoreWindowTests(unittest.TestCase):
         self.assertEqual(label.text(), description)
         self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()))
         self.assertEqual(self.dialog.parameters.item(12, 1).text(), feature)
-        self.assertGreaterEqual(self.dialog.parameters.viewport().height(), self.dialog.parameters.verticalHeader().length())
+        for table in self.dialog.parameters.tables:
+            self.assertGreaterEqual(table.viewport().height(), table.verticalHeader().length())
         self.dialog.detail_scroll.verticalScrollBar().setValue(self.dialog.detail_scroll.verticalScrollBar().maximum())
         self.app.processEvents()
         self.assertTrue(self.dialog.datasheet_button.isVisible())
@@ -1260,12 +1285,39 @@ class NativeStoreWindowTests(unittest.TestCase):
         self.assertFalse(self.dialog.search_selected)
         self.assertFalse(self.dialog.selected_items())
 
+    def test_page_size_combo_switches_between_ten_twenty_and_fifty_results(self):
+        rows = [(f'C{1000+i}', f'MCU{i}') for i in range(75)]
+        for page in range(1, 4):
+            self.service.search_pages[('分页大小', page)] = fixture_search(rows[(page-1)*30:page*30], page, 75)
+        self.search_ready('分页大小')
+        combo = self.dialog.page_size_combo
+        self.assertEqual([combo.itemText(i) for i in range(combo.count())], ['10', '20', '50'])
+        self.assertEqual(combo.currentData(), 20)
+        self.assertEqual(self.dialog.search_table.rowCount(), 20)
+        combo.setCurrentIndex(combo.findData(10))
+        self.wait_until(lambda: not self.dialog.searching and not self.dialog.has_jobs())
+        self.assertEqual(self.dialog.search_table.rowCount(), 10)
+        self.assertEqual(self.dialog.search_page, 1)
+        self.assertEqual(self.dialog.search_pages, 8)
+        self.assertEqual([p['part'] for p in self.dialog.search_items],
+                         [part for part, _ in rows[:10]])
+        combo.setCurrentIndex(combo.findData(50))
+        self.wait_until(lambda: not self.dialog.searching and not self.dialog.has_jobs())
+        self.assertEqual(self.dialog.search_table.rowCount(), 50)
+        self.assertEqual(self.dialog.search_pages, 2)
+        self.assertEqual([p['part'] for p in self.dialog.search_items],
+                         [part for part, _ in rows[:50]])
+        combo.setCurrentIndex(combo.findData(20))
+        self.wait_until(lambda: not self.dialog.searching and not self.dialog.has_jobs())
+        self.assertEqual(self.dialog.search_table.rowCount(), 20)
+        self.assertEqual(self.dialog.search_pages, 4)
+
     def test_stopped_page_navigation_keeps_existing_page_and_discards_late_response(self):
         release = threading.Event()
         self.dialog.search_keyword = 'test'
         self.dialog.search_loaded({'items':[{'part':'C2','title':'Kept','details_complete':True}], 'page':1,'total':75,'pages':2})
         self.dialog.search_table.item(0, 0).setCheckState(Qt.Checked)
-        def search(keyword, page, stop):
+        def search(keyword, page, stop, **kwargs):
             release.wait(3)
             return {'items':[{'part':'C3','title':'Late'}], 'page':2,'total':75,'pages':2}
         self.dialog.catalog.search_results_page = search
@@ -1541,11 +1593,11 @@ class NativeStoreWindowTests(unittest.TestCase):
     def test_old_search_response_cannot_replace_the_new_search(self):
         release = threading.Event()
         original = self.dialog.catalog.search_results_page
-        def search(keyword, page, stop):
+        def search(keyword, page, stop, **kwargs):
             if keyword == 'old':
                 release.wait(3)
                 return {'items':[{'part':'C1','title':'Old','parameters':[]}],'page':1,'total':1,'pages':1}
-            return original(keyword, page, stop)
+            return original(keyword, page, stop, **kwargs)
         self.dialog.catalog.search_results_page = search
         self.dialog.search_input.setText('old')
         self.dialog.start_search()
@@ -1590,7 +1642,7 @@ class NativeStoreWindowTests(unittest.TestCase):
 
     def test_parent_close_waits_for_cancelled_requests_to_finish(self):
         started, release = threading.Event(), threading.Event()
-        def search(keyword, page, stop):
+        def search(keyword, page, stop, **kwargs):
             started.set()
             release.wait(3)
             return {'items':[], 'page':1,'pages':0,'total':0}
