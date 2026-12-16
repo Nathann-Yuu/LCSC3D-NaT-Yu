@@ -6,22 +6,22 @@ import threading
 import time
 from collections import OrderedDict
 
-from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal, Slot, QEvent, QSize, QPersistentModelIndex
-from PySide6.QtGui import QDesktopServices, QPixmap, QIcon
+from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal, Slot, QEvent, QSize, QPersistentModelIndex, QItemSelectionModel
+from PySide6.QtGui import QCursor, QDesktopServices, QPixmap, QIcon
 from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QScrollArea, QSizePolicy, QSplitter, QVBoxLayout, QWidget, QStackedWidget)
 from lcsc3d.ui.localized_widgets import (QCheckBox, QComboBox, QDialog, QLabel, QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QTabWidget)
 
 from lcsc3d.core.errors import Cancelled
 from lcsc3d.core.versions import APP_NAME
 from lcsc3d.services.store import (FAVORITES_URL, SEARCH_PAGE_SIZE, StoreClient, StoreError, SessionExpired,
-                   CaptchaRequired, is_favorites_url, normalize_items)
+                   CaptchaRequired, is_favorites_url, normalize_items, original_image)
 from lcsc3d.services.store_session import SessionVault, MemoryOnlyVault
 from lcsc3d.services.international_store import catalog_client, HOME
 from lcsc3d.ui.app_theme import theme_manager
 from lcsc3d.ui.ui_components import IconButton, title_block, scroll_page, surface, ColumnSplitter
 from lcsc3d.ui.shell_ui import notify
 from shiboken6 import isValid
-from lcsc3d.ui.store_images import ImageGallery, ProductImage, load_search_thumbnails, fetch_photo, decode_photo
+from lcsc3d.ui.store_images import ImageGallery, ProductImage, HoverImagePreview, load_search_thumbnails, fetch_photo, decode_photo
 from lcsc3d.services.store_diagnostics import record_request_error
 from lcsc3d.core.app_logging import (log_event, new_context, log_context, contextual, record_error, traced, safe_part)
 from lcsc3d.ui.commerce_actions import CommerceActions
@@ -59,6 +59,76 @@ class ProductTable(CheckSelectionTable):
         if event.type() in (QEvent.Resize, QEvent.Show) and hasattr(self, 'thumbnail_timer'):
             self.thumbnail_timer.start(0)
         return super().viewportEvent(event)
+
+
+class ThumbnailHoverController(QObject):
+    """Show a floating product preview when hovering a thumbnail cell."""
+    def __init__(self, dialog, table):
+        super().__init__(table)
+        self.dialog = dialog
+        self.table = table
+        self.row = -1
+        self.url = ''
+        self.global_pos = None
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.setInterval(220)
+        self.timer.timeout.connect(self._show)
+        table.viewport().setMouseTracking(True)
+        table.viewport().installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        try:
+            table = self.table
+            if not isValid(table):
+                return False
+            if watched is table.viewport():
+                kind = event.type()
+                if kind == QEvent.MouseMove:
+                    if event.buttons() != Qt.NoButton:
+                        self._clear()
+                    else:
+                        self._hover(event.position().toPoint(), event.globalPosition().toPoint())
+                elif kind in (QEvent.Leave, QEvent.Hide, QEvent.Wheel):
+                    self._clear()
+                elif kind == QEvent.MouseButtonPress:
+                    self._clear()
+        except RuntimeError:
+            return False
+        return super().eventFilter(watched, event)
+
+    def _hover(self, pos, global_pos):
+        index = self.table.indexAt(pos)
+        if not index.isValid() or index.column() != self.table.thumbnail_column or self.table.isRowHidden(index.row()):
+            self._clear()
+            return
+        row = index.row()
+        cell = self.table.item(row, self.table.thumbnail_column)
+        url = cell.data(Qt.UserRole) if cell is not None else ''
+        if not url:
+            self._clear()
+            return
+        self.global_pos = global_pos
+        if url == self.url and row == self.row:
+            if self.dialog.hover_preview.isVisible():
+                self.dialog.position_hover_preview(global_pos)
+            return
+        self.row, self.url = row, url
+        self.timer.start()
+
+    def _show(self):
+        if self.row < 0 or not self.url or self.global_pos is None:
+            return
+        if self.dialog.hover_preview.isVisible() and self.dialog.hover_url == self.url:
+            return
+        self.dialog.show_hover_preview(self.table, self.row, self.url, self.global_pos)
+
+    def _clear(self):
+        if self.row < 0 and not self.url:
+            return
+        self.timer.stop()
+        self.row, self.url = -1, ''
+        self.dialog.hide_hover_preview()
 
 
 def plain_label(value='', role=None):
@@ -183,6 +253,13 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.thumbnail_cells = {}
         self.favorite_checked = set()
         self.galleries = []
+        self.hover_preview = None
+        self.hover_controllers = []
+        self.hover_url = ''
+        self.hover_source = ''
+        self.hover_caption = ''
+        self.hover_cache = OrderedDict()
+        self.hover_failed = set()
         self.items, self.search_items = {}, []
         self.current_product = None
         self.pending_gallery_part = ''
@@ -400,12 +477,17 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.select_button.setToolTip(str(ui_text('点击切换全选；Ctrl / Shift 点击行可多选')))
         self.select_button.clicked.connect(self.toggle_selection)
         actions.addWidget(self.select_button)
-        self.count = plain_label(ui_text('已勾选 0 / 0'), 'muted')
+        self.count = plain_label(ui_text('已选 0 / 0'), 'muted')
         actions.addWidget(self.count, 1)
         actions.addSpacing(10)
         self.preview_button = QPushButton(ui_text('预览选中元件'))
         self.preview_button.clicked.connect(self.preview_selected)
         actions.addWidget(self.preview_button)
+        self.favorite_remove_button = QPushButton(ui_text('取消收藏'))
+        self.favorite_remove_button.setProperty('variant', 'danger')
+        self.favorite_remove_button.clicked.connect(self.uncollect_selected)
+        self.favorite_remove_button.hide()
+        actions.addWidget(self.favorite_remove_button)
         self.cart_button = QPushButton(ui_text('添加到购物车'))
         self.cart_button.clicked.connect(lambda: self.add_cart_products(self.selected_items()))
         actions.addWidget(self.cart_button)
@@ -414,6 +496,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         actions.addWidget(self.import_button)
         layout.addWidget(self.product_actions)
         layout.addWidget(self.status)
+        self.setup_hover_preview()
         self.setup_catalog()
         self.clear_detail()
         self.update_count()
@@ -430,6 +513,102 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
 
         # A download can begin before the deferred storefront is first opened.
         self.set_import_enabled(self.import_enabled)
+
+    def setup_hover_preview(self):
+        if self.hover_controllers:
+            return
+        self.hover_preview = HoverImagePreview(self)
+        self.hover_preview.hide()
+        self.hover_controllers = [ThumbnailHoverController(self, table)
+                                  for table in (self.search_table, self.favorite_table, self.cart_panel.table)]
+
+    def show_hover_preview(self, table, row, url, global_pos):
+        if self.closing or self.hover_preview is None:
+            return
+        caption = ''
+        cell = table.item(row, 1) if 0 <= row < table.rowCount() else None
+        product = cell.data(Qt.UserRole) if cell is not None else None
+        if isinstance(product, dict):
+            caption = ' · '.join(value for value in (product.get('part'), product.get('title')) if value)
+        elif cell is not None:
+            caption = cell.text()
+        source_url = original_image(url) if isinstance(url, str) and url.startswith(('http://', 'https://')) else url
+        self.hover_url = url
+        self.hover_source = source_url
+        self.hover_caption = caption
+        if source_url in self.hover_cache:
+            self.hover_preview.set_pixmap(self.hover_cache[source_url], caption)
+            self.position_hover_preview(global_pos)
+            self.hover_preview.show()
+            self.hover_preview.raise_()
+            return
+        thumbnail = self.thumbnail_cache.get(url)
+        if thumbnail is not None and not thumbnail.isNull():
+            self.hover_preview.set_pixmap(QPixmap.fromImage(thumbnail), caption)
+        else:
+            self.hover_preview.set_loading(caption)
+        self.position_hover_preview(global_pos)
+        self.hover_preview.show()
+        self.hover_preview.raise_()
+        if source_url in self.hover_failed:
+            return
+        factory = self.factory
+        self.jobs.start('image-hover', lambda stop, progress: (source_url, fetch_photo(factory(), source_url, stop)),
+                        lambda result: self.hover_image_loaded(source_url, result),
+                        lambda error: self.hover_image_failed(source_url, error))
+
+    def position_hover_preview(self, global_pos):
+        preview = self.hover_preview
+        if preview is None:
+            return
+        local = self.mapFromGlobal(global_pos)
+        width, height = preview.width(), preview.height()
+        x = local.x() + 18
+        y = local.y() + 18
+        if x + width > self.width() - 8:
+            x = local.x() - width - 18
+        if y + height > self.height() - 8:
+            y = local.y() - height - 18
+        preview.move(max(8, min(x, max(8, self.width() - width - 8))),
+                     max(8, min(y, max(8, self.height() - height - 8))))
+
+    def hover_image_loaded(self, source_url, result):
+        if source_url != self.hover_source or self.closing:
+            return
+        photo = decode_photo(result[1] if isinstance(result, tuple) and len(result) > 1 else result)
+        if photo.image.isNull():
+            self.hover_image_failed(source_url, StoreError(ui_text('图片加载失败')))
+            return
+        pixmap = QPixmap.fromImage(photo.image)
+        self.hover_cache[source_url] = pixmap
+        self.hover_cache.move_to_end(source_url)
+        while len(self.hover_cache) > 12:
+            self.hover_cache.popitem(last=False)
+        self.hover_preview.set_pixmap(pixmap)
+        self.position_hover_preview(QCursor.pos())
+        self.hover_preview.show()
+        self.hover_preview.raise_()
+
+    def hover_image_failed(self, source_url, error):
+        if source_url != self.hover_source:
+            return
+        self.hover_failed.add(source_url)
+        if len(self.hover_failed) > 128:
+            self.hover_failed.pop()
+        if self.hover_cache.get(source_url) is None:
+            thumbnail = self.thumbnail_cache.get(self.hover_url)
+            if thumbnail is not None and not thumbnail.isNull():
+                self.hover_preview.set_pixmap(QPixmap.fromImage(thumbnail))
+            else:
+                self.hover_preview.set_error(self.hover_caption or ui_text('图片加载失败'))
+
+    def hide_hover_preview(self):
+        self.hover_url = ''
+        self.hover_source = ''
+        if self.hover_preview is not None:
+            self.hover_preview.hide()
+        if hasattr(self, 'jobs'):
+            self.jobs.cancel('image-hover')
 
     def show(self):
         self.setup_ui()
@@ -497,7 +676,6 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         table.horizontalHeader().moveSection(table.thumbnail_column, 1)
         table.horizontalHeader().moveSection(table.horizontalHeader().visualIndex(table.quantity_column), 4)
         table.horizontalHeader().moveSection(table.horizontalHeader().visualIndex(table.step_column), 5)
-        table.cellDoubleClicked.connect(lambda row, column: self.open_gallery() if column == table.thumbnail_column else None)
         table.thumbnails_requested.connect(lambda: self.start_thumbnails(table))
         if commercial:
             table.setColumnWidth(5, 210)
@@ -545,6 +723,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
     def tab_changed(self):
         if not hasattr(self, 'product_actions'):
             return
+        self.hide_hover_preview()
         self.commerce_tab_changed()
         self.category_button.setVisible(self.tabs.currentIndex() == 0 and not self.international)
         self.filter_button.setVisible(self.tabs.currentIndex() == 0 and not self.international)
@@ -634,6 +813,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         for product in self.search_items:
             self.append_row(self.search_table, product)
         self.search_table.blockSignals(False)
+        self.search_table.sync_selection_from_checks()
         self.start_thumbnails()
         self.search_hint.setText(ui_message('共 {0:,} 个搜索结果 · 本页 {1} 个元件。', self.search_total, len(self.search_items))
                                  if self.search_items else ui_text('没有找到匹配元件，请尝试其他型号或关键词。'))
@@ -642,7 +822,12 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         if self.tabs.currentIndex() == 0:
             self.clear_detail()
             if self.search_items:
-                self.search_table.selectRow(0)
+                self.focus_row(self.search_table, 0)
+
+    def focus_row(self, table, row):
+        index = table.model().index(row, 1) if table.model() is not None else None
+        if index is not None and index.isValid():
+            table.selectionModel().setCurrentIndex(index, QItemSelectionModel.NoUpdate)
 
     def update_pagination(self):
         self.pagination.set_state(self.search_page, self.search_pages, self.searching)
@@ -821,7 +1006,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
             cell.setData(Qt.UserRole + 1, False)
             return
         cell.setText('—' if image.isNull() else '')
-        cell.setToolTip(ui_text('图片加载失败') if image.isNull() else ui_text('双击查看商品原图'))
+        cell.setToolTip(ui_text('图片加载失败') if image.isNull() else ui_text('悬停查看商品大图'))
         if not image.isNull():
             icon = QIcon()
             pixmap = QPixmap.fromImage(image)
@@ -1024,6 +1209,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
                 self.items[product['part']] = product
                 self.append_row(self.favorite_table, product)
         self.start_thumbnails(self.favorite_table)
+        self.favorite_table.sync_selection_from_checks()
         self.favorite_hint.setText(ui_message('已获取 {0} 个元件 · 第 {1} 页', len(self.items), page))
         self.filter_favorites()
         self.update_collect_button()
@@ -1035,12 +1221,12 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.stop_button.hide()
         self.favorite_hint.setText(ui_message('账号收藏：{0} 个元件，共 {1} 页。', len(self.items), self.pages_read)
                                    if self.items else ui_text('该账号还没有收藏元件。'))
-        self.status.setText(ui_text('收藏获取完成，勾选元件后加入下载列表。'))
+        self.status.setText(ui_text('收藏获取完成，选中元件行后加入下载列表。'))
         self.save_session()
         self.update_count()
         self.update_collect_button()
         if self.items and self.tabs.currentIndex() == 1:
-            self.favorite_table.selectRow(0)
+            self.focus_row(self.favorite_table, 0)
 
     def favorites_failed(self, error):
         self.stop_read()
@@ -1086,10 +1272,10 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         visible = sum(not self.table.isRowHidden(row) for row in range(self.table.rowCount()))
         hint = ' · ' + ui_text('Ctrl / Shift 多选')
         if self.tabs.currentIndex() == 0:
-            page_checked = sum(self.search_table.item(row, 0).checkState() == Qt.Checked for row in range(self.search_table.rowCount()))
-            self.count.setText(ui_message('本页已勾选 {0} / {1} · 跨页共 {2} 个', page_checked, visible, count) + hint)
+            page_checked = sum(self.search_table.is_checked(row) for row in range(self.search_table.rowCount()))
+            self.count.setText(ui_message('本页已选 {0} / {1} · 跨页共 {2} 个', page_checked, visible, count) + hint)
         else:
-            self.count.setText(ui_message('已勾选 {0} / {1}', count, visible) + hint)
+            self.count.setText(ui_message('已选 {0} / {1}', count, visible) + hint)
         loading = self.busy if self.tabs.currentIndex() == 1 else self.searching
         browsing = self.tabs.currentIndex() == 0 and self.search_content.currentWidget() is not self.search_results
         loading = loading or browsing
@@ -1112,23 +1298,10 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
 
     def toggle_selection(self):
         rows = [row for row in range(self.table.rowCount()) if not self.table.isRowHidden(row)]
-        checked = not all(self.table.item(row, 0).checkState() == Qt.Checked for row in rows)
-        self.table.blockSignals(True)
-        for row in rows:
-            self.table.item(row, 0).setCheckState(Qt.Checked if checked else Qt.Unchecked)
-        self.table.blockSignals(False)
-        if self.tabs.currentIndex() == 0:
-            for row in rows:
-                product = self.table.item(row, 1).data(Qt.UserRole)
-                if checked:
-                    self.search_selected[product['part']] = product
-                else:
-                    self.search_selected.pop(product['part'], None)
-        else:
-            for row in rows:
-                part = self.table.item(row, 1).text()
-                (self.favorite_checked.add if checked else self.favorite_checked.discard)(part)
-        self.update_count()
+        if not rows:
+            return
+        checked = not all(self.table.is_checked(row) for row in rows)
+        self.table.set_checked_rows(rows, checked)
 
     def import_selected(self):
         if self.import_button.isEnabled():
@@ -1285,14 +1458,19 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
             self.collect_button.setEnabled(bool(product))
             self.collect_button.setToolTip('Open the international product page to manage your account favorite')
             self.uncollect_button.hide()
+            self.favorite_remove_button.hide()
             return
         known = bool(self.client.account and product and product['part'] in self.items)
+        available = bool(product and product.get('product_id')) and not self.collecting
         self.collect_button.setText(ui_text('正在收藏…') if self.collecting else ui_text('已在账号收藏') if known else ui_text('收藏到账号'))
-        self.collect_button.setEnabled(bool(product and product.get('product_id')) and not self.collecting and not known)
+        self.collect_button.setEnabled(available and not known)
         self.collect_button.setToolTip(ui_text('使用商城账号保存此商品') if self.client.account else ui_text('登录后可加入商城账号收藏'))
         self.uncollect_button.setVisible(self.tabs.currentIndex() == 1 or known)
-        self.uncollect_button.setEnabled(known and bool(product.get('product_id')) and not self.collecting and not self.busy)
+        self.uncollect_button.setEnabled(known and available and not self.busy)
         self.uncollect_button.setToolTip(ui_text('从商城账号收藏中移除此商品'))
+        self.favorite_remove_button.setVisible(self.tabs.currentIndex() == 1)
+        self.favorite_remove_button.setEnabled(known and available and not self.busy)
+        self.favorite_remove_button.setToolTip(ui_text('从商城账号收藏中移除此商品'))
 
     def collect_selected(self):
         if self.international:
@@ -1334,7 +1512,8 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
 
     def uncollect_selected(self):
         product = self.current_product
-        if not product or not self.uncollect_button.isEnabled() or self.collecting:
+        if (not product or self.collecting or self.busy or not self.client.account
+                or product['part'] not in self.items or not product.get('product_id')):
             return
         self.collecting = True
         self.update_collect_button()
@@ -1404,12 +1583,17 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         return bool(self.jobs.workers or self.login_dialog and self.login_dialog.jobs.workers
                     or any(g.jobs.workers for g in self.galleries))
 
+    def hideEvent(self, event):
+        self.hide_hover_preview()
+        super().hideEvent(event)
+
     def shutdown(self):
         if self.ui_ready:
             self.filter_timer.stop()
         if self.closing:
             return
         self.closing = True
+        self.hide_hover_preview()
         self.reset_commerce()
         self.jobs.cancel_all(except_channels=('save',))
         if not any(w.channel == 'save' and self.jobs.current(w) for w in self.jobs.workers):

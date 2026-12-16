@@ -124,15 +124,20 @@ class MaterialUiTests(unittest.TestCase):
         orders = store.orders_panel
         widgets = (store.search_input, store.filter_input, store.category_combo,
                    store.search_button, store.search_stop_button,
-                   cart.cart_combo, cart.group_combo, cart.new_cart_button, cart.new_group_button,
-                   cart.prompt_input, orders.keyword, orders.filter, orders.refresh)
+                   cart.cart_combo, cart.group_combo, cart.refresh,
+                   orders.keyword, orders.filter, orders.refresh)
         heights = {widget.sizeHint().height() for widget in widgets}
         self.assertEqual(len(heights), 1, [(widget.objectName(), widget.sizeHint().height()) for widget in widgets])
         store.tabs.setCurrentIndex(2)
         self.app.processEvents()
         self.assertEqual(cart.cart_combo.width(), cart.group_combo.width())
+        self.assertEqual(cart.cart_combo.geometry().x(), cart.group_combo.geometry().x())
+        self.assertEqual(cart.cart_label.geometry().x(), cart.group_label.geometry().x())
         self.assertEqual(cart.cart_combo.height(), cart.group_combo.height())
-        self.assertEqual(cart.cart_combo.height(), cart.new_cart_button.height())
+        self.assertEqual(cart.cart_combo.height(), cart.refresh.height())
+        for removed in ('new_cart_button', 'rename_cart_button', 'new_group_button',
+                        'move_group_button', 'manage_group_button'):
+            self.assertFalse(hasattr(cart, removed))
         w.open_messages()
         self.app.processEvents()
         page = w.messages_page

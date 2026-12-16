@@ -2,13 +2,13 @@
 from decimal import Decimal
 
 from PySide6.QtCore import Qt, Signal, QSize, QTimer, QSignalBlocker
-from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QSizePolicy,
+from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QSizePolicy,
                                QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
 from lcsc3d.core.i18n import text as tr, message as msg
 from lcsc3d.services.commerce import MAX_CART_QUANTITY
-from lcsc3d.ui.localized_widgets import (QCheckBox, QComboBox, QLabel, QLineEdit, QMenu,
-                                          QPushButton, QTableWidget, QTableWidgetItem)
+from lcsc3d.ui.localized_widgets import (QComboBox, QLabel, QLineEdit, QPushButton,
+                                          QTableWidget, QTableWidgetItem)
 from lcsc3d.ui.ui_components import surface
 from lcsc3d.ui.table_utils import FlexibleTable, native_table, table_cell
 from lcsc3d.ui.pagination import PaginationBar
@@ -97,15 +97,7 @@ class CartPanel(QWidget):
     remove_requested = Signal()
     download_requested = Signal(object)
     thumbnails_requested = Signal()
-    preview_requested = Signal(object)
     cart_selected = Signal(str)
-    cart_create_requested = Signal(str)
-    cart_rename_requested = Signal(str, str)
-    group_create_requested = Signal(str, bool)
-    group_rename_requested = Signal(str, str)
-    group_delete_requested = Signal(str, bool)
-    group_move_requested = Signal(str)
-    cart_move_requested = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -118,7 +110,6 @@ class CartPanel(QWidget):
         self.groups_enabled = True
         self.selected_cart = ''
         self._checked_keys = set()
-        self._prompt_callback = None
         self.loaded = False
         self.busy = False
         self.stale = False
@@ -131,85 +122,40 @@ class CartPanel(QWidget):
         toolbar_layout = QVBoxLayout(toolbar)
         toolbar_layout.setContentsMargins(12, 8, 12, 8)
         toolbar_layout.setSpacing(8)
-        cart_row = QHBoxLayout(); cart_row.setSpacing(8)
-        cart_row.addWidget(QLabel(tr('购物车')))
+        selectors = QGridLayout()
+        selectors.setContentsMargins(0, 0, 0, 0)
+        selectors.setHorizontalSpacing(8)
+        selectors.setVerticalSpacing(8)
+        self.cart_label = QLabel(tr('购物车'))
+        self.cart_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.cart_combo = QComboBox()
         self.cart_combo.setObjectName('storeSelector')
-        self.cart_combo.setMinimumWidth(190)
-        self.cart_combo.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        self.cart_combo.setFixedWidth(280)
+        self.cart_combo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.cart_combo.setToolTip(str(tr('切换立创商城的购物车')))
         self.cart_combo.activated.connect(self._cart_activated)
-        cart_row.addWidget(self.cart_combo)
-        self.new_cart_button = QPushButton(tr('新建购物车'))
-        self.new_cart_button.setObjectName('compactButton')
-        self.new_cart_button.clicked.connect(self.prompt_new_cart)
-        cart_row.addWidget(self.new_cart_button)
-        self.rename_cart_button = QPushButton(tr('重命名'))
-        self.rename_cart_button.setObjectName('compactButton')
-        self.rename_cart_button.clicked.connect(self.prompt_rename_cart)
-        cart_row.addWidget(self.rename_cart_button)
-        cart_row.addStretch(1)
+        selectors.addWidget(self.cart_label, 0, 0)
+        selectors.addWidget(self.cart_combo, 0, 1)
+        selectors.setColumnStretch(2, 1)
         self.refresh = QPushButton(tr('刷新购物车'))
         self.refresh.setObjectName('compactButton')
         self.refresh.clicked.connect(self.refresh_requested)
-        cart_row.addWidget(self.refresh)
-        toolbar_layout.addLayout(cart_row)
-
-        group_row = QHBoxLayout(); group_row.setSpacing(8)
+        selectors.addWidget(self.refresh, 0, 3, Qt.AlignRight)
         self.group_label = QLabel(tr('分组'))
-        group_row.addWidget(self.group_label)
+        self.group_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.group_combo = QComboBox()
         self.group_combo.setObjectName('storeSelector')
-        self.group_combo.setMinimumWidth(190)
+        self.group_combo.setFixedWidth(280)
+        self.group_combo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.group_combo.setToolTip(str(tr('按分组筛选购物车商品')))
         self.group_combo.currentIndexChanged.connect(self._group_filter_changed)
-        group_row.addWidget(self.group_combo)
-        self.new_group_button = QPushButton(tr('新建分组'))
-        self.new_group_button.setObjectName('compactButton')
-        self.new_group_button.clicked.connect(self.prompt_new_group)
-        group_row.addWidget(self.new_group_button)
-        self.move_group_button = QPushButton(tr('移入分组'))
-        self.move_group_button.setObjectName('compactButton')
-        self.move_group_button.setToolTip(str(tr('将所选商品移入已有分组')))
-        self.move_group_button.clicked.connect(self.show_move_group_menu)
-        group_row.addWidget(self.move_group_button)
-        self.manage_group_button = QPushButton(tr('管理分组'))
-        self.manage_group_button.setObjectName('compactButton')
-        self.manage_group_button.clicked.connect(self.show_manage_group_menu)
-        group_row.addWidget(self.manage_group_button)
-        group_row.addStretch(1)
+        selectors.addWidget(self.group_label, 1, 0)
+        selectors.addWidget(self.group_combo, 1, 1)
         self.selection_hint = QLabel(tr('Ctrl / Shift 可多选'))
         self.selection_hint.setObjectName('selectionHint')
-        group_row.addWidget(self.selection_hint)
-        toolbar_layout.addLayout(group_row)
-
-        self.prompt_bar = QWidget()
-        prompt_row = QHBoxLayout(self.prompt_bar)
-        prompt_row.setContentsMargins(0, 0, 0, 0)
-        prompt_row.setSpacing(8)
-        self.prompt_label = QLabel('')
-        self.prompt_label.setObjectName('cardHeading')
-        prompt_row.addWidget(self.prompt_label)
-        self.prompt_input = QLineEdit()
-        self.prompt_input.setObjectName('storeFilter')
-        self.prompt_input.setMinimumWidth(220)
-        self.prompt_input.setMaximumWidth(520)
-        self.prompt_input.returnPressed.connect(self._submit_prompt)
-        prompt_row.addWidget(self.prompt_input, 1)
-        self.prompt_move = QCheckBox(tr('将已选商品移入'))
-        self.prompt_move.hide()
-        prompt_row.addWidget(self.prompt_move)
-        self.prompt_ok = QPushButton(tr('确定'))
-        self.prompt_ok.setObjectName('compactButton')
-        self.prompt_ok.setProperty('variant', 'primary')
-        self.prompt_ok.clicked.connect(self._submit_prompt)
-        prompt_row.addWidget(self.prompt_ok)
-        self.prompt_cancel = QPushButton(tr('取消'))
-        self.prompt_cancel.setObjectName('compactButton')
-        self.prompt_cancel.clicked.connect(self.hide_prompt)
-        prompt_row.addWidget(self.prompt_cancel)
-        self.prompt_bar.hide()
-        toolbar_layout.addWidget(self.prompt_bar)
+        self.selection_hint.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        selectors.addWidget(self.selection_hint, 1, 3)
+        toolbar_layout.addLayout(selectors)
 
         self.hint = QLabel(tr('登录后读取购物车，可直接修改数量。'))
         self.hint.setObjectName('storeMeta'); self.hint.setWordWrap(True)
@@ -227,8 +173,6 @@ class CartPanel(QWidget):
         self.table.setIconSize(QSize(48, 48))
         self.table.setColumnWidth(9, 76)
         self.table.verticalScrollBar().valueChanged.connect(lambda _: self.thumbnails_requested.emit())
-        self.table.cellDoubleClicked.connect(lambda row, col: self.preview_requested.emit(self.rows[row])
-            if col == self.table.thumbnail_column and 0 <= row < len(self.rows) and self.rows[row]['image'] else None)
         for column, width in ((0, 34), (1, 110), (3, 120), (4, 110), (5, 136), (6, 105), (7, 86), (8, 78)):
             self.table.setColumnWidth(column, width)
         visual_order = [0, 9, 1, 2, 4, 5, 6, 8, 7, 3]
@@ -270,7 +214,6 @@ class CartPanel(QWidget):
         code = self.cart_combo.itemData(index)
         if isinstance(code, str) and code and code != self.selected_cart:
             self.selected_cart = code
-            self.hide_prompt()
             self.cart_selected.emit(code)
 
     def show_carts(self, carts, selected=''):
@@ -289,10 +232,7 @@ class CartPanel(QWidget):
             self.cart_combo.addItem(label, cart.get('code'))
         self.cart_combo.setCurrentIndex(max(0, self.cart_combo.findData(selected)))
         self.cart_combo.blockSignals(False)
-        current = self.current_cart()
-        can_rename = bool(current and not current.get('is_default'))
-        self.rename_cart_button.setEnabled(can_rename and not self.busy)
-        self.rename_cart_button.setToolTip('' if can_rename else str(tr('默认购物车不能重命名')))
+        self.cart_combo.setEnabled(not self.busy and bool(self.carts))
 
     def current_cart(self):
         return next((cart for cart in self.carts if cart.get('code') == self.selected_cart), None)
@@ -328,12 +268,10 @@ class CartPanel(QWidget):
         index = self.group_combo.findData(current)
         self.group_combo.setCurrentIndex(index if index >= 0 else 0)
         self.group_combo.blockSignals(False)
-        self.new_group_button.setEnabled(not self.busy)
-        self.manage_group_button.setEnabled(not self.busy)
-        self._update_group_actions()
+        self.group_combo.setEnabled(not self.busy)
 
     def _group_filter_changed(self, *_):
-        self._checked_keys = {row['key'] for row in self.selected_rows()}
+        self._sync_checked_keys()
         self._render_rows()
 
     def _filtered_rows(self):
@@ -345,119 +283,6 @@ class CartPanel(QWidget):
             return [row for row in self.all_rows if not row.get('group_id') or str(row.get('group_id')) not in known]
         group_id = current.removeprefix('group:')
         return [row for row in self.all_rows if str(row.get('group_id') or '') == group_id]
-
-    # Inline naming prompt (keeps the single-window flow) ----------------------------
-    def ask_text(self, label, placeholder, initial, callback, *, max_length=20, move_option=False):
-        self.prompt_label.setText(label)
-        self.prompt_input.setPlaceholderText(placeholder)
-        self.prompt_input.setMaxLength(max_length)
-        self.prompt_input.setText(initial)
-        self.prompt_move.setVisible(move_option)
-        self.prompt_move.setChecked(False)
-        self._prompt_callback = callback
-        self.prompt_bar.show()
-        self.prompt_input.setFocus()
-        self.prompt_input.selectAll()
-
-    def hide_prompt(self):
-        self._prompt_callback = None
-        self.prompt_bar.hide()
-        self.prompt_input.clear()
-
-    def _submit_prompt(self):
-        callback = self._prompt_callback
-        value = self.prompt_input.text().strip()
-        if callback is not None:
-            callback(value, self.prompt_move.isChecked())
-        self.hide_prompt()
-
-    def prompt_new_cart(self):
-        if self.busy:
-            return
-        self.ask_text(tr('新建购物车'), tr('输入 2–15 个字符的名称'), '',
-                      lambda name, _move: self.cart_create_requested.emit(name), max_length=15)
-
-    def prompt_rename_cart(self):
-        cart = self.current_cart()
-        if self.busy or not cart or cart.get('is_default'):
-            return
-        self.ask_text(tr('重命名购物车'), tr('输入 2–15 个字符的名称'), cart.get('name', ''),
-                      lambda name, _move: self.cart_rename_requested.emit(cart['code'], name), max_length=15)
-
-    def prompt_new_group(self):
-        if self.busy:
-            return
-        self.ask_text(tr('新建分组'), tr('输入 1–20 个字符的分组名称'), '',
-                      lambda name, move: self.group_create_requested.emit(name, move),
-                      max_length=20, move_option=bool(self.selected_rows()))
-
-    def _current_group_id(self):
-        data = self.group_combo.currentData() if self.group_combo.count() else ''
-        if isinstance(data, str) and data.startswith('group:'):
-            return data.removeprefix('group:')
-        return ''
-
-    def _custom_groups(self):
-        return [group for group in self.item_groups if group.get('id')]
-
-    def _update_group_actions(self):
-        selected = len(self.selected_rows())
-        groups = self._custom_groups()
-        busy = self.busy
-        self.move_group_button.setEnabled(not busy and bool(selected) and bool(groups))
-        self.move_group_button.setToolTip(str(tr('将所选商品移入已有分组')) if groups else str(tr('请先新建分组')))
-        self.new_group_button.setEnabled(not busy)
-        self.manage_group_button.setEnabled(not busy)
-        self.select.setEnabled(not busy and bool(self.rows))
-        self.remove.setEnabled(not busy and not self.stale and bool(selected))
-        self.download.setEnabled(not busy and self.import_enabled and bool(selected))
-
-    def show_move_group_menu(self):
-        if not self.move_group_button.isEnabled():
-            return
-        menu = QMenu(self)
-        for group in self._custom_groups():
-            action = menu.addAction(group.get('name') or group['id'])
-            action.triggered.connect(lambda _checked=False, group_id=group['id']: self.group_move_requested.emit(group_id))
-        menu.addSeparator()
-        action = menu.addAction(tr('新建分组并移入…'))
-        action.triggered.connect(self.prompt_new_group)
-        try:
-            menu.exec(self.move_group_button.mapToGlobal(self.move_group_button.rect().bottomLeft()))
-        finally:
-            menu.deleteLater()
-
-    def show_manage_group_menu(self):
-        if not self.manage_group_button.isEnabled():
-            return
-        group_id = self._current_group_id()
-        menu = QMenu(self)
-        rename = menu.addAction(tr('重命名当前分组'))
-        rename.setEnabled(bool(group_id))
-        group = next((item for item in self._custom_groups() if item['id'] == group_id), None)
-        rename.triggered.connect(lambda: self.ask_text(
-            tr('重命名分组'), tr('输入 1–20 个字符的分组名称'), (group or {}).get('name', ''),
-            lambda name, _move: self.group_rename_requested.emit(group_id, name), max_length=20))
-        keep = menu.addAction(tr('删除分组（保留商品）'))
-        keep.setEnabled(bool(group_id))
-        keep.triggered.connect(lambda: self.group_delete_requested.emit(group_id, False))
-        remove = menu.addAction(tr('删除分组并移除其中商品'))
-        remove.setEnabled(bool(group_id))
-        remove.triggered.connect(lambda: self.group_delete_requested.emit(group_id, True))
-        other_carts = [cart for cart in self.carts if cart.get('code') != self.selected_cart]
-        if other_carts:
-            menu.addSeparator()
-            header = menu.addAction(tr('将所选移入其他购物车'))
-            header.setEnabled(False)
-            has_selection = bool(self.selected_rows())
-            for cart in other_carts:
-                action = menu.addAction(cart.get('name') or cart.get('code'))
-                action.setEnabled(has_selection)
-                action.triggered.connect(lambda _checked=False, code=cart.get('code'): self.cart_move_requested.emit(code))
-        try:
-            menu.exec(self.manage_group_button.mapToGlobal(self.manage_group_button.rect().bottomLeft()))
-        finally:
-            menu.deleteLater()
 
     # Rows and selection -------------------------------------------------------------
     def selected_rows(self):
@@ -534,6 +359,7 @@ class CartPanel(QWidget):
                 self.table.setCellWidget(index, 5, spin)
         finally:
             self.table.blockSignals(False)
+        self.table.sync_selection_from_checks()
         self.loaded = True; self.stale = self.uncertain = False
         if rows:
             self.hint.setText(msg('共 {0} 项 · 修改数量自动保存，可跳转到浏览器购物车。', len(self.all_rows)))
@@ -544,32 +370,19 @@ class CartPanel(QWidget):
         self.set_busy(False)
 
     def toggle_selection(self):
-        rows = range(self.table.rowCount())
+        rows = list(range(self.table.rowCount()))
+        if not rows:
+            return
         checked = len(self.selected_rows()) != len(self.rows)
-        with QSignalBlocker(self.table):
-            for index in rows:
-                item = self.table.item(index, 0)
-                if item is not None:
-                    item.setCheckState(Qt.Checked if checked else Qt.Unchecked)
-        self._sync_checked_keys()
-        self.update_summary()
+        self.table.set_checked_rows(rows, checked)
 
     def set_busy(self, value):
         self.busy = value
         self.table.setEnabled(not value)
         self.refresh.setEnabled(not value)
         self.cart_combo.setEnabled(not value and bool(self.carts))
-        self.new_cart_button.setEnabled(not value and bool(self.carts))
         self.group_combo.setEnabled(not value)
-        self._refresh_cart_controls()
-        self._update_group_actions()
-
-    def _refresh_cart_controls(self):
-        current = self.current_cart()
-        can_rename = bool(current and not current.get('is_default'))
-        self.rename_cart_button.setEnabled(can_rename and not self.busy)
-        self.cart_combo.setEnabled(not self.busy and bool(self.carts))
-        self.new_cart_button.setEnabled(not self.busy and bool(self.carts))
+        self.update_summary()
 
     def update_summary(self):
         selected = self.selected_rows()
@@ -583,13 +396,11 @@ class CartPanel(QWidget):
         self.remove.setEnabled(bool(selected) and not busy and not self.stale)
         self.download.setEnabled(bool(selected) and not busy and self.import_enabled)
         self.select.setEnabled(not busy and bool(self.rows))
-        self._update_group_actions()
 
     def clear(self):
         self.rows = []; self.all_rows = []; self.carts = []
         self.item_groups = []; self.selected_cart = ''; self._checked_keys = set()
         self.loaded = False; self.stale = self.uncertain = False
-        self.hide_prompt()
         self.cart_combo.blockSignals(True)
         self.cart_combo.clear()
         self.cart_combo.blockSignals(False)

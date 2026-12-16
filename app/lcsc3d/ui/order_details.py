@@ -111,6 +111,7 @@ class OrderDetailPanel(QWidget):
             photo.setData(Qt.UserRole, row.get('image') or ('lcsc-part:' + row['part'] if row.get('part') else ''))
             self.table.setItem(index, self.table.thumbnail_column, photo)
         self.table.blockSignals(False)
+        self.table.sync_selection_from_checks()
         self.loaded = True
         self.refresh.setEnabled(True)
         self.hint.setText(msg('共 {0} 项 · 勾选器件可加入下载列表。', len(self.rows)) if self.rows else tr('订单暂无商品明细。'))
@@ -140,13 +141,11 @@ class OrderDetailPanel(QWidget):
                 and self.table.item(index, 0).checkState() == Qt.Checked]
 
     def toggle_selection(self):
-        selected = len(self.selected_rows())
-        checked = selected != sum(row['downloadable'] for row in self.rows)
-        self.table.blockSignals(True)
-        for index, row in enumerate(self.rows):
-            if row['downloadable']:
-                self.table.item(index, 0).setCheckState(Qt.Checked if checked else Qt.Unchecked)
-        self.table.blockSignals(False); self.update_actions()
+        rows = [index for index, row in enumerate(self.rows) if row['downloadable']]
+        if not rows:
+            return
+        checked = not all(self.table.is_checked(index) for index in rows)
+        self.table.set_checked_rows(rows, checked)
 
     def update_actions(self):
         self.select.setEnabled(self.loaded and any(row['downloadable'] for row in self.rows))

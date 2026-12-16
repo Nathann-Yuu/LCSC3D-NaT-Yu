@@ -744,11 +744,17 @@ class NativeStoreWindowTests(unittest.TestCase):
         self.assertEqual([p['part'] for p in self.dialog.selected_items()], ['C163691'])
         self.dialog.filter_input.clear()
         point = table.visualItemRect(table.item(0, table.thumbnail_column)).center()
-        QTest.mouseClick(table.viewport(), Qt.LeftButton, pos=point)
-        QTest.mouseDClick(table.viewport(), Qt.LeftButton, pos=point)
-        self.wait_until(lambda: self.dialog.galleries and self.dialog.galleries[0].view.photo)
-        self.assertEqual(self.dialog.galleries[0].part, 'C2040')
+        controller = next(c for c in self.dialog.hover_controllers if c.table is table)
+        controller._hover(point, table.viewport().mapToGlobal(point))
+        controller._show()
+        self.wait_until(lambda: self.dialog.hover_preview.isVisible()
+                        and self.dialog.hover_source in self.dialog.hover_cache)
+        self.assertEqual(self.dialog.hover_cache[self.dialog.hover_source].width(), 640)
+        self.assertEqual(self.dialog.hover_preview.image_label.pixmap().width(), 280)
+        self.assertFalse(self.dialog.galleries)
         self.assertEqual([p['part'] for p in self.dialog.selected_items()], ['C163691'])
+        controller._clear()
+        self.assertFalse(self.dialog.hover_preview.isVisible())
 
     def test_streamed_favorite_photos_continue_without_restarting_or_blocking_search(self):
         self.dialog.tabs.setCurrentIndex(1)
@@ -867,11 +873,16 @@ class NativeStoreWindowTests(unittest.TestCase):
         self.assertEqual(len(self.service.requests), requests)
         table.item(1, 0).setCheckState(Qt.Checked)
         point = table.visualItemRect(table.item(0, THUMBNAIL_COLUMN)).center()
-        QTest.mouseClick(table.viewport(), Qt.LeftButton, pos=point)
-        QTest.mouseDClick(table.viewport(), Qt.LeftButton, pos=point)
-        self.wait_until(lambda: self.dialog.galleries and self.dialog.galleries[0].view.photo)
+        controller = next(c for c in self.dialog.hover_controllers if c.table is table)
+        controller._hover(point, table.viewport().mapToGlobal(point))
+        controller._show()
+        self.wait_until(lambda: self.dialog.hover_preview.isVisible()
+                        and self.dialog.hover_source in self.dialog.hover_cache)
+        self.assertIn(table.item(0, 1).text(), self.dialog.hover_preview.caption.text())
         self.assertEqual([item['part'] for item in self.dialog.selected_items()], ['C2'])
-        self.assertEqual(self.dialog.galleries[0].part, 'C2040')
+        self.assertFalse(self.dialog.galleries)
+        QTest.mouseDClick(table.viewport(), Qt.LeftButton, pos=point)
+        self.assertFalse(self.dialog.galleries)
 
     def test_unavailable_row_photos_do_not_block_other_products_or_prices(self):
         items = [dict(part='C1', title='Wide', thumbnails=['wide'], stock=10),
@@ -1344,6 +1355,30 @@ class NativeStoreWindowTests(unittest.TestCase):
         self.assertFalse(self.dialog.items)
         self.assertIsNone(self.dialog.client.account)
         self.assertFalse(self.dialog.collecting)
+
+    def test_favorite_rows_import_from_highlight_and_ctrl_shift_without_checkboxes(self):
+        self.login()
+        self.wait_until(lambda: not self.dialog.has_jobs())
+        self.assertTrue(self.dialog.inspector.isHidden())
+        self.assertFalse(self.dialog.product_actions.isHidden())
+        table = self.dialog.favorite_table
+        self.assertEqual(self.dialog.selected_items(), [])
+        self.assertFalse(self.dialog.import_button.isEnabled())
+
+        def click(row, modifier):
+            point = table.visualItemRect(table.item(row, 2)).center()
+            QTest.mouseClick(table.viewport(), Qt.LeftButton, modifier, point)
+            self.app.processEvents()
+
+        click(0, Qt.NoModifier)
+        self.assertEqual([p['part'] for p in self.dialog.selected_items()], ['C2040'])
+        self.assertTrue(table.is_checked(0))
+        self.assertTrue(self.dialog.import_button.isEnabled())
+        self.assertIn('已选 1 / 3', self.dialog.count.text())
+        click(2, Qt.ShiftModifier)
+        self.assertEqual([p['part'] for p in self.dialog.selected_items()], ['C2040', 'C20197', 'C163691'])
+        self.dialog.import_selected()
+        self.assertEqual(self.window.ids, ['C2040', 'C20197', 'C163691'])
 
     def test_highlighting_and_previewing_do_not_check_new_rows(self):
         self.search_ready()

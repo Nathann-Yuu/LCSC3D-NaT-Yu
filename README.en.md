@@ -49,16 +49,16 @@ This fork keeps the core capabilities of upstream LCSC3D while focusing on inter
 
 Storefront pages cover **product search, categories and filters, favorites, cart and orders**, plus **importing parts into the download list**:
 
-- **Search products**: search by C-number, MPN or keyword; browse official categories; filter by brand, package, component parameters, price and stock; inspect photos, full specifications, datasheets and price tiers while keeping checks across pages. The compact checkbox column supports Ctrl / Shift multi-selection.
-- **Favorites**: sign in with WeChat QR, your account password or an SMS code; accounts with multiple customer codes choose one in the native page, then read account favorites, search saved parts, add or remove favorites, and add checked parts to the download list or cart, with Ctrl / Shift multi-selection.
-- **Cart**: switch between, create and rename multiple LCSC carts; filter items by group, and create, rename or delete groups and move selected items into a group or another cart. Inspect photos, quantities, unit prices, subtotals and stock status; edit quantities in the table with automatic saving, remove items or add parts to the download list, and open the official cart in your browser to check out, with Ctrl / Shift multi-selection.
+- **Search products**: search by C-number, MPN or keyword; browse official categories; filter by brand, package, component parameters, price and stock; inspect photos, full specifications, datasheets and price tiers while keeping selection across pages. Click rows directly or use Ctrl / Shift multi-selection; the first-column checkbox mirrors selection.
+- **Favorites**: sign in with WeChat QR, your account password or an SMS code; accounts with multiple customer codes choose one in the native page, then read account favorites, search saved parts, add or remove favorites, and add selected parts to the download list or cart. The full-width list matches the cart layout without a right preview panel; hover a thumbnail to preview the product image, and click rows directly or use Ctrl / Shift multi-selection.
+- **Cart**: switch between multiple LCSC carts and filter items by group, with aligned cart and group selectors. Inspect photos, quantities, unit prices, subtotals and stock status; edit quantities in the table with automatic saving, remove items or add parts to the download list, and open the official cart in your browser to check out. Cart and group management actions are not provided. Click rows directly or use Ctrl / Shift multi-selection, and hover a thumbnail to preview the product image.
 - **Orders**: search orders by keyword and status; view parts and other items with photos, quantities, prices and amounts in the table area. Add checked parts to the download list with Ctrl / Shift multi-selection and return with filters, page and position preserved.
 - Chinese mode uses the mainland LCSC storefront and CNY data; English mode uses LCSC International search with English descriptions and USD prices. International accounts are managed on LCSC.com.
 
 ### Messages and window controls
 
 - **Messages**: review notifications shown by the app in one place, filter by type, search titles or message text, copy a message or clear the history; a message list on the left and full details on the right keep the latest 500 entries.
-- **Account and exit**: the account button opens full account details and session status; sign-in credentials are stored encrypted under `%LOCALAPPDATA%\LCSC3D\`, never passwords or verification codes. Closing the main window first confirms active download, preview or storefront background tasks, letting you cancel or stop the tasks and exit.
+- **Account and exit**: the account button opens full account details and session status; sign-in credentials are stored encrypted under `%LOCALAPPDATA%\LCSC3D\`, never passwords or verification codes. Closing the main window first confirms active download, preview or storefront background tasks, letting you cancel, minimize to the system tray and keep running, or stop the tasks and exit.
 
 ### Preview and datasheets
 

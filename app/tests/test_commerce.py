@@ -409,56 +409,49 @@ class CommerceUiTests(unittest.TestCase):
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
         self.assertFalse(table.findChildren(QMenu))
 
-    def test_cart_panel_switches_carts_creates_renames_and_filters_groups(self):
+    def test_cart_panel_switches_carts_and_filters_groups_without_management_buttons(self):
+        self.service.carts.append({'cartCode': 'cart-2', 'cartName': '实验采购', 'isDefault': False, 'remark': ''})
+        self.service.extra_cart_rows['cart-2'] = []
         self.dialog.add_cart_products([dict(part='C1', purchase_quantity=5),
                                        dict(part='C2', purchase_quantity=10)])
         self.wait(lambda: not self.dialog.cart_busy)
+        rows = read_cart_data(self.client, cart_code='offline-cart')['rows']
+        create_item_group(self.client, 'offline-cart', '主料')
+        group = read_item_groups(self.client, 'offline-cart')['groups'][0]
+        move_to_group(self.client, group['id'], [rows[0]])
         self.dialog.tabs.setCurrentIndex(2)
         self.wait(lambda: self.dialog.cart_panel.loaded)
         panel = self.dialog.cart_panel
-        self.assertEqual(panel.cart_combo.count(), 1)
-        self.assertTrue(panel.rename_cart_button.isEnabled() is False)
-        panel.new_cart_button.click()
-        self.assertTrue(panel.prompt_bar.isVisible())
-        panel.prompt_input.setText('实验采购')
-        panel.prompt_ok.click()
-        self.wait(lambda: self.dialog.cart_code == 'cart-2' and not self.dialog.cart_mutating
-                  and not self.dialog.cart_loading and panel.loaded)
+        for removed in ('new_cart_button', 'rename_cart_button', 'new_group_button',
+                        'move_group_button', 'manage_group_button', 'prompt_bar'):
+            self.assertFalse(hasattr(panel, removed), removed)
+        self.app.processEvents()
+        self.assertEqual(panel.cart_label.geometry().x(), panel.group_label.geometry().x())
+        self.assertEqual(panel.cart_combo.geometry().x(), panel.group_combo.geometry().x())
+        self.assertEqual(panel.cart_combo.width(), panel.group_combo.width())
         self.assertEqual(panel.cart_combo.count(), 2)
+        self.assertEqual(panel.group_combo.count(), 3)
+        index = panel.cart_combo.findData('cart-2')
+        panel.cart_combo.setCurrentIndex(index)
+        panel._cart_activated(index)
+        self.wait(lambda: self.dialog.cart_code == 'cart-2' and not self.dialog.cart_loading and panel.loaded)
         self.assertEqual(panel.table.rowCount(), 0)
-        self.assertIn('已新建并切换到新购物车', self.dialog.status.text())
-        panel.rename_cart_button.click()
-        panel.prompt_input.setText('量产采购')
-        panel.prompt_ok.click()
-        self.wait(lambda: self.service.carts[1]['cartName'] == '量产采购' and not self.dialog.cart_mutating
-                  and not self.dialog.cart_loading)
-        self.assertEqual(panel.current_cart()['name'], '量产采购')
+        self.assertEqual(panel.current_cart()['name'], '实验采购')
         index = panel.cart_combo.findData('offline-cart')
         panel.cart_combo.setCurrentIndex(index)
         panel._cart_activated(index)
         self.wait(lambda: self.dialog.cart_code == 'offline-cart' and not self.dialog.cart_loading and panel.loaded)
         self.assertEqual(panel.table.rowCount(), 2)
-        panel.new_group_button.click()
-        self.assertTrue(panel.prompt_bar.isVisible())
-        panel.prompt_input.setText('主料')
-        panel.prompt_ok.click()
-        self.wait(lambda: len(self.dialog.item_groups) == 1 and not self.dialog.cart_mutating
-                  and not self.dialog.cart_loading)
-        group = self.dialog.item_groups[0]
-        self.assertEqual(group['name'], '主料')
         index = panel.group_combo.findData('group:' + group['id'])
         self.assertGreaterEqual(index, 0)
         panel.group_combo.setCurrentIndex(index)
-        self.assertEqual(panel.table.rowCount(), 0)
+        self.app.processEvents()
+        self.assertEqual(panel.table.rowCount(), 1)
+        self.assertEqual(panel.table.item(0, 1).text(), 'C1')
         index = panel.group_combo.findData('all')
         panel.group_combo.setCurrentIndex(index)
+        self.app.processEvents()
         self.assertEqual(panel.table.rowCount(), 2)
-        panel.table.item(0, 0).setCheckState(Qt.Checked)
-        self.assertTrue(panel.move_group_button.isEnabled())
-        self.dialog.move_selected_to_group(group['id'])
-        self.wait(lambda: not self.dialog.cart_mutating and not self.dialog.cart_loading)
-        self.assertTrue(any(op[0] == 'move' and op[1] == group['id'] for op in self.service.group_operations))
-        self.assertIn('已将所选商品移入分组', self.dialog.status.text())
 
     def test_cart_selection_supports_ctrl_and_shift_checks(self):
         from PySide6.QtTest import QTest
@@ -479,6 +472,14 @@ class CommerceUiTests(unittest.TestCase):
             QTest.mouseClick(table.viewport(), Qt.LeftButton, modifier, point)
             self.app.processEvents()
 
+        click(3, Qt.NoModifier)
+        self.assertEqual(panel.selected_rows(), [rows[3]])
+        self.assertTrue(table.is_checked(3))
+        self.assertTrue(panel.download.isEnabled())
+        self.assertIn('已选 1 项', panel.summary.text())
+        table.clearSelection()
+        self.app.processEvents()
+        self.assertEqual(panel.selected_rows(), [])
         click(0, Qt.ControlModifier)
         self.assertEqual(panel.selected_rows(), [rows[0]])
         click(2, Qt.ShiftModifier)

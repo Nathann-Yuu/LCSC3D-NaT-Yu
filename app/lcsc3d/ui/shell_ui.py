@@ -305,9 +305,9 @@ def choose_color(parent, color, title, callback):
 class CloseConfirmOverlay(W.QFrame):
     """In-window confirmation page used when the user closes the main window."""
     def __init__(self, root, *, heading, state_title, details, note, confirm_text, cancel_text,
-                 active, on_confirm, on_cancel):
+                 active, on_confirm, on_cancel, tray_text='', on_tray=None):
         super().__init__(root)
-        self.on_confirm, self.on_cancel = on_confirm, on_cancel
+        self.on_confirm, self.on_cancel, self.on_tray = on_confirm, on_cancel, on_tray
         self.setObjectName('modalBackdrop')
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -356,6 +356,12 @@ class CloseConfirmOverlay(W.QFrame):
         self.cancel_button.setObjectName('compactButton')
         self.cancel_button.clicked.connect(self.cancel)
         buttons.addWidget(self.cancel_button)
+        self.tray_button = None
+        if tray_text and on_tray is not None:
+            self.tray_button = W.QPushButton(render(tray_text), self.card)
+            self.tray_button.setObjectName('compactButton')
+            self.tray_button.clicked.connect(self.minimize_to_tray)
+            buttons.addWidget(self.tray_button)
         self.confirm_button = W.QPushButton(render(confirm_text), self.card)
         self.confirm_button.setObjectName('closeConfirmButton')
         self.confirm_button.setProperty('destructive', bool(active))
@@ -404,6 +410,12 @@ class CloseConfirmOverlay(W.QFrame):
     def confirm(self):
         self._close_popup()
         self.on_confirm()
+
+    def minimize_to_tray(self):
+        callback = self.on_tray
+        self._close_popup()
+        if callback is not None:
+            callback()
 
     def cancel(self):
         self._close_popup()

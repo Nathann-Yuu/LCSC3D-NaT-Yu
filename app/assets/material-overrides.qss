@@ -131,6 +131,7 @@ QLabel#closeStateTitle { color:%(text)s; font-weight:700; }
 QLabel#closeStateTitle[active="true"] { color:%(warning)s; }
 QLabel#closeStateItem { color:%(text)s; }
 QLabel#closeNote { color:%(muted)s; }
+QFrame#imageHoverPreview { background:%(surface)s; border:1px solid %(window_border)s; border-radius:10px; }
 QPushButton#closeConfirmButton { background:%(accent)s; color:%(on_accent)s; border:1px solid %(accent)s; border-radius:8px; padding:6px 14px; font-weight:600; }
 QPushButton#closeConfirmButton:hover { background:%(accent_hover)s; color:%(on_accent_hover)s; }
 QPushButton#closeConfirmButton[destructive="true"] { background:%(error)s; border-color:%(error)s; color:#ffffff; }

@@ -8,7 +8,7 @@ import threading
 from lcsc3d.core.i18n import text as ui_text, message as ui_message
 from PySide6.QtCore import Qt, QTimer, QSize, Signal, QPoint
 from PySide6.QtGui import QIcon, QImage, QPainter, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QGraphicsScene, QGraphicsView, QHBoxLayout, QListWidget, QListWidgetItem, QVBoxLayout, QSplitter)
+from PySide6.QtWidgets import (QFrame, QGraphicsScene, QGraphicsView, QHBoxLayout, QListWidget, QListWidgetItem, QVBoxLayout, QSplitter)
 from lcsc3d.ui.localized_widgets import (QDialog, QLabel, QPushButton)
 
 from lcsc3d.core.errors import Cancelled
@@ -123,6 +123,59 @@ def load_search_thumbnails(requests, client_factory, cancelled, progress):
         finally:
             for future in futures:
                 future.cancel()
+
+
+class HoverImagePreview(QFrame):
+    """Non-blocking product image preview shown while hovering a thumbnail cell."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName('imageHoverPreview')
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(6)
+        self.image_label = QLabel()
+        self.image_label.setAlignment(Qt.AlignCenter)
+        self.image_label.setTextFormat(Qt.PlainText)
+        self.image_label.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        layout.addWidget(self.image_label, 0, Qt.AlignCenter)
+        self.caption = QLabel()
+        self.caption.setObjectName('storeMeta')
+        self.caption.setTextFormat(Qt.PlainText)
+        self.caption.setMaximumWidth(280)
+        self.caption.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        layout.addWidget(self.caption)
+        self.hide()
+
+    def _set_caption(self, text):
+        text = str(text or '')
+        metrics = self.caption.fontMetrics()
+        self.caption.setText(metrics.elidedText(text, Qt.ElideRight, 280))
+        self.caption.setToolTip('')
+
+    def set_loading(self, caption):
+        self._set_caption(caption)
+        self.image_label.clear()
+        self.image_label.setText(ui_text('正在加载预览…'))
+        self.image_label.setFixedSize(220, 140)
+        self.resize(self.sizeHint())
+
+    def set_error(self, caption):
+        self._set_caption(caption)
+        self.image_label.clear()
+        self.image_label.setText(ui_text('图片加载失败'))
+        self.image_label.setFixedSize(220, 100)
+        self.resize(self.sizeHint())
+
+    def set_pixmap(self, pixmap, caption=''):
+        if caption:
+            self._set_caption(caption)
+        scaled = pixmap.scaled(280, 240, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        self.image_label.setText('')
+        self.image_label.setPixmap(scaled)
+        self.image_label.setFixedSize(scaled.size())
+        self.resize(self.sizeHint())
 
 
 class ProductImage(QLabel):
@@ -260,8 +313,11 @@ class ImageGallery(QDialog):
         self.plus = QPushButton(ui_text('放大'))
         self.actual = QPushButton(ui_text('原始大小'))
         self.fit = QPushButton(ui_text('适应窗口'))
+        self.close_button = QPushButton(ui_text('关闭'))
         for button in (self.minus, self.plus, self.actual, self.fit):
             controls.addWidget(button)
+        controls.addWidget(self.close_button)
+        self.close_button.clicked.connect(self.close)
         self.scale_label = QLabel('')
         controls.addWidget(self.scale_label)
         self.view = PhotoView()

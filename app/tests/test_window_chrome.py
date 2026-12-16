@@ -115,6 +115,26 @@ class WindowChromeTests(unittest.TestCase):
         self.settle()
         self.assertFalse(w.isVisible())
 
+    def test_close_dialog_tray_option_hides_window_and_restores_it(self):
+        w = self.window
+        with patch.object(main.QSystemTrayIcon, 'isSystemTrayAvailable', return_value=True):
+            w.tray_icon = None
+            w.request_close()
+            self.settle()
+            overlay = w.close_overlay
+            self.assertIsNotNone(overlay.tray_button)
+            self.assertEqual(overlay.tray_button.text(), '最小化到托盘')
+            overlay.tray_button.click()
+            self.settle()
+        self.assertIsNone(w.close_overlay)
+        self.assertFalse(w.isVisible())
+        self.assertIsNotNone(w.tray_icon)
+        w._tray_activated(main.QSystemTrayIcon.DoubleClick)
+        self.settle()
+        self.assertTrue(w.isVisible())
+        if w.tray_icon is not None:
+            w.tray_icon.hide()
+
     def test_controls_remain_visible_on_pages_large_fonts_and_both_themes(self):
         w = self.window
         for mode, language, size in (('light', 'zh_CN', 13), ('dark', 'en_US', 24)):

@@ -186,10 +186,20 @@ class OrderUiTests(unittest.TestCase):
         self.dialog.load_cart(); self.wait(lambda: not self.dialog.cart_loading)
         self.wait(lambda: not self.dialog.has_jobs())
         self.assertEqual(len([r for r in self.service.requests if r[1].endswith('.png')]), calls)
-        with patch.object(self.dialog, 'show_product_gallery') as gallery:
-            panel.table.cellDoubleClicked.emit(0, panel.table.thumbnail_column)
-        self.assertIn('/product/source/', gallery.call_args.args[0]['images'][0])
-        self.assertEqual(gallery.call_args.args[0]['part'], 'C2040')
+        table = panel.table
+        url = table.item(0, table.thumbnail_column).data(Qt.UserRole)
+        controller = next(c for c in self.dialog.hover_controllers if c.table is table)
+        point = table.visualItemRect(table.item(0, table.thumbnail_column)).center()
+        controller._hover(point, table.viewport().mapToGlobal(point))
+        controller._show()
+        self.wait(lambda: self.dialog.hover_preview.isVisible()
+                  and self.dialog.hover_source in self.dialog.hover_cache)
+        self.assertIn('/product/source/', self.dialog.hover_source)
+        self.assertTrue(self.dialog.hover_source.startswith('https://alimg.szlcsc.com/'))
+        self.assertTrue(any('/product/source/' in r[1] for r in self.service.requests))
+        self.assertFalse(any(self.dialog.galleries))
+        controller._clear()
+        self.assertFalse(self.dialog.hover_preview.isVisible())
 
     def test_missing_or_stale_cart_photo_does_not_replace_new_row(self):
         add_to_cart(self.client, {'part': 'C2040'}, 5)

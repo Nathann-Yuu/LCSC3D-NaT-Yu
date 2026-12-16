@@ -15,7 +15,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal, QEvent
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QProgressBar, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QVBoxLayout, QWidget, QAbstractItemView)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QMenu, QProgressBar, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget, QAbstractItemView)
 from lcsc3d.ui.localized_widgets import (QCheckBox, QComboBox, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem)
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -52,7 +52,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.5.3'
+VERSION = '2.5.4'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -389,6 +389,11 @@ class MainWindow(FramelessMainWindow):
         self.retired_stores = []
         self.account_menu = None
         self.close_overlay = None
+        self.tray_icon = None
+        self.tray_menu = None
+        self.tray_show_action = None
+        self.tray_quit_action = None
+        self._tray_message_shown = False
         self._setup_ui()
         self._setup_preview()
         theme_manager().changed.connect(self.refresh_appearance)
@@ -2842,6 +2847,57 @@ class MainWindow(FramelessMainWindow):
             lines.append(ui_text('日志收集或诊断打包仍在进行'))
         return active, lines
 
+    def ensure_tray(self):
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return False
+        if self.tray_icon is None:
+            icon = self.windowIcon()
+            if icon.isNull():
+                icon = QIcon(str(ROOT / 'assets' / 'app.ico'))
+            self.tray_icon = QSystemTrayIcon(icon, self)
+            self.tray_icon.setToolTip(APP_NAME)
+            self.tray_menu = QMenu(self)
+            self.tray_show_action = self.tray_menu.addAction(ui_text('显示主窗口'))
+            self.tray_show_action.triggered.connect(self.show_from_tray)
+            self.tray_quit_action = self.tray_menu.addAction(ui_text('退出'))
+            self.tray_quit_action.triggered.connect(self.quit_from_tray)
+            self.tray_icon.setContextMenu(self.tray_menu)
+            self.tray_icon.activated.connect(self._tray_activated)
+        return True
+
+    def minimize_to_tray(self):
+        if not self.ensure_tray():
+            return
+        self.close_overlay = None
+        log_event('INFO', 'window.minimized_to_tray')
+        self.hide()
+        self.tray_icon.show()
+        if not self._tray_message_shown and QSystemTrayIcon.supportsMessages():
+            self._tray_message_shown = True
+            self.tray_icon.showMessage(APP_NAME, ui_text('程序已最小化到系统托盘，双击图标可恢复窗口。'),
+                                       QSystemTrayIcon.Information, 3000)
+
+    def show_from_tray(self):
+        if self.tray_icon is not None:
+            self.tray_icon.hide()
+        was_hidden = not self.isVisible()
+        if self.isMinimized():
+            self.showNormal()
+        else:
+            self.show()
+        self.raise_()
+        self.activateWindow()
+        if was_hidden:
+            log_event('INFO', 'window.restored_from_tray')
+
+    def _tray_activated(self, reason):
+        if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
+            self.show_from_tray()
+
+    def quit_from_tray(self):
+        self.show_from_tray()
+        self.request_close()
+
     def request_close(self):
         if self.close_when_finished:
             return
@@ -2849,19 +2905,25 @@ class MainWindow(FramelessMainWindow):
             self.close_overlay.raise_()
             return
         active, lines = self.shutdown_activity()
+        tray_available = self.ensure_tray()
+        note = (ui_text('继续退出会取消这些任务；已经写入磁盘的文件会保留。') if active
+                else ui_text('退出后将保存设置并关闭主窗口，未保存的界面状态不会保留。'))
+        if tray_available:
+            note += ' ' + ui_text('选择「最小化到托盘」可在后台继续运行。')
         log_event('INFO', 'window.close_requested', active=active, tasks=len(lines))
         self.close_overlay = CloseConfirmOverlay(
             self,
             heading=ui_text('确定要退出 LCSC3D 吗？'),
             state_title=ui_text('有任务正在进行') if active else ui_text('当前没有进行中的任务'),
             details=lines,
-            note=ui_text('继续退出会取消这些任务；已经写入磁盘的文件会保留。') if active
-            else ui_text('退出后将保存设置并关闭主窗口，未保存的界面状态不会保留。'),
+            note=note,
             confirm_text=ui_text('停止任务并退出') if active else ui_text('退出程序'),
             cancel_text=ui_text('取消'),
             active=active,
             on_confirm=self.confirm_close,
-            on_cancel=self.cancel_close)
+            on_cancel=self.cancel_close,
+            tray_text=ui_text('最小化到托盘') if tray_available else '',
+            on_tray=self.minimize_to_tray if tray_available else None)
 
     def confirm_close(self):
         self.close_overlay = None
@@ -2908,6 +2970,8 @@ class MainWindow(FramelessMainWindow):
             event.ignore()
             return
         self.save_settings()
+        if self.tray_icon is not None:
+            self.tray_icon.hide()
         self.pdf_preview.clear()
         log_event('INFO', 'application.closed')
         event.accept()
