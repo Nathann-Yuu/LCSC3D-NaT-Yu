@@ -335,6 +335,9 @@ class SettingsWindowTests(PreferencesTestCase):
         self.assertEqual(dialog.store_proxy_combo.currentData(), 'system')
         self.assertEqual(dialog.update_proxy_combo.currentData(), 'system')
         self.assertEqual(dialog.log_level_combo.currentText(), 'Debug')
+        for button in (dialog.update_button, dialog.star_button, dialog.feedback_button,
+                       dialog.sponsor_button):
+            self.assertEqual(button.toolTip(), '')
         self.window.open_settings()
         self.assertIs(self.window.settings_dialog, dialog)
 
