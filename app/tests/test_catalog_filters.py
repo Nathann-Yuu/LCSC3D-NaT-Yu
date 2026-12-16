@@ -1,4 +1,4 @@
-"""Official facet schemas, native transitions, cancellation and bounded photo work."""
+"""Catalog service schemas plus local filtering of fetched search results."""
 import copy
 import json
 import os
@@ -94,8 +94,6 @@ class FilterDataTests(unittest.TestCase):
         def reply(url, **kwargs):
             request = kwargs['payload']; calls.append((url, request))
             page = request['currentPage']; start = (page - 1) * 30
-            # The category endpoint returns the requested records but reports
-            # currePage=1 even when currentPage is greater than one.
             return add_facets(fixture_search([(f'C{1000+i}', str(i)) for i in range(start, start+30)], 1, 90))
         client = StoreClient()
         with patch.object(client, '_json', side_effect=reply):
@@ -132,7 +130,7 @@ class FilterDataTests(unittest.TestCase):
                     client.search_results_page('', 2, filters={'catalogIdFilter': '11329'})
 
 
-class FilterUiTests(unittest.TestCase):
+class LocalSearchFilterUiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if QApplication.instance() is None:
@@ -159,229 +157,110 @@ class FilterUiTests(unittest.TestCase):
         self.dialog.shutdown(); self.dialog.close(); self.wait(lambda: not self.dialog.has_jobs())
         self.dialog.deleteLater(); QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete); self.app.processEvents()
 
-    def test_categories_load_on_demand_and_filter_apply_stays_inside_search(self):
+    def variant_payload(self):
+        payload = fixture_search([('C2040', 'RP2040'), ('C20197', '4D03WGJ0102T5E'),
+                                  ('C163691', 'SMDRS1275-152N')], 1, 3)
+        records = payload['result']['searchResult']['productRecordList']
+        records[0]['productVO'].update(productType='单片机(MCU)', productGradePlateName='品牌甲',
+                                       encapsulationModel='LQFN-56')
+        records[1]['productVO'].update(productType='电阻', productGradePlateName='品牌乙',
+                                       encapsulationModel='0603')
+        records[2]['productVO'].update(productType='晶振', productGradePlateName='品牌甲',
+                                       encapsulationModel='SMD5032')
+        return payload
+
+    def visible_parts(self):
+        table = self.dialog.search_table
+        return [table.item(row, 1).text() for row in range(table.rowCount())
+                if not table.isRowHidden(row)]
+
+    def combo_texts(self, combo):
+        return [combo.itemText(i) for i in range(combo.count())]
+
+    def test_local_filters_classify_only_loaded_search_results(self):
         d = self.dialog
-        self.assertFalse(self.service.requests)
-        d.category_button.click(); self.wait(lambda: bool(d.categories))
-        self.assertEqual(d.search_content.currentWidget(), d.category_panel)
-        self.assertFalse(d.category_panel.isWindow())
-        d.category_panel.tree.setCurrentItem(d.category_panel.tree.topLevelItem(0).child(0)); d.category_panel.apply.click()
-        self.wait(lambda: not d.searching and bool(d.search_items))
-        self.assertEqual(d.search_content.currentWidget(), d.search_results)
-        d.search_table.item(0, 0).setCheckState(Qt.Checked)
-        d.filter_button.click(); self.wait(lambda: bool(d.filter_cache))
-        panel = d.filter_panel
-        panel.groups.setCurrentRow(next(i for i, g in enumerate(panel.facets) if g['key'] == 'param_31013_n'))
-        panel.options.item(0).setCheckState(Qt.Checked); panel.flags['spotFilter'].setChecked(True)
-        panel.apply.click(); self.wait(lambda: not d.searching)
-        self.assertEqual(d.search_content.currentWidget(), d.search_results)
-        self.assertIn('C2040', d.search_selected)
-        requests = [json.loads(row[3]) for row in self.service.requests if row[1] == '/category/product']
-        self.assertIn('64KB@param_31013_n', unquote(requests[-1]['queryParameterValue']))
-        self.assertEqual(requests[-1]['spotFilter'], 0)
+        self.service.search_pages[('本地筛选', 1)] = self.variant_payload()
+        d.search_input.setText('本地筛选'); d.start_search()
+        self.wait(lambda: not d.searching and not d.has_jobs() and bool(d.search_items))
+        bar = d.local_filters
+        self.assertTrue(bar.isVisible())
+        self.assertEqual(self.visible_parts(), ['C2040', 'C20197', 'C163691'])
+        remote = [row[1] for row in self.service.requests]
+        self.assertNotIn('/common/data/resource-catalog-list-new.json', remote)
+        self.assertNotIn('/query/param/agg', remote)
+        self.assertNotIn('/category/product', remote)
+        self.assertEqual(remote.count('/query/product'), 1)
+        self.assertIn('全部分类 (3)', self.combo_texts(bar.combos['category']))
+        self.assertIn('电阻 (1)', self.combo_texts(bar.combos['category']))
+        self.assertIn('品牌甲 (2)', self.combo_texts(bar.combos['brand']))
+        self.assertIn('0603 (1)', self.combo_texts(bar.combos['package']))
+        category = bar.combos['category']
+        category.setCurrentIndex(category.findData('电阻'))
+        self.app.processEvents()
+        self.assertEqual(self.visible_parts(), ['C20197'])
+        self.assertIn('筛选后显示 1', d.search_hint.text())
+        brand = bar.combos['brand']
+        brand.setCurrentIndex(brand.findData('品牌甲'))
+        self.app.processEvents()
+        self.assertEqual(self.visible_parts(), [])
+        self.assertIn('筛选后显示 0', d.search_hint.text())
+        self.assertTrue(bar.reset_button.isEnabled())
+        bar.reset_button.click()
+        self.app.processEvents()
+        self.assertEqual(self.visible_parts(), ['C2040', 'C20197', 'C163691'])
+        self.assertEqual(bar.active_filters(), {})
+        self.assertFalse(bar.reset_button.isEnabled())
+        self.assertNotIn('筛选后显示', d.search_hint.text())
 
-    def test_cancelled_category_refresh_can_be_retried_with_cached_categories(self):
+        package = bar.combos['package']
+        package.setCurrentIndex(package.findData('SMD5032'))
+        self.app.processEvents()
+        self.assertEqual(self.visible_parts(), ['C163691'])
+        logs.close_logging()
+        entries = [json.loads(line) for line in (logs.get_log_directory() / 'LCSC3D.log').read_text('utf-8').splitlines()]
+        event = [row for row in entries if row['event'] == 'catalog.local_filter'][-1]
+        self.assertTrue(event['package'])
+        self.assertFalse(event['category'] or event['brand'])
+        self.assertEqual((event['visible'], event['page_total'], event['page']), (1, 3, 1))
+        self.assertNotIn('SMD5032', json.dumps(event))
+
+    def test_local_filter_preserves_selection_hides_without_results_and_resets_on_page_change(self):
         d = self.dialog
-        d.open_categories(); self.wait(lambda: bool(d.categories))
-        for leave in (d.close_catalog_panel, d.open_filters):
-            with patch.object(d.jobs, 'start'):
-                d.load_categories()
-                self.assertFalse(d.category_panel.refresh.isEnabled())
-                leave()
-                d.open_categories()
-                self.assertTrue(d.category_panel.refresh.isEnabled())
-                self.assertNotIn('正在读取', d.category_panel.hint.text())
-            d.category_panel.refresh.click()
-            self.wait(lambda: not d.has_jobs())
-            self.assertTrue(d.category_panel.refresh.isEnabled())
+        self.service.search_pages[('选项保留', 1)] = self.variant_payload()
+        d.search_input.setText('选项保留'); d.start_search()
+        self.wait(lambda: not d.searching and not d.has_jobs() and bool(d.search_items))
+        table = d.search_table
+        table.item(0, 0).setCheckState(Qt.Checked)
+        table.item(1, 0).setCheckState(Qt.Checked)
+        bar = d.local_filters
+        category = bar.combos['category']
+        category.setCurrentIndex(category.findData('电阻'))
+        self.app.processEvents()
+        self.assertEqual(self.visible_parts(), ['C20197'])
+        self.assertEqual([row['part'] for row in d.selected_items()], ['C2040', 'C20197'])
+        self.assertTrue(table.item(0, 0).checkState() == Qt.Checked and table.isRowHidden(0))
+        bar.reset()
+        self.app.processEvents()
+        self.assertEqual(self.visible_parts(), ['C2040', 'C20197', 'C163691'])
+        self.assertTrue(table.item(0, 0).checkState() == Qt.Checked)
 
-    def test_range_selection_clear_and_query_validation(self):
-        panel = self.dialog.filter_panel
-        panel.begin({'catalogIdFilter': '11329'}, parameter_facets(parameters()))
-        emitted = []; panel.applied.connect(emitted.append)
-        panel.low.setText('64'); panel.high.setText('128'); panel.unit.setCurrentText('KB'); panel.range_apply.click()
-        self.assertEqual(panel.draft['parameters']['param_31013_n#range'], ['64KB~128KB'])
-        self.assertIn('64KB~128KB', panel.range_choice.text())
-        panel.inputs['startPrice'].setText('3'); panel.inputs['endPrice'].setText('2'); panel.apply.click()
-        self.assertFalse(emitted)
-        panel.inputs['endPrice'].setText('4'); panel.apply.click(); self.assertEqual(len(emitted), 1)
-        panel.clear_group(); self.assertNotIn('param_31013_n#range', panel.draft['parameters'])
+        d.search_loaded(dict(page=2, pages=2, total=3, items=[
+            dict(part='C1', title='One', category='', manufacturer='', package='', details_complete=True),
+            dict(part='C2', title='Two', category='电阻', manufacturer='品牌乙', package='0603',
+                 details_complete=True)]))
+        self.assertEqual(bar.active_filters(), {})
+        self.assertIn('未分类 (1)', self.combo_texts(bar.combos['category']))
+        self.assertIn('未填写品牌 (1)', self.combo_texts(bar.combos['brand']))
+        self.assertIn('未填写封装 (1)', self.combo_texts(bar.combos['package']))
+        category = bar.combos['category']
+        category.setCurrentIndex(category.findData(''))
+        self.app.processEvents()
+        self.assertEqual(self.visible_parts(), ['C1'])
 
-    def test_extreme_typed_range_is_rejected_without_losing_the_previous_choice(self):
-        panel = self.dialog.filter_panel
-        panel.begin({'catalogIdFilter': '11329'}, parameter_facets(parameters()))
-        panel.low.setText('64'); panel.high.setText('128'); panel.unit.setCurrentText('KB')
-        self.assertTrue(panel.use_range())
-        previous = copy.deepcopy(panel.draft)
-        panel.low.setText('1e999999999')
-        self.assertFalse(panel.use_range())
-        self.assertEqual(panel.draft, previous)
-        self.assertIn('有效数值范围', panel.hint.source_text())
-
-    def mcu_facets(self):
-        rows = parameter_facets(parameters(category=True))
-        group = next(g for g in rows if g['key'] == 'param_31013_n')
-        group['units'] = {'MB': 1048576, 'Byte': 1, 'KB': 1024}
-        group['options'] = [dict(value=label, label=label, number=str(value), enabled=True)
-            for label, value in (('32Byte', 32), ('32KB', 32768), ('60KB', 61440), ('64KB', 65536), ('128KB', 131072))]
-        return rows
-
-    def visible_options(self, panel):
-        return [panel.options.item(i).data(Qt.UserRole) for i in range(panel.options.count()) if not panel.options.item(i).isHidden()]
-
-    def test_select_matching_keeps_range_query_refresh_and_discrete_submission(self):
-        panel = self.dialog.filter_panel; facets = self.mcu_facets()
-        panel.begin({'catalogIdFilter': '11329'}, facets); panel.groups.setCurrentRow(2)
-        panel.low.setText('32'); panel.high.setText('64'); panel.unit.setCurrentText('KB'); panel.range_apply.click()
-        panel.option_search.setText('64')
-        panel.select_visible.click()
-        self.assertEqual(panel.draft['parameters'], {'param_31013_n': ['64KB']})
-        for refresh in (lambda: None, lambda: panel.show_facets(facets),
-                        lambda: (panel.groups.setCurrentRow(0), panel.groups.setCurrentRow(2))):
-            refresh()
-            self.assertEqual((panel.low.text(), panel.high.text(), panel.unit.currentText()), ('32', '64', 'KB'))
-            self.assertIn('32KB~64KB', panel.range_choice.text())
-            panel.option_search.setText('64')
-            self.assertEqual(self.visible_options(panel), ['64KB'])
-        panel.select_visible.click()
-        emitted = []; panel.applied.connect(emitted.append)
-        panel.apply.click()
-        self.assertEqual(emitted[-1]['parameters'], {'param_31013_n': ['64KB']})
-        panel.options.item(3).setCheckState(Qt.Unchecked)
-        self.assertEqual(self.visible_options(panel), ['64KB'])
-        self.assertEqual((panel.low.text(), panel.high.text()), ('32', '64'))
-        panel.low.setText('0'); panel.high.setText('32'); panel.apply.click()
-        self.assertEqual(emitted[-1]['parameters'], {'param_31013_n#range': ['0KB~32KB']})
-        panel.clear_group()
-        self.assertFalse(panel.low.text() or panel.high.text() or panel.range_choice.text())
-        self.assertEqual(len(self.visible_options(panel)), 5)
-        entries = [json.loads(line) for line in (logs.get_log_directory() / 'LCSC3D.log').read_text('utf-8').splitlines()]
-        event = next(row for row in entries if row['event'] == 'catalog.matching_selected')
-        self.assertEqual(event['matching_count'], 1)
-        self.assertTrue(event['lower_bound'] and event['upper_bound'])
-        self.assertNotIn('64KB', json.dumps(event))
-
-    def test_select_matching_keeps_unsubmitted_inputs_and_skips_disabled_options(self):
-        panel = self.dialog.filter_panel; facets = self.mcu_facets()
-        facets[2]['options'][2]['enabled'] = False
-        panel.begin({'catalogIdFilter': '11329'}, facets); panel.groups.setCurrentRow(2)
-        panel.low.setText('32'); panel.high.setText('64'); panel.unit.setCurrentText('KB')
-        panel.option_search.setText('KB'); panel.select_visible.click()
-        self.assertEqual(panel.draft['parameters'], {'param_31013_n': ['32KB', '64KB', '128KB']})
-        self.assertEqual((panel.low.text(), panel.high.text(), panel.unit.currentText()), ('32', '64', 'KB'))
-        self.assertEqual(panel.option_search.text(), 'KB')
-        emitted = []; panel.applied.connect(emitted.append); panel.apply.click()
-        self.assertEqual(emitted[-1]['parameters'], panel.draft['parameters'])
-        self.assertNotIn('param_31013_n#range', emitted[-1]['parameters'])
-        panel.reset(); self.assertFalse(panel.low.text() or panel.high.text())
-
-    def test_select_matching_with_no_matches_keeps_active_range(self):
-        panel = self.dialog.filter_panel
-        panel.begin({'catalogIdFilter': '11329'}, self.mcu_facets()); panel.groups.setCurrentRow(2)
-        panel.low.setText('32'); panel.high.setText('64'); panel.unit.setCurrentText('KB'); panel.range_apply.click()
-        panel.option_search.setText('no matches'); panel.select_visible.click()
-        self.assertEqual(panel.draft['parameters'], {'param_31013_n#range': ['32KB~64KB']})
-        self.assertEqual((panel.low.text(), panel.high.text()), ('32', '64'))
-        self.assertFalse(self.visible_options(panel))
-
-    def test_filtered_category_next_previous_and_last_pages_keep_selection_and_diagnostics(self):
-        d = self.dialog; rows = [(f'C{1000+i}', str(i)) for i in range(75)]
-        for page in range(1, 4):
-            self.service.search_pages[('', page)] = fixture_search(rows[(page-1)*30:page*30], 1, 75)
-        filters = {'catalogIdFilter': '11329', 'spotFilter': 0,
-                   'parameters': {'param_31013_n#range': ['32KB~64KB']}}
-        d.apply_catalog_filters(filters); self.wait(lambda: not d.searching)
-        self.assertEqual(d.search_page, 1); d.search_table.item(0, 0).setCheckState(Qt.Checked)
-        for page in (2, 3, 4, 3):
-            (d.next_page_button if page > d.search_page else d.previous_page_button).click()
-            self.wait(lambda: not d.searching)
-            self.assertEqual(d.search_page, page)
-            self.assertEqual([row['part'] for row in d.search_items], [row[0] for row in rows[(page-1)*20:page*20]])
-            self.assertIn('C1000', d.search_selected)
-        requests = [json.loads(row[3]) for row in self.service.requests if row[1] == '/category/product']
-        self.assertTrue(any(request['currentPage'] == 3 for request in requests))
-        for request in requests:
-            self.assertEqual(request['catalogIdFilter'], '11329'); self.assertEqual(request['spotFilter'], 0)
-            self.assertEqual(unquote(request['queryParameterValue']), '32KB~64KB@param_31013_n#range')
-        entries = [json.loads(line) for line in (logs.get_log_directory() / 'LCSC3D.log').read_text('utf-8').splitlines()]
-        event = next(row for row in entries if row['event'] == 'catalog.category_page_normalized')
-        self.assertEqual(event['page'], 2); self.assertEqual(event['returned_page'], 1)
-        self.assertFalse(any(row['event'] == 'catalog.search_page.failed' for row in entries))
-
-    def test_mcu_32_64kb_survives_async_refresh_group_switch_and_reopen(self):
-        d = self.dialog; facets = self.mcu_facets()
-        d.catalog_filters = {'catalogIdFilter': '11329'}; d.search_facets = facets
-        with patch.object(d.catalog, 'search_page', return_value=dict(facets=facets, total=3)):
-            d.open_filters(); panel = d.filter_panel
-            panel.groups.setCurrentRow(2)
-            panel.low.setText('32'); panel.high.setText('64'); panel.unit.setCurrentText('KB'); panel.range_apply.click()
-            self.assertEqual(self.visible_options(panel), ['32KB', '60KB', '64KB'])
-            self.wait(lambda: bool(d.filter_cache) and not d.has_jobs())
-            self.assertEqual((panel.low.text(), panel.high.text(), panel.unit.currentText()), ('32', '64', 'KB'))
-            self.assertEqual(self.visible_options(panel), ['32KB', '60KB', '64KB'])
-            panel.groups.setCurrentRow(0); panel.groups.setCurrentRow(2)
-            self.assertEqual((panel.low.text(), panel.high.text(), panel.unit.currentText()), ('32', '64', 'KB'))
-            panel.option_search.setText('64')
-            self.assertEqual(self.visible_options(panel), ['64KB'])
-            emitted = []; panel.applied.connect(emitted.append)
-            panel.apply.click(); self.wait(lambda: not d.searching)
-            request = search_payload('', 1, emitted[-1])
-            self.assertEqual(unquote(request['queryParameterValue']), '32KB~64KB@param_31013_n#range')
-            panel.begin(emitted[-1], facets); panel.groups.setCurrentRow(2)
-            self.assertEqual((panel.low.text(), panel.high.text(), panel.unit.currentText()), ('32', '64', 'KB'))
-
-    def test_refresh_retains_unsubmitted_edits_and_range_only_missing_group(self):
-        panel = self.dialog.filter_panel; facets = self.mcu_facets()
-        panel.begin({'catalogIdFilter': '11329'}, facets); panel.groups.setCurrentRow(2)
-        panel.low.setText('32'); panel.high.setText('64'); panel.unit.setCurrentText('KB')
-        panel.show_facets(facets[:2])
-        self.assertEqual(panel.current_group()['key'], 'param_31013_n')
-        self.assertEqual((panel.low.text(), panel.high.text(), panel.unit.currentText()), ('32', '64', 'KB'))
-        panel.range_apply.click(); panel.show_facets(facets[:2])
-        self.assertEqual(self.visible_options(panel), ['32KB', '60KB', '64KB'])
-        self.assertIn('32KB~64KB', panel.range_choice.text())
-        panel.clear_group()
-        self.assertFalse(panel.low.text() or panel.high.text() or panel.range_choice.text())
-        self.assertEqual(len(self.visible_options(panel)), 5)
-
-    def test_range_apply_validation_discrete_replacement_and_reset(self):
-        panel = self.dialog.filter_panel
-        panel.begin({'catalogIdFilter': '11329'}, self.mcu_facets()); panel.groups.setCurrentRow(2)
-        emitted = []; panel.applied.connect(emitted.append)
-        panel.low.setText('64'); panel.high.setText('32'); panel.unit.setCurrentText('KB'); panel.apply.click()
-        self.assertFalse(emitted); self.assertFalse(panel.draft['parameters'])
-        for invalid in ('NaN', 'Infinity', '1e999', 'not a number'):
-            panel.low.setText(invalid); panel.range_apply.click()
-            self.assertFalse(panel.draft['parameters'])
-        panel.low.setText('32'); panel.high.setText('64'); panel.apply.click()
-        self.assertEqual(emitted[-1]['parameters'], {'param_31013_n#range': ['32KB~64KB']})
-        panel.options.item(1).setCheckState(Qt.Checked)
-        self.assertEqual(panel.draft['parameters'], {'param_31013_n': ['32KB']})
-        self.assertFalse(panel.range_choice.text() or panel.low.text() or panel.high.text())
-        panel.apply.click(); self.assertEqual(emitted[-1]['parameters'], {'param_31013_n': ['32KB']})
-        panel.low.setText('0'); panel.high.clear(); panel.unit.setCurrentText('Byte'); panel.range_apply.click()
-        self.assertEqual(panel.draft['parameters'], {'param_31013_n#range': ['0Byte~']})
-        panel.reset(); self.assertFalse(panel.draft['parameters'])
-        self.assertFalse(panel.low.text() or panel.high.text())
-        records = [json.loads(line) for line in (logs.get_log_directory() / 'LCSC3D.log').read_text('utf-8').splitlines()]
-        selected = next(row for row in records if row['event'] == 'catalog.range_selected')
-        self.assertEqual(selected['matching_count'], 3)
-        self.assertTrue(selected['lower_bound'] and selected['upper_bound'])
-        self.assertTrue(any(row['event'] == 'catalog.range_rejected' for row in records))
-        self.assertNotIn('not a number', json.dumps(records))
-
-    def test_filter_requests_are_debounced_cached_and_cancelled_on_back(self):
-        d = self.dialog; d.search_keyword = 'fixture'; d.open_filters()
-        for price in ('1', '2', '3'):
-            d.queue_filters({'startPrice': price})
-        self.wait(lambda: bool(d.filter_cache))
-        before = len([r for r in self.service.requests if r[1] == '/query/product'])
-        self.assertEqual(before, 1)
-        d.queue_filters({'startPrice': '3'}); d.filter_timer.stop(); d.load_filter_options()
-        self.assertEqual(len([r for r in self.service.requests if r[1] == '/query/product']), before)
-        d.queue_filters({'startPrice': '4'}); d.close_catalog_panel()
-        self.assertFalse(d.filter_timer.isActive())
-        self.assertEqual(d.search_content.currentWidget(), d.search_results)
+        d.search_loaded(dict(page=1, pages=0, total=0, items=[]))
+        self.app.processEvents()
+        self.assertFalse(bar.isVisible())
+        self.assertIn('没有找到匹配元件', d.search_hint.text())
 
     def test_quantity_index_survives_removal_and_column_width_survives_resize(self):
         d = self.dialog; table = d.favorite_table
@@ -416,16 +295,6 @@ class FilterUiTests(unittest.TestCase):
         d.filter_input.setText('Match')
         self.wait(lambda: all(not d.favorite_table.item(n, d.favorite_table.thumbnail_column).icon().isNull() for n in (0, 50, 99)))
         self.assertEqual(len([r for r in self.service.requests if 'sparse-' in r[1]]), 3)
-
-    def test_log_fields_have_counts_and_timing_without_query_or_filter_values(self):
-        d = self.dialog; d.search_keyword = 'PRIVATE_QUERY_MARKER'; d.queue_filters({'secondKeyword': 'PRIVATE_FILTER_MARKER'})
-        d.show_catalog_panel(d.filter_panel); d.filter_timer.stop(); d.load_filter_options()
-        self.wait(lambda: bool(d.filter_cache))
-        log_path = logs.get_log_directory() / 'LCSC3D.log'
-        logs.close_logging()
-        text = log_path.read_text('utf-8')
-        self.assertIn('catalog.facets_loaded', text); self.assertIn('elapsed_ms', text)
-        self.assertNotIn('PRIVATE_QUERY_MARKER', text); self.assertNotIn('PRIVATE_FILTER_MARKER', text)
 
     def test_positional_cancellation_keeps_search_diagnostic_metadata(self):
         self.client.search_results_page('PRIVATE_QUERY_MARKER', 1, threading.Event())

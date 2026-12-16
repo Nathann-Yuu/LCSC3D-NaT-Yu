@@ -122,7 +122,7 @@ class MaterialUiTests(unittest.TestCase):
         self.app.processEvents()
         cart = store.cart_panel
         orders = store.orders_panel
-        widgets = (store.search_input, store.filter_input, store.category_combo,
+        widgets = (store.search_input, store.filter_input, store.local_filters.combos['category'],
                    store.search_button, store.search_stop_button,
                    cart.cart_combo, cart.group_combo, cart.refresh,
                    orders.keyword, orders.filter, orders.refresh)

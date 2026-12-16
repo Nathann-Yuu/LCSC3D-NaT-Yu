@@ -375,8 +375,8 @@ class ProductSummaryDelegate(QStyledItemDelegate):
         selected = bool(prepared.state & QStyle.State_Selected)
         enabled = bool(prepared.state & QStyle.State_Enabled)
         tokens = theme_manager().tokens
-        ink = QColor(tokens['on_accent'] if selected else tokens['text'] if enabled else tokens['disabled'])
-        muted = QColor(tokens['on_accent'] if selected else tokens['muted'] if enabled else tokens['disabled'])
+        ink = QColor(tokens['selection_text'] if selected else tokens['text'] if enabled else tokens['disabled'])
+        muted = QColor(tokens['selection_muted'] if selected else tokens['muted'] if enabled else tokens['disabled'])
         title, metadata, description, parameters = summary_lines(product)
         painter.save()
         painter.setRenderHint(QPainter.TextAntialiasing)

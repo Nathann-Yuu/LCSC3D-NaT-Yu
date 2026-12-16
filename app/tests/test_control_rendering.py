@@ -14,7 +14,6 @@ from PySide6.QtWidgets import QApplication, QWidget, QVBoxLayout
 from lcsc3d.core.app_logging import close_logging
 from lcsc3d.core.app_settings import Preferences
 from lcsc3d.ui.app_theme import theme_manager
-from lcsc3d.ui.catalog_filters import CategoryPanel
 from lcsc3d.ui.localized_widgets import QPushButton, QComboBox
 
 
@@ -104,32 +103,6 @@ class ControlRenderingTests(unittest.TestCase):
             QTest.keyClick(view, Qt.Key_Home)
             QTest.keyClick(view, Qt.Key_Escape)
             self.assertEqual(combo.currentIndex(), 1)
-
-    def test_category_branch_column_has_only_vector_disclosures(self):
-        layout = QVBoxLayout(self.root)
-        panel = CategoryPanel()
-        layout.addWidget(panel)
-        panel.show_categories([dict(id='root', name='分类', children=[
-            dict(id='parent', name='单片机', children=[dict(id='child', name='MCU', children=[])]),
-            dict(id='other', name='逻辑器件', children=[])])])
-        tree = panel.tree
-        parent = tree.topLevelItem(0)
-        parent.setExpanded(True)
-        tree.setCurrentItem(parent.child(0))
-        self.app.processEvents()
-        image = tree.viewport().grab().toImage()
-        ratio = image.devicePixelRatio()
-        # No vertical connector image, tinted block or stretched bitmap in an
-        # unselected branch gutter below the disclosure row.
-        lower = tree.visualItemRect(tree.topLevelItem(1))
-        x = max(1, round(tree.indentation() * ratio / 2))
-        color = QColor(theme_manager().tokens['surface']).name()
-        for y in range(round(lower.top() * ratio), min(image.height(), round(lower.bottom() * ratio))):
-            self.assertEqual(image.pixelColor(x, y).name(), color)
-        point = tree.visualItemRect(parent).topLeft() - QPoint(tree.indentation() // 2, 0)
-        point.setY(tree.visualItemRect(parent).center().y())
-        QTest.mouseClick(tree.viewport(), Qt.LeftButton, pos=point)
-        self.assertFalse(parent.isExpanded())
 
 
 if __name__ == '__main__':

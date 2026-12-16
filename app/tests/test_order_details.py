@@ -249,36 +249,48 @@ class OrderUiTests(unittest.TestCase):
         for table in (dialog.search_table, dialog.favorite_table):
             dialog.append_row(table, product)
             self.assertEqual(table.horizontalHeader().toolTip(), '')
-            self.assert_no_cell_tooltips(table, allowed=(2,))
+            self.assert_no_cell_tooltips(table, allowed=(1, 2))
+            self.assertEqual(table.item(0, 1).toolTip(), '单击复制')
             self.assertIsNotNone(table.item(0, 2).data(SUMMARY_ROLE))
             self.assertEqual(table.item(0, 8).toolTip(), '')
+        dialog.status.setText('保持不变')
         QApplication.clipboard().setText('keep')
         for table in (dialog.search_table, dialog.favorite_table):
             table.cellClicked.emit(0, 5)
         self.assertEqual(QApplication.clipboard().text(), 'keep')
-        dialog.search_table.cellClicked.emit(0, 1)
+        self.assertEqual(dialog.status.text(), '保持不变')
+        with patch('lcsc3d.ui.table_utils.QToolTip.showText') as tooltip:
+            dialog.search_table.cellClicked.emit(0, 1)
+            self.assertEqual(tooltip.call_args.args[1], '已复制商品编号')
         self.assertEqual(QApplication.clipboard().text(), 'C2040')
-        self.assertIn('已复制商品编号', dialog.status.text())
+        self.assertEqual(dialog.status.text(), '保持不变')
         QApplication.clipboard().setText('keep')
-        dialog.favorite_table.cellClicked.emit(0, 1)
+        with patch('lcsc3d.ui.table_utils.QToolTip.showText') as tooltip:
+            dialog.favorite_table.cellClicked.emit(0, 1)
+            self.assertEqual(tooltip.call_args.args[1], '已复制商品编号')
         self.assertEqual(QApplication.clipboard().text(), 'C2040')
-        self.assertIn('已复制商品编号', dialog.status.text())
+        self.assertEqual(dialog.status.text(), '保持不变')
 
         add_to_cart(self.client, {'part': 'C2040'}, 5)
         dialog.tabs.setCurrentIndex(2)
         cart = dialog.cart_panel
         self.wait(lambda: cart.loaded and not cart.table.item(0, cart.table.thumbnail_column).icon().isNull())
         self.wait(lambda: not dialog.has_jobs())
+        dialog.status.setText('保持不变')
         cart_table = cart.table
         self.assertEqual(cart_table.horizontalHeader().toolTip(), '')
-        self.assert_no_cell_tooltips(cart_table, allowed=(2,))
+        self.assert_no_cell_tooltips(cart_table, allowed=(1, 2))
+        self.assertEqual(cart_table.item(0, 1).toolTip(), '单击复制')
         self.assertEqual(cart_table.item(0, cart_table.thumbnail_column).toolTip(), '')
         QApplication.clipboard().setText('keep')
         cart_table.cellClicked.emit(0, 5)
         self.assertEqual(QApplication.clipboard().text(), 'keep')
-        cart_table.cellClicked.emit(0, 1)
+        self.assertEqual(dialog.status.text(), '保持不变')
+        with patch('lcsc3d.ui.table_utils.QToolTip.showText') as tooltip:
+            cart_table.cellClicked.emit(0, 1)
+            self.assertEqual(tooltip.call_args.args[1], '已复制商品编号')
         self.assertEqual(QApplication.clipboard().text(), 'C2040')
-        self.assertIn('已复制商品编号', dialog.status.text())
+        self.assertEqual(dialog.status.text(), '保持不变')
 
         dialog.tabs.setCurrentIndex(3)
         panel = dialog.orders_panel
@@ -291,15 +303,20 @@ class OrderUiTests(unittest.TestCase):
         detail = panel.detail
         detail_table = detail.table
         self.wait(lambda: not detail_table.item(0, detail_table.thumbnail_column).icon().isNull())
+        dialog.status.setText('保持不变')
         self.assertEqual(detail_table.horizontalHeader().toolTip(), '')
-        self.assert_no_cell_tooltips(detail_table, allowed=(2,))
+        self.assert_no_cell_tooltips(detail_table, allowed=(1, 2))
+        self.assertEqual(detail_table.item(0, 1).toolTip(), '单击复制')
         self.assertEqual(detail_table.item(0, detail_table.thumbnail_column).toolTip(), '')
         QApplication.clipboard().setText('keep')
         detail_table.cellClicked.emit(0, 5)
         self.assertEqual(QApplication.clipboard().text(), 'keep')
-        detail_table.cellClicked.emit(0, 1)
+        self.assertEqual(dialog.status.text(), '保持不变')
+        with patch('lcsc3d.ui.table_utils.QToolTip.showText') as tooltip:
+            detail_table.cellClicked.emit(0, 1)
+            self.assertEqual(tooltip.call_args.args[1], '已复制商品编号')
         self.assertEqual(QApplication.clipboard().text(), 'C2040')
-        self.assertIn('已复制商品编号', dialog.status.text())
+        self.assertEqual(dialog.status.text(), '保持不变')
 
         QApplication.processEvents()
         self.assertGreater(detail.back.geometry().x(), detail.details.geometry().x())

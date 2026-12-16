@@ -9,7 +9,7 @@ from lcsc3d.services.store import decimal_number
 from lcsc3d.ui.localized_widgets import (QComboBox, QLabel, QLineEdit, QPushButton,
                                           QTableWidget, QTableWidgetItem)
 from lcsc3d.ui.ui_components import IconButton, action_bar, surface
-from lcsc3d.ui.table_utils import FlexibleTable, native_table, table_cell, copy_part_cell
+from lcsc3d.ui.table_utils import FlexibleTable, native_table, table_cell, copy_part_cell, show_cell_tooltip
 from lcsc3d.ui.pagination import PaginationBar
 from lcsc3d.ui.product_summary import ProductSummaryDelegate, set_product_summary
 
@@ -311,6 +311,7 @@ class CartPanel(QWidget):
     def _cell_clicked(self, row, column):
         part = copy_part_cell(self.table, row, column)
         if part:
+            show_cell_tooltip(self.table, row, column, str(tr('已复制商品编号')))
             self.part_copied.emit(part)
 
     def _row_check_changed(self, item):
@@ -362,7 +363,9 @@ class CartPanel(QWidget):
                 photo.setTextAlignment(Qt.AlignCenter)
                 photo.setData(Qt.UserRole, row.get('image'))
                 for column, key in ((1, 'part'), (2, 'title'), (3, 'package')):
-                    table_cell(self.table, index, column, row.get(key, ''), tooltip=False)
+                    cell = table_cell(self.table, index, column, row.get(key, ''), tooltip=False)
+                    if column == 1:
+                        cell.setToolTip(str(tr('单击复制')))
                 self.table.item(index, 1).setTextAlignment(Qt.AlignCenter)
                 table_cell(self.table, index, 7, row.get('status', ''), center=True, tooltip=False)
                 if row.get('group_name'):

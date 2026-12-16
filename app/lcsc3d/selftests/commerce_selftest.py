@@ -10,7 +10,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from lcsc3d.core.app_logging import log_event, get_log_directory
 from lcsc3d.services.log_support import package_logs, clear_logs
 from lcsc3d.services.commerce import CART_URL
-from lcsc3d.selftests.favorites_selftest import OfflineStore, fixture_store_record
+from lcsc3d.selftests.favorites_selftest import OfflineStore, fixture_search, fixture_store_record
 from lcsc3d.ui import commerce_actions
 from lcsc3d.ui.favorites import FavoritesDialog
 
@@ -19,9 +19,19 @@ def start(window, folder):
     main = sys.modules[type(window).__module__]
     root = Path(folder).resolve(); root.mkdir(parents=True, exist_ok=True)
     report = dict(version=main.VERSION, frozen=bool(getattr(sys, 'frozen', False)))
-    state = dict(mode='catalog-start', deadline=time.monotonic() + 60, done=False)
+    state = dict(mode='local-filter-start', deadline=time.monotonic() + 60, done=False)
     service = OfflineStore(); client = service.client()
     service.cart_steps = {'C2861386': 5, 'C507270': 10}
+    filter_payload = fixture_search([('C2040', 'RP2040'), ('C20197', '4D03WGJ0102T5E'),
+                                     ('C163691', 'SMDRS1275-152N')], 1, 3)
+    filter_records = filter_payload['result']['searchResult']['productRecordList']
+    filter_records[0]['productVO'].update(productType='单片机(MCU)', productGradePlateName='品牌甲',
+                                          encapsulationModel='LQFN-56')
+    filter_records[1]['productVO'].update(productType='电阻', productGradePlateName='品牌乙',
+                                          encapsulationModel='0603')
+    filter_records[2]['productVO'].update(productType='晶振', productGradePlateName='品牌甲',
+                                          encapsulationModel='SMD5032')
+    service.search_pages[('本地筛选', 1)] = filter_payload
     client.session.request('https://www.szlcsc.com/cas/login')
     client.account = client.account_info()
     window.request_component_info = lambda: None
@@ -58,38 +68,31 @@ def start(window, folder):
             if time.monotonic() > state['deadline']:
                 raise AssertionError('Native commerce verification timed out')
             mode = state['mode']
-            if mode == 'catalog-start':
-                window.open_favorites(); dialog.open_categories(); state['mode'] = 'categories'
-            elif mode == 'categories' and dialog.categories:
-                assert dialog.search_content.currentWidget() is dialog.category_panel
-                assert not dialog.category_panel.isWindow()
-                window.grab().save(str(root / 'native-categories.png'))
-                dialog.browse_category({'id': '11329', 'name': '单片机(MCU/MPU/SOC)'})
-                state['mode'] = 'category-results'
-            elif mode == 'category-results' and not dialog.searching and dialog.search_items:
-                dialog.open_filters(); state['mode'] = 'filter-options'
-            elif mode == 'filter-options' and dialog.filter_cache:
-                panel = dialog.filter_panel
-                assert dialog.search_content.currentWidget() is panel and not panel.isWindow()
-                panel.groups.setCurrentRow(next(i for i, group in enumerate(panel.facets) if group['key'] == 'param_31013_n'))
-                panel.low.setText('32'); panel.high.setText('64'); panel.unit.setCurrentText('KB'); panel.range_apply.click()
-                state['range_wait'] = time.monotonic() + 1
-                state['mode'] = 'range-refresh'
-            elif mode == 'range-refresh' and time.monotonic() >= state['range_wait'] and not dialog.has_jobs() and not dialog.filter_timer.isActive():
-                panel = dialog.filter_panel
-                assert (panel.low.text(), panel.high.text(), panel.unit.currentText()) == ('32', '64', 'KB')
-                assert [panel.options.item(i).data(Qt.UserRole) for i in range(panel.options.count())
-                        if not panel.options.item(i).isHidden()] == ['64KB']
-                report['mcu_range_survives_refresh'] = True
+            if mode == 'local-filter-start':
+                window.open_favorites()
+                dialog.search_input.setText('本地筛选'); dialog.start_search()
+                state['mode'] = 'local-filter'
+            elif mode == 'local-filter' and not dialog.searching and not dialog.has_jobs() and dialog.search_items:
+                bar = dialog.local_filters
+                assert bar.isVisible() and dialog.search_table.rowCount() == 3
+                remote = [row[1] for row in service.requests]
+                assert '/query/product' in remote
+                assert not any(path in remote for path in ('/common/data/resource-catalog-list-new.json',
+                                                           '/query/param/agg', '/category/product'))
+                category = bar.combos['category']
+                assert category.count() > 1
+                category.setCurrentIndex(category.findData('电阻'))
+                QApplication.processEvents()
+                visible = [dialog.search_table.item(row, 1).text() for row in range(3)
+                           if not dialog.search_table.isRowHidden(row)]
+                assert visible == ['C20197'], visible
+                assert '筛选后显示 1' in dialog.search_hint.text()
                 window.grab().save(str(root / 'native-filters.png'))
-                panel.apply.click(); state['mode'] = 'filtered'
-            elif mode == 'filtered' and not dialog.searching:
-                from urllib.parse import unquote
-                requests = [json.loads(row[3]) for row in service.requests if row[1] == '/category/product']
-                assert '32KB~64KB@param_31013_n#range' in unquote(requests[-1]['queryParameterValue'])
-                assert dialog.search_content.currentWidget() is dialog.search_results
-                report['native_catalog_and_filters'] = True
+                bar.reset()
+                assert all(not dialog.search_table.isRowHidden(row) for row in range(3))
+                report['native_local_search_filters'] = True
                 dialog.search_table.setRowCount(0); dialog.search_items = []; dialog.search_selected.clear()
+                bar.set_items([]); bar.hide()
                 state['mode'] = 'start'
             elif mode == 'start':
                 window.open_favorites()
@@ -156,14 +159,17 @@ def start(window, folder):
                 assert panel.table.cellWidget(0, panel.table.price_column) is None
                 assert panel.table.item(0, panel.table.stock_column).text() == '4,321'
                 assert not hasattr(panel, 'hint')
-                assert all(panel.table.item(row, column) is None or panel.table.item(row, column).toolTip() == ''
+                assert all(panel.table.item(row, column) is None or column == 2
+                           or panel.table.item(row, column).toolTip() == ('单击复制' if column == 1 else '')
                            for row in range(panel.table.rowCount())
-                           for column in range(panel.table.columnCount()) if column != 2)
+                           for column in range(panel.table.columnCount()))
+                assert panel.table.item(0, panel.table.thumbnail_column).toolTip() == ''
                 part = panel.table.item(0, 1).text()
+                status_before = dialog.status.text()
                 panel.table.cellClicked.emit(0, 1)
-                assert QApplication.clipboard().text() == part and part in dialog.status.text()
+                assert QApplication.clipboard().text() == part and dialog.status.text() == status_before
                 panel.table.cellClicked.emit(0, panel.table.price_column)
-                assert QApplication.clipboard().text() == part
+                assert QApplication.clipboard().text() == part and dialog.status.text() == status_before
                 report['cart_stock_read_only'] = True
                 report['cart_hover_copy_verified'] = True
                 report['cart_product_photos'] = True
@@ -203,13 +209,18 @@ def start(window, folder):
                 report['order_product_photos'] = True
                 assert panel.content.currentWidget() is detail and not detail.isWindow()
                 assert detail.table.rowCount() == 2 and '¥12.50' in detail.summary.text()
-                assert all(detail.table.item(row, column) is None or detail.table.item(row, column).toolTip() == ''
+                assert all(detail.table.item(row, column) is None or column == 2
+                           or detail.table.item(row, column).toolTip() == ('单击复制' if column == 1 else '')
                            for row in range(detail.table.rowCount())
-                           for column in range(detail.table.columnCount()) if column != 2)
+                           for column in range(detail.table.columnCount()))
                 assert detail.back.geometry().x() > detail.details.geometry().x()
                 detail_part = detail.table.item(0, 1).text()
+                status_before = dialog.status.text()
                 detail.table.cellClicked.emit(0, 1)
-                assert QApplication.clipboard().text() == detail_part and detail_part in dialog.status.text()
+                QApplication.processEvents()
+                assert any(w.isVisible() and w.objectName() == 'qtooltip_label'
+                           and w.text() == '已复制商品编号' for w in QApplication.topLevelWidgets())
+                assert QApplication.clipboard().text() == detail_part and dialog.status.text() == status_before
                 report['order_detail_copy_and_back_right'] = True
                 assert len(opened) == state['browser_count']
                 window.grab().save(str(root / 'native-order-items.png'))
@@ -279,7 +290,8 @@ def start(window, folder):
                 assert log_event('INFO', 'verification.native_commerce_after_clear')
                 assert 'verification.native_commerce_after_clear' in (get_log_directory() / 'LCSC3D.log').read_text('utf-8')
                 report['logs_package_and_continue_after_clear'] = True
-                report['single_native_window'] = [w for w in QApplication.topLevelWidgets() if w.isVisible()] == [window]
+                report['single_native_window'] = [w for w in QApplication.topLevelWidgets()
+                    if w.isVisible() and w.objectName() != 'qtooltip_label'] == [window]
                 assert report['single_native_window']
                 finish()
         except Exception as exc:

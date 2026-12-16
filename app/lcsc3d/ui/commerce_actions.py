@@ -61,8 +61,6 @@ class CommerceActions:
         self.orders_panel.detail.part_copied.connect(lambda part: self.show_part_copied(part, 'order'))
 
     def show_part_copied(self, part, source):
-        if hasattr(self, 'status'):
-            self.status.setText(msg('已复制商品编号：{0}', part))
         log_event('INFO', 'store.part_copied', part=safe_part(part), surface=source)
 
     def commerce_tab_changed(self):

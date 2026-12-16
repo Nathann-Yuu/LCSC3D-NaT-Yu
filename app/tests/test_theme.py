@@ -265,7 +265,7 @@ class AppearanceTests(unittest.TestCase):
         finally:
             label.deleteLater()
 
-    def test_selected_table_text_uses_accent_text_color_with_and_without_focus(self):
+    def test_selected_table_text_and_background_use_selection_palette_with_and_without_focus(self):
         from PySide6.QtWidgets import QAbstractItemView
         from PySide6.QtGui import QColor, QPixmap
         from PySide6.QtTest import QTest
@@ -288,7 +288,9 @@ class AppearanceTests(unittest.TestCase):
             for mode in ('light', 'dark'):
                 for color in ('#ffffff', '#000000', '#fff1d6'):
                     theme_manager().apply(Preferences(theme_mode=mode, accent_text_color=color))
-                    target = QColor(color).getRgb()[:3]
+                    tokens = theme_manager().tokens
+                    target = QColor(tokens['selection_text']).getRgb()[:3]
+                    background = QColor(tokens['selection_bg']).getRgb()[:3]
                     for focused in (True, False):
                         for row in range(2):
                             with self.subTest(mode=mode, color=color, focused=focused, row=row):
@@ -301,10 +303,6 @@ class AppearanceTests(unittest.TestCase):
                                     other.setFocus()
                                     table.clearFocus()
                                 QTest.qWait(20)
-                                # Render at a fixed 2x scale, independent of the
-                                # host screen. At 1x, unhinted Segoe UI's short
-                                # "Success" has too few nearly opaque pixels
-                                # for a foreground-color assertion.
                                 pixmap = QPixmap(table.viewport().size() * 2)
                                 pixmap.setDevicePixelRatio(2)
                                 pixmap.fill(Qt.transparent)
@@ -316,10 +314,20 @@ class AppearanceTests(unittest.TestCase):
                                     matches = sum(max(abs(a - b) for a, b in zip(image.pixelColor(x, y).getRgb()[:3], target)) < 15
                                                   for y in range(image.height()) for x in range(image.width()))
                                     self.assertGreater(matches, 10, (column, focused, color))
+                                    corner = image.pixelColor(2, image.height() - 3).getRgb()[:3]
+                                    self.assertLessEqual(max(abs(a - b) for a, b in zip(corner, background)), 4,
+                                                         (mode, column, focused, corner))
         finally:
             for widget in (table, other):
                 widget.close()
                 widget.deleteLater()
+
+    def test_selection_palette_is_readable_and_muted_in_both_themes(self):
+        for dark in (False, True):
+            c = colors(dark)
+            self.assertNotEqual(c['selection_bg'], c['accent'])
+            self.assertGreaterEqual(contrast(c['selection_text'], c['selection_bg']), 4.5)
+            self.assertGreaterEqual(contrast(c['selection_muted'], c['selection_bg']), 4.5)
 
     def test_font_missing_on_another_computer_falls_back_to_an_installed_font(self):
         value = Preferences(font_family='LCSC3D missing font 7b972d9')

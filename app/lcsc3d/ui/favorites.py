@@ -7,8 +7,8 @@ import time
 from collections import OrderedDict
 
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal, Slot, QEvent, QSize, QPersistentModelIndex, QItemSelectionModel
-from PySide6.QtGui import QCursor, QDesktopServices, QPixmap, QIcon
-from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QScrollArea, QSizePolicy, QSplitter, QVBoxLayout, QWidget, QStackedWidget)
+from PySide6.QtGui import QColor, QCursor, QDesktopServices, QPixmap, QIcon
+from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QScrollArea, QSizePolicy, QSplitter, QStyledItemDelegate, QVBoxLayout, QWidget)
 from lcsc3d.ui.localized_widgets import (QCheckBox, QComboBox, QDialog, QLabel, QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QTabWidget)
 
 from lcsc3d.core.errors import Cancelled
@@ -27,8 +27,8 @@ from lcsc3d.core.app_logging import (log_event, new_context, log_context, contex
 from lcsc3d.ui.commerce_actions import CommerceActions
 from lcsc3d.ui.commerce import stock_text, unit_price_text
 from lcsc3d.services.commerce import purchase_rules_known
-from lcsc3d.ui.table_utils import CheckSelectionTable, copy_part_cell
-from lcsc3d.ui.catalog_actions import CatalogActions
+from lcsc3d.ui.table_utils import CheckSelectionTable, copy_part_cell, show_cell_tooltip
+from lcsc3d.ui.local_search_filters import LocalSearchFilterBar
 from lcsc3d.ui.pagination import PaginationBar
 from lcsc3d.ui.product_summary import ProductSummaryDelegate, set_product_summary
 from lcsc3d.ui.jobs import Jobs, RequestWorker
@@ -178,15 +178,31 @@ class DetailLabel(QLabel):
             self.setFixedHeight(height)
 
 
+class ParameterRowDelegate(QStyledItemDelegate):
+    """Draw separators only between rows so the shared panel owns the outer border."""
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        model = index.model()
+        if model is None or index.row() >= model.rowCount() - 1:
+            return
+        painter.save()
+        painter.setPen(QColor(theme_manager().tokens['border']))
+        y = option.rect.bottom()
+        painter.drawLine(option.rect.left(), y, option.rect.right(), y)
+        painter.restore()
+
+
 class ParameterTable(QTableWidget):
     """Wrap every value; the two-column panel scrolls with the details area."""
     def __init__(self):
         super().__init__(0, 2)
         self.setObjectName('parameterTable')
+        self.setFrameShape(QFrame.NoFrame)
         self.setHorizontalHeaderLabels([ui_text('属性'), ui_text('参数值')])
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.setSelectionMode(QAbstractItemView.NoSelection)
         self.setFocusPolicy(Qt.NoFocus)
+        self.setItemDelegate(ParameterRowDelegate(self))
         self.setWordWrap(True)
         self.setTextElideMode(Qt.ElideNone)
         self.setShowGrid(False)
@@ -225,21 +241,27 @@ class ParameterTable(QTableWidget):
     def fit_rows(self):
         self._fit_columns()
         self.resizeRowsToContents()
-        height = self.horizontalHeader().height() + self.verticalHeader().length() + 2 * self.frameWidth() + 2
+        height = self.horizontalHeader().height() + self.verticalHeader().length()
         if self.height() != height:
             self.setFixedHeight(height)
 
 
-class ParameterPanel(QWidget):
-    """Side-by-side attribute/value tables matching the LCSC parameter layout."""
+class ParameterPanel(QFrame):
+    """One framed panel holding the two attribute/value tables side by side."""
     def __init__(self):
         super().__init__()
+        self.setObjectName('parameterPanel')
+        self.setAttribute(Qt.WA_StyledBackground, True)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
+        layout.setContentsMargins(1, 1, 1, 1)
+        layout.setSpacing(0)
         self.tables = (ParameterTable(), ParameterTable())
-        for table in self.tables:
-            layout.addWidget(table, 1)
+        layout.addWidget(self.tables[0], 1)
+        divider = QFrame()
+        divider.setObjectName('parameterDivider')
+        divider.setFixedWidth(1)
+        layout.addWidget(divider)
+        layout.addWidget(self.tables[1], 1)
         self.values = []
 
     def set_parameters(self, params):
@@ -278,7 +300,7 @@ class ParameterPanel(QWidget):
         return table.rowHeight(local) if 0 <= local < table.rowCount() else 0
 
 
-class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
+class FavoritesDialog(CommerceActions, QDialog):
     """Persistent in-app page for public search and account favorites."""
     import_requested = Signal(object)
     preview_requested = Signal(str)
@@ -406,25 +428,15 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.search_hint = plain_label(ui_text('搜索商品无需登录，选中元件查看详情。'), 'muted')
         self.search_hint.setObjectName('storeMeta')
         search_meta.addWidget(self.search_hint, 1)
-        self.category_combo = QComboBox()
-        self.category_combo.setObjectName('storeSelector')
-        self.category_combo.setMinimumWidth(190)
-        self.category_combo.setToolTip('Filter LCSC International search results by product category')
-        self.category_combo.hide()
-        self.category_combo.currentIndexChanged.connect(self.change_category)
-        search_meta.addWidget(self.category_combo)
-        self.category_button = IconButton(ui_text('分类'), 'list-view')
-        self.category_button.setObjectName('compactButton')
-        search_meta.addWidget(self.category_button)
-        self.filter_button = IconButton(ui_text('筛选'), 'filter')
-        self.filter_button.setObjectName('compactButton')
-        search_meta.addWidget(self.filter_button)
         search_toolbar_layout.addLayout(search_meta)
+        self.local_filters = LocalSearchFilterBar()
+        self.local_filters.changed.connect(self.apply_local_filters)
+        self.local_filters.hide()
+        search_toolbar_layout.addWidget(self.local_filters)
         search_layout.addWidget(search_toolbar)
-        self.search_content = QStackedWidget()
         self.search_results = QWidget()
         results_layout = QVBoxLayout(self.search_results); results_layout.setContentsMargins(0, 0, 0, 0); results_layout.setSpacing(6)
-        self.search_content.addWidget(self.search_results); search_layout.addWidget(self.search_content, 1)
+        search_layout.addWidget(self.search_results, 1)
         self.search_table = self.make_table(search=True)
         search_card, search_body = surface(); search_body.setContentsMargins(0, 0, 0, 0)
         search_body.addWidget(self.search_table)
@@ -641,7 +653,6 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         layout.addWidget(self.product_actions)
         layout.addWidget(self.status)
         self.setup_hover_preview()
-        self.setup_catalog()
         self.clear_detail()
         self.update_count()
         theme_manager().changed.connect(self.refresh_appearance)
@@ -882,10 +893,6 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
             return
         self.hide_hover_preview()
         self.commerce_tab_changed()
-        self.category_button.setVisible(self.tabs.currentIndex() == 0 and not self.international)
-        self.filter_button.setVisible(self.tabs.currentIndex() == 0 and not self.international)
-        if hasattr(self, 'filter_timer') and self.tabs.currentIndex() != 0:
-            self.filter_timer.stop(); self.jobs.cancel('filter-options')
         self.update_count()
         self.selection_changed()
         if self.tabs.currentIndex() == 1 and self.isVisible() and self.client.account and not self.items and not self.busy:
@@ -901,17 +908,12 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         if not keyword:
             self.search_hint.setText(ui_text('请输入 C 编号、型号或关键词。'))
             return
-        self.close_catalog_panel()
-        self.catalog_filters = {}; self.search_facets = []; self.filter_cache.clear()
-        self.refresh_filter_buttons()
         self.jobs.cancel('search')
         self.jobs.cancel('thumbnails')
         self.searching = False
         self.search_keyword = keyword
-        self.category_combo.blockSignals(True)
-        self.category_combo.clear()
-        self.category_combo.hide()
-        self.category_combo.blockSignals(False)
+        self.local_filters.set_items([])
+        self.local_filters.hide()
         self.search_selected.clear()
         self.search_page = 0
         self.search_total, self.search_pages = 0, 0
@@ -921,14 +923,6 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.search_table.blockSignals(False)
         if self.tabs.currentIndex() == 0:
             self.clear_detail()
-        self.load_search_page(1)
-
-    def change_category(self):
-        if not self.international or not self.search_keyword:
-            return
-        self.jobs.cancel('search')
-        self.searching = False
-        self.search_pages = 0
         self.load_search_page(1)
 
     def change_page_size(self, *args):
@@ -944,28 +938,24 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         log_event('INFO', 'catalog.search_page_size', page_size=size, keyword_length=len(self.search_keyword))
         self.search_page = 0
         self.search_pages = 0
-        if self.search_keyword or self.catalog_filters.get('catalogIdFilter'):
+        if self.search_keyword:
             self.load_search_page(1)
         else:
             self.update_pagination()
 
     def load_search_page(self, page):
-        if not (self.search_keyword or self.catalog_filters.get('catalogIdFilter')) or page < 1 or self.searching:
+        if not self.search_keyword or page < 1 or self.searching:
             return
         if self.search_pages and page > self.search_pages:
             return
         self.searching = True
         self.search_stop_button.setEnabled(True)
         self.search_stop_button.show()
-        self.search_hint.setText(ui_message('正在搜索 {0} · 第 {1} 页…', self.search_keyword or self.category_button.toolTip(), page))
+        self.search_hint.setText(ui_message('正在搜索 {0} · 第 {1} 页…', self.search_keyword, page))
         self.update_count()
         self.update_pagination()
         client, keyword = self.catalog, self.search_keyword
         extra = {'page_size': self.search_page_size}
-        if self.international:
-            extra['catalog_id'] = self.category_combo.currentData()
-        elif self.catalog_filters:
-            extra['filters'] = self.catalog_filters
         self.jobs.start('search', lambda stop, progress: client.search_results_page(keyword, page, stop, **extra),
                         self.search_loaded, self.search_failed)
 
@@ -976,30 +966,53 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.search_stop_button.hide()
         self.search_page, self.search_total, self.search_pages = result['page'], result['total'], result['pages']
         self.search_items = result['items']
-        self.search_facets = result.get('facets', [])
-        if self.international:
-            self.category_combo.blockSignals(True)
-            self.category_combo.clear()
-            for category in result.get('categories', []):
-                self.category_combo.addItem(f"{category['name']} ({category['count']:,})", category['id'])
-            self.category_combo.setCurrentIndex(self.category_combo.findData(result.get('catalog_id')))
-            self.category_combo.setVisible(self.category_combo.count() > 0)
-            self.category_combo.blockSignals(False)
         self.search_table.blockSignals(True)
         self.search_table.setRowCount(0)
         for product in self.search_items:
             self.append_row(self.search_table, product)
         self.search_table.blockSignals(False)
         self.search_table.sync_selection_from_checks()
+        self.local_filters.set_items(self.search_items)
+        self.local_filters.setVisible(bool(self.search_items))
+        self.apply_local_filters(announce=False, refresh_selection=False)
         self.start_thumbnails()
-        self.search_hint.setText(ui_message('共 {0:,} 个搜索结果 · 本页 {1} 个元件。', self.search_total, len(self.search_items))
-                                 if self.search_items else ui_text('没有找到匹配元件，请尝试其他型号或关键词。'))
         self.update_pagination()
         self.update_count()
         if self.tabs.currentIndex() == 0:
             self.clear_detail()
             if self.search_items:
                 self.focus_row(self.search_table, 0)
+
+    def apply_local_filters(self, announce=True, refresh_selection=True):
+        if not hasattr(self, 'local_filters'):
+            return
+        visible = 0
+        for row, product in enumerate(self.search_items):
+            if row >= self.search_table.rowCount():
+                break
+            hidden = not self.local_filters.matches(product)
+            self.search_table.setRowHidden(row, hidden)
+            if not hidden:
+                visible += 1
+        if not self.search_items:
+            self.search_hint.setText(ui_text('没有找到匹配元件，请尝试其他型号或关键词。'))
+        elif self.local_filters.is_active():
+            self.search_hint.setText(ui_message('共 {0:,} 个搜索结果 · 本页 {1} 个元件 · 筛选后显示 {2} 个。',
+                                               self.search_total, len(self.search_items), visible))
+        else:
+            self.search_hint.setText(ui_message('共 {0:,} 个搜索结果 · 本页 {1} 个元件。',
+                                               self.search_total, len(self.search_items)))
+        if refresh_selection and self.tabs.currentIndex() == 0:
+            selected = self.selected_product()
+            if not selected or selected.get('part') != (self.current_product or {}).get('part'):
+                self.selection_changed()
+        self.search_table.thumbnail_timer.start(0)
+        self.update_count()
+        if announce:
+            active = self.local_filters.active_filters()
+            log_event('INFO', 'catalog.local_filter', category=bool(active.get('category')),
+                      brand=bool(active.get('brand')), package=bool(active.get('package')),
+                      visible=visible, page_total=len(self.search_items), page=self.search_page)
 
     def focus_row(self, table, row):
         index = table.model().index(row, 1) if table.model() is not None else None
@@ -1039,6 +1052,8 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         table.setItem(row, 0, check)
         for column, key in enumerate(('part', 'title', 'manufacturer', 'package'), 1):
             cell = QTableWidgetItem(product.get(key, ''))
+            if column == 1:
+                cell.setToolTip(ui_text('单击复制'))
             table.setItem(row, column, cell)
         table.item(row, 1).setTextAlignment(Qt.AlignCenter)
         table.item(row, 1).setData(Qt.UserRole, product)
@@ -1204,6 +1219,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         part = copy_part_cell(table, row, column)
         if part:
             self.show_part_copied(part, 'search' if table is self.search_table else 'favorites')
+            show_cell_tooltip(table, row, column, ui_text('已复制商品编号'))
         return part
 
     def checkbox_changed(self, table, item):
@@ -1439,13 +1455,11 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         else:
             self.count.setText(ui_message('已选 {0} / {1}', count, visible) + hint)
         loading = self.busy if self.tabs.currentIndex() == 1 else self.searching
-        browsing = self.tabs.currentIndex() == 0 and self.search_content.currentWidget() is not self.search_results
-        loading = loading or browsing
-        self.select_button.setEnabled(not browsing)
+        self.select_button.setEnabled(True)
         self.import_button.setEnabled(self.import_enabled and bool(count) and not loading)
         self.cart_button.setEnabled(bool(count) and not loading and not self.cart_busy)
         self.import_button.setToolTip(ui_text('请等待当前下载完成。') if not self.import_enabled else ui_text('按 C 编号去重加入下载列表'))
-        self.preview_button.setEnabled(not browsing and bool(self.selected_product()))
+        self.preview_button.setEnabled(bool(self.selected_product()))
         self.update_pagination()
 
     def set_import_enabled(self, enabled):
@@ -1762,8 +1776,6 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         super().hideEvent(event)
 
     def shutdown(self):
-        if self.ui_ready:
-            self.filter_timer.stop()
         if self.closing:
             return
         self.closing = True
@@ -1783,7 +1795,6 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
             event.accept()
             return
         self.stop_read()
-        self.filter_timer.stop()
         if self.searching:
             self.stop_search()
         self.jobs.cancel_all(except_channels=('save',))

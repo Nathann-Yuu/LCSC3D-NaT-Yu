@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from PySide6.QtCore import Qt, Signal, QSize, QEvent, QTimer
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout
-from lcsc3d.ui.table_utils import native_table, table_cell, copy_part_cell
+from lcsc3d.ui.table_utils import native_table, table_cell, copy_part_cell, show_cell_tooltip
 from lcsc3d.core.i18n import text as tr, message as msg
 from lcsc3d.ui.localized_widgets import QLabel, QPushButton, QTableWidgetItem
 from lcsc3d.ui.ui_components import surface
@@ -101,7 +101,9 @@ class OrderDetailPanel(QWidget):
             title = '\n'.join(dict.fromkeys(value for value in (row['title'], row['name']) if value))
             for col, value in ((1, row['code']), (2, title), (3, row['package']),
                                (4, (row['quantity'] + ' ' + row['unit']).strip()), (7, row['kind'])):
-                table_cell(self.table, index, col, value or '—', col == 4, tooltip=False)
+                cell = table_cell(self.table, index, col, value or '—', col == 4, tooltip=False)
+                if col == 1:
+                    cell.setToolTip(str(tr('单击复制')))
             self.table.item(index, 1).setData(Qt.UserRole, row)
             set_product_summary(self.table.item(index, 2), row)
             for col, key in ((5, 'price'), (6, 'total')):
@@ -137,6 +139,7 @@ class OrderDetailPanel(QWidget):
     def _cell_clicked(self, row, column):
         part = copy_part_cell(self.table, row, column)
         if part:
+            show_cell_tooltip(self.table, row, column, str(tr('已复制商品编号')))
             self.part_copied.emit(part)
 
     def fail(self, error):

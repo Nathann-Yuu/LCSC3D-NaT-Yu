@@ -19,7 +19,6 @@ from lcsc3d.services.commerce import cart_items
 from lcsc3d.services.order_details import parse_order_details
 from lcsc3d.selftests.favorites_selftest import fixture_order_detail
 from lcsc3d.ui.app_theme import theme_manager
-from lcsc3d.ui.catalog_filters import CategoryPanel
 from lcsc3d.ui.commerce import CartPanel
 from lcsc3d.ui.order_details import OrderDetailPanel
 from lcsc3d.ui.pagination import PaginationBar, visible_pages
@@ -112,23 +111,6 @@ class ExperienceUiTests(unittest.TestCase):
             point = widget.mapTo(pager, widget.rect().bottomRight())
             self.assertTrue(pager.rect().contains(point), (widget.text(), point, pager.size()))
 
-    def test_categories_begin_collapsed_and_search_still_finds_hidden_children(self):
-        panel = self.show(CategoryPanel())
-        panel.show_categories([dict(name='元器件', id='', children=[
-            dict(name='电容', id='1', children=[dict(name='贴片电容', id='2', children=[])]),
-            dict(name='电阻', id='3', children=[])])])
-        parent = panel.tree.topLevelItem(0)
-        self.assertFalse(parent.isExpanded())
-        parent.setExpanded(True)
-        self.assertFalse(parent.child(0).isHidden())
-        panel.search.setText('贴片电容'); QTest.qWait(180)
-        self.assertEqual(panel.tree.topLevelItemCount(), 1)
-        panel.tree.setCurrentItem(panel.tree.topLevelItem(0))
-        result = QSignalSpy(panel.selected); panel.apply.click()
-        self.assertEqual(result.at(0)[0]['id'], '2')
-        panel.search.clear(); QTest.qWait(180)
-        self.assertFalse(panel.tree.topLevelItem(0).isExpanded())
-
     def test_introductions_reach_cart_order_and_favorite_data_without_extra_requests(self):
         raw = dict(productCode='C1', productModel='MODEL', productName='32 位微控制器',
                    remark='低功耗，64KB Flash', productGradePlateName='品牌', encapsulationModel='QFN-32',
@@ -205,6 +187,7 @@ class ExperienceUiTests(unittest.TestCase):
                     self.assertEqual(table.item(row, column).toolTip(), '')
 
     def test_missing_description_and_stopped_status_translate_without_changing_product_text(self):
+        self.addCleanup(set_language, 'zh_CN')
         set_language('en_US')
         title, _, description, _ = summary_lines(dict(title='设置', purchase_status='unavailable'))
         self.assertTrue(title.endswith('设置'))
@@ -212,6 +195,7 @@ class ExperienceUiTests(unittest.TestCase):
         self.assertNotIn('已停售', title)
 
     def test_cached_product_painting_tracks_content_width_font_language_and_selection(self):
+        self.addCleanup(set_language, 'zh_CN')
         from lcsc3d.ui.commerce import native_table, table_cell
         from lcsc3d.ui.product_summary import ProductSummaryDelegate
         table = self.show(native_table(['选择', '编号', '商品'], 2))

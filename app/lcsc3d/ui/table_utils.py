@@ -1,7 +1,7 @@
 """Resizable table columns with a flexible default and explicit user overrides."""
-from PySide6.QtCore import QEvent, QItemSelection, QItemSelectionModel, QTimer, Qt, Signal
-from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QAbstractItemView, QApplication, QHeaderView, QWidget, QVBoxLayout
+from PySide6.QtCore import QEvent, QItemSelection, QItemSelectionModel, QPoint, QTimer, Qt, Signal
+from PySide6.QtGui import QCursor, QKeySequence
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QHeaderView, QToolTip, QWidget, QVBoxLayout
 from lcsc3d.ui.localized_widgets import QTableWidget, QTableWidgetItem
 from lcsc3d.core.i18n import text as tr
 
@@ -265,3 +265,15 @@ def copy_part_cell(table, row, column=1):
     if clipboard is not None:
         clipboard.setText(part)
     return part
+
+
+def show_cell_tooltip(table, row, column, text, msec=1400):
+    item = table.item(row, column)
+    if item is None or not str(text):
+        return
+    rect = table.visualItemRect(item)
+    pos = QCursor.pos() + QPoint(12, 18)
+    if rect.isValid():
+        QToolTip.showText(pos, str(text), table.viewport(), rect, msec)
+    else:
+        QToolTip.showText(pos, str(text), table.viewport())

@@ -291,23 +291,6 @@ def start(window, folder):
                 store.append_row(store.search_table, {'part': part, 'title': title})
             store.search_table.item(0, 0).setCheckState(Qt.Checked)
             capture(window, 'store-light')
-            from lcsc3d.ui.catalog_filters import CategoryPanel
-            category = CategoryPanel()
-            store.search_content.addWidget(category)
-            category.show_categories([dict(id='root', name='微控制器 / 逻辑器件', children=[
-                dict(id='mcu', name='单片机 / 微控制器', children=[
-                    dict(id='1', name='单片机 (MCU / MPU / SOC)', children=[]),
-                    dict(id='2', name='数字信号处理器 (DSP / DSC)', children=[]),
-                    dict(id='3', name='可编程逻辑器件 (CPLD / FPGA)', children=[])]),
-                dict(id='logic', name='逻辑器件', children=[])])])
-            category.tree.topLevelItem(0).setExpanded(True)
-            category.tree.setCurrentItem(category.tree.topLevelItem(0).child(0))
-            store.search_content.setCurrentWidget(category)
-            capture(window, 'category-vector-branches')
-            store.search_content.setCurrentWidget(store.search_results)
-            store.search_content.removeWidget(category)
-            category.deleteLater()
-            report['category_vector_disclosures'] = True
             window.apply_preferences(Preferences(theme_mode='dark', accent_color='#7c3aed'))
             capture(window, 'store-dark')
             store.client.account = {'name': 'Demo account'}

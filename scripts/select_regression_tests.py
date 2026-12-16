@@ -33,7 +33,7 @@ PATH_TESTS = {
     'app/lcsc3d/ui/commerce.py': {'test_commerce'},
     'app/lcsc3d/ui/commerce_actions.py': {'test_commerce'},
     'app/lcsc3d/ui/order_details.py': {'test_order_details'},
-    'app/lcsc3d/ui/catalog_filters.py': {'test_catalog_filters'},
+    'app/lcsc3d/ui/local_search_filters.py': {'test_catalog_filters', 'test_favorites'},
     'app/lcsc3d/ui/update_ui.py': {'test_startup_update', 'test_local_update', 'test_material_ui'},
     'app/lcsc3d/services/store.py': {'test_favorites', 'test_store_network', 'test_store_search_session',
                                      'test_store_thumbnails', 'test_catalog_filters', 'test_commerce',
