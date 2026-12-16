@@ -121,6 +121,28 @@ class CartApiTests(unittest.TestCase):
         self.assertIn('cart.add.failed', data)
         self.assertNotIn('SENSITIVE', data)
 
+    def test_cart_list_handles_single_cart_shapes_and_falls_back_safely(self):
+        cases = (
+            ({'code': 200, 'result': [{'cartName': '我的购物车', 'isDefault': True, 'productCount': 2}]},
+             [{'code': 'cookie-cart', 'name': '我的购物车', 'count': 2, 'is_default': True, 'remark': ''}]),
+            ({'code': 200, 'result': {'cartList': [{'cartCode': 'cart-a', 'cartName': '默认', 'isDefault': True}]}},
+             [{'code': 'cart-a', 'name': '默认', 'count': 0, 'is_default': True, 'remark': ''}]),
+            ({'code': 200, 'result': {'cartCode': 'cart-b', 'cartName': '单购物车', 'productCount': 1}},
+             [{'code': 'cart-b', 'name': '单购物车', 'count': 1, 'is_default': False, 'remark': ''}]),
+            ({'code': 200, 'result': [{'unexpected': 1}], 'message': 'PRIVATE'},
+             [{'code': 'cookie-cart', 'name': '购物车', 'count': 0, 'is_default': True, 'remark': ''}]),
+            ({'code': 500, 'msg': 'PRIVATE'},
+             [{'code': 'cookie-cart', 'name': '购物车', 'count': 0, 'is_default': True, 'remark': ''}]),
+        )
+        for payload, expected in cases:
+            with self.subTest(payload=payload):
+                with patch.object(self.client, '_json', return_value=payload), \
+                        patch('lcsc3d.services.commerce.current_cart', return_value='cookie-cart'):
+                    self.assertEqual(read_cart_list(self.client), expected)
+        log = (logs.get_log_directory() / 'LCSC3D.log').read_text('utf-8')
+        self.assertIn('cart.list_fallback', log)
+        self.assertNotIn('PRIVATE', log)
+
     def test_multiple_carts_and_item_groups_round_trip(self):
         self.assertEqual([cart['code'] for cart in read_cart_list(self.client)], ['offline-cart'])
         created = create_cart(self.client, '实验购物车')

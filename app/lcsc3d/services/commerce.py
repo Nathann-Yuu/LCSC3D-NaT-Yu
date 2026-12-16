@@ -254,24 +254,79 @@ def _object_result(result, message):
     return data
 
 
+def _cart_list_rows(data):
+    if isinstance(data, list):
+        return data
+    if not isinstance(data, dict):
+        return []
+    keys = {str(key).casefold(): value for key, value in data.items()}
+    if any(key in keys for key in ('cartcode', 'cartname', 'cart_code', 'cart_name', 'isdefault', 'is_default')):
+        return [data]
+    for key in ('cartlist', 'cartinfolist', 'cartinfo', 'carts', 'cartgrouplist', 'list', 'records',
+                'datalist', 'data', 'result'):
+        value = keys.get(key)
+        if isinstance(value, list):
+            return value
+        if isinstance(value, dict):
+            nested = _cart_list_rows(value)
+            if nested:
+                return nested
+    return []
+
+
+def _cart_field(row, *names):
+    normalized = {str(key).casefold(): value for key, value in row.items()}
+    for name in names:
+        if name.casefold() in normalized:
+            return normalized[name.casefold()]
+    return None
+
+
+def _fallback_cart(client):
+    return dict(code=current_cart(client), name='购物车', count=0, is_default=True, remark='')
+
+
 @traced('cart.groups', level='INFO')
 def read_cart_list(client, cancelled=None):
-    result = _cart_action(client, CART_GROUP_LIST_API, cancelled=cancelled, operation='cart.list')
-    rows = _object_result(result, '购物车列表数据格式已变化，请稍后刷新。')
+    try:
+        result = _cart_action(client, CART_GROUP_LIST_API, cancelled=cancelled, operation='cart.list')
+    except SessionExpired:
+        raise
+    except StoreError as error:
+        code = getattr(error, 'service_code', None)
+        log_event('WARNING', 'cart.list_fallback', reason='request_failed',
+                  service_code=code if type(code) is int and not isinstance(code, bool) else None, count=1)
+        return [_fallback_cart(client)]
+    data = result.get('result')
+    rows = _cart_list_rows(data)
     output = []
-    for row in rows:
-        if not isinstance(row, dict):
+    for raw in rows:
+        if isinstance(raw, (str, int)) and not isinstance(raw, bool):
+            raw = {'cartCode': raw}
+        if not isinstance(raw, dict):
             continue
-        code = row.get('cartCode')
+        for nested_key in ('cart', 'cartInfo', 'cartVO', 'shoppingCart'):
+            nested = _cart_field(raw, nested_key)
+            if isinstance(nested, dict):
+                raw = {**raw, **nested}
+                break
+        if not any(_cart_field(raw, key) is not None for key in
+                   ('cartCode', 'cart_code', 'code', 'cartName', 'cart_name', 'name', 'isDefault', 'is_default')):
+            continue
+        code = _cart_field(raw, 'cartCode', 'cart_code', 'code')
         code = str(code).strip() if isinstance(code, (str, int)) and not isinstance(code, bool) else ''
-        if not CART_CODE.fullmatch(code):
+        is_default = bool(_cart_field(raw, 'isDefault', 'is_default', 'default'))
+        if not CART_CODE.fullmatch(code) and (is_default or len(rows) == 1):
+            code = current_cart(client)
+        if code and not CART_CODE.fullmatch(code):
             continue
-        name = text(row.get('cartName'), 40) or '购物车'
-        count = quantity(row.get('productCount'))
+        name = text(_cart_field(raw, 'cartName', 'cart_name', 'name'), 40) or '购物车'
+        count = quantity(_cart_field(raw, 'productCount', 'product_count', 'itemCount', 'count'))
         output.append(dict(code=code, name=name, count=count if count is not None else 0,
-                           is_default=bool(row.get('isDefault')), remark=text(row.get('remark'), 60)))
-    if not output and isinstance(rows, list) and rows:
-        raise StoreError('购物车列表无法识别，请刷新后重试。')
+                           is_default=is_default, remark=text(_cart_field(raw, 'remark'), 60)))
+    if not output:
+        log_event('WARNING', 'cart.list_fallback', reason='unrecognized_rows', count=len(rows) if isinstance(rows, list) else 0)
+        output = [_fallback_cart(client)]
     log_event('INFO', 'cart.list_loaded', count=len(output))
     return output
 
