@@ -223,8 +223,6 @@ if args.settings_dir:
  if settings.get('library_options_restored'):
   settings_text+='- 冻结 EXE 保存与恢复“独立导出器件”、Lib 模式、已有库路径和 PCB 工程路径通过，使用隔离配置。\n'
 for source,name in [('软件界面.png','软件界面'),('符号_C2040.png','符号预览'),('封装_C2040.png','封装预览'),('型号查询.png','型号查询')]:shutil.copyfile(tested/source,outputs/f'{name}.png')
-shutil.copyfile(tested/'符号_C2040.png',root/'docs/images/app.png')
-shutil.copyfile(tested/'封装_C2040.png',root/'docs/images/footprint.png')
 text=f"""# LCSC3D NaT Yu {version} 成品验证
 
 验证日期：{args.verification_date}。Windows x64、Python 3.12.10、PySide6 6.11.1。
@@ -244,7 +242,6 @@ text=f"""# LCSC3D NaT Yu {version} 成品验证
 成品：LCSC3D.exe。源码：LCSC3D.zip。校验和：SHA256SUMS.txt。
 """
 (outputs/'验证记录.md').write_text(text,encoding='utf-8')
-(root/'docs/验证记录.md').write_text(text,encoding='utf-8')
 # Package after every source/documentation write so the archive matches this release.
 subprocess.run([sys.executable,str(root/'scripts/package_source.py'),'--output-dir',str(outputs)],check=True)
 archive_path=outputs/'LCSC3D.zip'
