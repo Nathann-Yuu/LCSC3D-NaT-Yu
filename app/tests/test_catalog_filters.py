@@ -262,6 +262,22 @@ class LocalSearchFilterUiTests(unittest.TestCase):
         self.assertFalse(bar.isVisible())
         self.assertIn('没有找到匹配元件', d.search_hint.text())
 
+    def test_search_ui_uses_eda_fallback_when_storefront_rejects_access(self):
+        from lcsc3d.services.store import _SearchAuthRequired
+        d = self.dialog
+        d.catalog.search_results_page = lambda *args, **kwargs: (_ for _ in ()).throw(
+            _SearchAuthRequired('商城搜索接口被拒绝，请稍后重试。'))
+        d.catalog.catalog_search_results_page = lambda keyword, page, stop, **kwargs: {
+            'items': [dict(part='C1', title='Fallback', category='电阻', manufacturer='Maker',
+                           package='0603', details_complete=True)],
+            'page': page, 'pages': 1, 'total': 1, 'size': kwargs['page_size']}
+        d.search_input.setText('fallback')
+        d.start_search()
+        self.wait(lambda: not d.searching and not d.has_jobs() and bool(d.search_items))
+        self.assertEqual([p['part'] for p in d.search_items], ['C1'])
+        self.assertEqual(d.search_table.item(0, 1).text(), 'C1')
+        self.assertIn('共 1 个搜索结果', d.search_hint.text())
+
     def test_quantity_index_survives_removal_and_column_width_survives_resize(self):
         d = self.dialog; table = d.favorite_table
         for part in ('C1', 'C2', 'C3'):

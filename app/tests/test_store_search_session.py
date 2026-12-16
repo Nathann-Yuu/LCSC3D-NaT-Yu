@@ -12,7 +12,7 @@ from urllib3.response import HTTPResponse
 from lcsc3d.core.app_logging import close_logging, configure_logging
 from lcsc3d.services.catalog_filters import CATEGORY_PRODUCTS_URL, PARAMETERS_URL, read_parameters
 from lcsc3d.services.store import (
-    FAVORITES_API, PASSPORT, STORE_SEARCH_URL, STOREFRONT, SessionExpired, StoreClient, StoreError,
+    FAVORITES_API, PASSPORT, SEARCH_URL, STORE_SEARCH_URL, STOREFRONT, SessionExpired, StoreClient, StoreError,
 )
 
 
@@ -146,6 +146,62 @@ class StoreSearchSessionTests(unittest.TestCase):
                     else:
                         self.client._json(url, payload={})
                 self.assertEqual(self.pool.request.call_count, 1)
+
+    def test_rejected_storefront_search_falls_back_to_eda_catalog_and_logs_counts_only(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, {'LOCALAPPDATA': directory}))
+        configure_logging('INFO')
+        self.addCleanup(close_logging)
+        catalog = {'success': True, 'code': 0, 'result': [
+            {'product_code': f'C{index}', 'display_title': f'Part {index}', 'attributes': {
+                'Supplier Part': f'C{index}', 'Manufacturer Part': f'Part {index}', 'Manufacturer': 'Maker',
+                'Supplier Footprint': '0603', 'Datasheet': f'https://item.szlcsc.com/datasheet/Part/{1000 + index}.html'},
+             'images': [f'https://alimg.szlcsc.com/upload/public/product/middle/{1000 + index}.jpg'],
+             'tags': {'child_tag': {'name_cn': '电阻'}}}
+            for index in range(1, 13)]}
+        self.pool.request.side_effect = [
+            response(status=302, headers={'Location': LOGIN_URL}), response(LOGIN_HTML),
+            response(FORCED_LOGIN), response(catalog),
+        ]
+        result = self.client.search_results_page_with_fallback('PRIVATE_QUERY_MARKER', 2, page_size=10)
+        self.assertEqual([item['part'] for item in result['items']], ['C11', 'C12'])
+        self.assertEqual((result['total'], result['pages'], result['page'], result['size']), (12, 2, 2, 10))
+        self.assertFalse(result['items'][0]['details_complete'])
+        self.assertEqual([call.args for call in self.pool.request.call_args_list], [
+            ('POST', STORE_SEARCH_URL), ('GET', LOGIN_URL), ('POST', STORE_SEARCH_URL),
+            ('GET', SEARCH_URL + '?wd=PRIVATE_QUERY_MARKER')])
+        contents = (Path(directory) / 'LCSC3D' / 'logs' / 'LCSC3D.log').read_text(encoding='utf-8')
+        events = [json.loads(line) for line in contents.splitlines()
+                  if '"catalog.search_fallback"' in line]
+        self.assertEqual(len(events), 1)
+        self.assertEqual((events[0]['provider'], events[0]['page'], events[0]['total'],
+                          events[0]['count'], events[0]['pages'], events[0]['page_size']),
+                         ('eda_catalog', 2, 12, 2, 2, 10))
+        self.assertNotIn('PRIVATE_QUERY_MARKER', contents)
+
+    def test_product_uses_eda_identity_for_official_original_photos_without_search(self):
+        from lcsc3d.services.store import _SearchAuthRequired
+        fixtures = Path(__file__).parent / 'fixtures' / 'storefront_products.json'
+        part = 'C20618009'
+        web = json.loads(fixtures.read_text(encoding='utf-8'))[part]
+        html = ('<script id="__NEXT_DATA__" type="application/json">'
+                + json.dumps({'props': {'pageProps': {'webData': web}}}) + '</script>').encode('utf-8')
+        catalog = [{'part': part, 'product_id': '763635', 'model': 'MODEL',
+                    'resources': {'Symbol': True},
+                    'images': ['https://alimg.szlcsc.com/upload/public/product/middle/thumb.jpg']}]
+        calls = []
+        def request(url, **kwargs):
+            calls.append(url)
+            return html, url
+        with patch.object(self.client, '_catalog_search', return_value=catalog), \
+                patch.object(self.client, 'search_page', side_effect=_SearchAuthRequired('rejected')), \
+                patch.object(self.client.session, 'request', side_effect=request):
+            product = self.client.product(part)
+        self.assertEqual(calls, ['https://item.szlcsc.com/763635.html'])
+        self.assertTrue(product['details_complete'])
+        self.assertEqual(product['model'], 'MODEL')
+        self.assertEqual(len(product['images']), 4)
+        self.assertIn('/product/source/', product['images'][0])
 
 
 if __name__ == '__main__':

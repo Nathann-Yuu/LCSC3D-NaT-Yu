@@ -73,7 +73,8 @@ QTreeView::item:selected:focus, QListView::item:selected:focus {
   background:%(accent)s; selection-background-color:%(accent)s;
   color:%(on_accent)s; selection-color:%(on_accent)s;
 }
-QTableView::item:selected, QTableView::item:selected:focus, QTableView::item:selected:active {
+QTableView::item:selected, QTableView::item:selected:focus,
+QTableView::item:selected:active, QTableView::item:selected:!active {
   background:%(selection_bg)s; selection-background-color:%(selection_bg)s;
   color:%(selection_text)s; selection-color:%(selection_text)s;
 }

@@ -1062,6 +1062,30 @@ class StoreClient:
         return {'items': products, 'total': total, 'page': page, 'pages': pages, 'size': page_size,
                 'facets': first.get('facets', [])}
 
+    def search_results_page_with_fallback(self, keyword, page=1, cancelled=None, *, page_size=SEARCH_PAGE_SIZE):
+        try:
+            return self.search_results_page(keyword, page, cancelled, page_size=page_size)
+        except _SearchAuthRequired:
+            return self.catalog_search_results_page(keyword, page, cancelled, page_size=page_size)
+
+    def catalog_search_results_page(self, keyword, page=1, cancelled=None, *, page_size=SEARCH_PAGE_SIZE):
+        keyword = keyword.strip()[:160]
+        if not keyword or type(page) is not int or page < 1 or page_size not in SEARCH_PAGE_SIZES:
+            raise StoreError('请输入关键词和有效页码。')
+        products = self._catalog_search(keyword, cancelled)
+        for product in products:
+            product['details_complete'] = False
+        total = len(products)
+        pages = (total + page_size - 1) // page_size
+        if page > max(1, pages):
+            raise StoreError('该搜索页已不存在，请重新搜索。')
+        start = (page - 1) * page_size
+        items = products[start:start + page_size]
+        check_cancelled(cancelled)
+        log_event('INFO', 'catalog.search_fallback', provider='eda_catalog', page=page, total=total,
+                  count=len(items), pages=pages, page_size=page_size)
+        return {'items': items, 'total': total, 'page': page, 'pages': pages, 'size': page_size, 'facets': []}
+
     def search(self, keyword, cancelled=None):
         keyword = keyword.strip()[:160]
         if not keyword:
@@ -1083,26 +1107,39 @@ class StoreClient:
             raise StoreError('商品编号无效。')
         detail_error = None
         official = None
-        try:
-            identity = product_id(base.get('product_id'))
-            if not identity:
-                match = re.fullmatch(r'https://item\.szlcsc\.com/([0-9]+)\.html', base.get('store_url', ''))
-                identity = match[1] if match else ''
-            if not identity:
+        identity = product_id(base.get('product_id'))
+        if not identity:
+            match = re.fullmatch(r'https://item\.szlcsc\.com/([0-9]+)\.html', base.get('store_url', ''))
+            identity = match[1] if match else ''
+        if not identity:
+            try:
                 found = next((p for p in self.search_page(part, cancelled=cancelled)['items'] if p['part'] == part), None)
                 identity = found['product_id'] if found else ''
-            if identity:
+            except StoreError as exc:
+                detail_error = exc
+        if identity:
+            try:
                 body, _ = self.session.request(f'https://item.szlcsc.com/{identity}.html', cancelled=cancelled)
                 official = product_page(body, part)
-        except StoreError as exc:
-            detail_error = exc
-        # EDA resources supplement storefront details; an absent EDA row must not
-        # hide an otherwise valid storefront product or its original images.
+            except StoreError as exc:
+                if detail_error is None:
+                    detail_error = exc
         catalog = None
         try:
             catalog = next((p for p in self._catalog_search(part, cancelled) if p['part'] == part), None)
         except StoreError:
             pass
+        # When storefront search requires extra verification, the EDA catalog
+        # product ID still opens the official item page and original photos.
+        if not official and not identity and catalog and catalog.get('product_id'):
+            identity = product_id(catalog.get('product_id'))
+            if identity:
+                try:
+                    body, _ = self.session.request(f'https://item.szlcsc.com/{identity}.html', cancelled=cancelled)
+                    official = product_page(body, part)
+                except StoreError as exc:
+                    if detail_error is None:
+                        detail_error = exc
         check_cancelled(cancelled)
         if official:
             commerce = {'stock', 'price_tiers', 'min_quantity', 'unit'}

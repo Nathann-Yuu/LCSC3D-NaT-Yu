@@ -956,7 +956,8 @@ class FavoritesDialog(CommerceActions, QDialog):
         self.update_pagination()
         client, keyword = self.catalog, self.search_keyword
         extra = {'page_size': self.search_page_size}
-        self.jobs.start('search', lambda stop, progress: client.search_results_page(keyword, page, stop, **extra),
+        target = getattr(client, 'search_results_page_with_fallback', client.search_results_page)
+        self.jobs.start('search', lambda stop, progress: target(keyword, page, stop, **extra),
                         self.search_loaded, self.search_failed)
 
     def search_loaded(self, result):
