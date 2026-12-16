@@ -179,12 +179,32 @@ class ExperienceUiTests(unittest.TestCase):
     def test_parameter_panel_cells_do_not_show_native_hover_tooltips(self):
         from lcsc3d.ui.favorites import ParameterPanel
         panel = self.show(ParameterPanel())
+        panel.resize(760, 400)
         panel.set_parameters([('CPU Core', 'ARM Cortex-M0+'), ('RAM Size', '264KB'), ('Flash', '2MB')])
         QTest.qWait(30)
         for table in panel.tables:
             for row in range(table.rowCount()):
                 for column in range(table.columnCount()):
                     self.assertEqual(table.item(row, column).toolTip(), '')
+
+    def test_parameter_panel_synchronizes_left_and_right_row_heights(self):
+        from lcsc3d.ui.favorites import ParameterPanel
+        panel = self.show(ParameterPanel())
+        panel.resize(640, 400)
+        panel.set_parameters([
+            ('Short left', '短期值'),
+            ('Long left', '需要自动换行的较长参数值 ' * 12),
+            ('Short right', 'short'),
+            ('Long right', '需要自动换行的较长参数值 ' * 18),
+        ])
+        QTest.qWait(80)
+        first, second = panel.tables
+        self.assertEqual(first.rowCount(), second.rowCount())
+        self.assertEqual(first.horizontalHeader().height(), second.horizontalHeader().height())
+        for row in range(first.rowCount()):
+            self.assertEqual(first.rowHeight(row), second.rowHeight(row), row)
+            self.assertEqual(first.rowViewportPosition(row), second.rowViewportPosition(row), row)
+        self.assertEqual(first.height(), second.height())
 
     def test_missing_description_and_stopped_status_translate_without_changing_product_text(self):
         self.addCleanup(set_language, 'zh_CN')

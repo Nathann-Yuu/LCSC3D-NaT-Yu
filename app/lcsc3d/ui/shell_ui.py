@@ -402,11 +402,13 @@ def choose_color(parent, color, title, callback):
 
 
 class CloseConfirmOverlay(W.QFrame):
-    """In-window confirmation page used when the user closes the main window."""
+    """Topmost modal confirmation shown when the user closes the main window."""
     def __init__(self, root, *, heading, state_title, details, note, confirm_text, cancel_text,
                  active, on_confirm, on_cancel, tray_text='', on_tray=None, remember_text=''):
-        super().__init__(root)
+        super().__init__(root, Qt.Dialog | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.on_confirm, self.on_cancel, self.on_tray = on_confirm, on_cancel, on_tray
+        self.setWindowModality(Qt.ApplicationModal)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setObjectName('modalBackdrop')
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -492,6 +494,7 @@ class CloseConfirmOverlay(W.QFrame):
         self._recenter()
         self.show()
         self.raise_()
+        self.activateWindow()
         self.setFocus()
         self.cancel_button.setFocus()
 
@@ -499,7 +502,8 @@ class CloseConfirmOverlay(W.QFrame):
         root = self.parentWidget()
         if root is None:
             return
-        self.setGeometry(root.rect())
+        origin = root.mapToGlobal(QPoint(0, 0))
+        self.setGeometry(origin.x(), origin.y(), root.width(), root.height())
         hint = self.card.sizeHint()
         width = min(max(hint.width(), 440), 540, max(300, root.width() - 64))
         height = min(max(hint.height(), 260), max(240, root.height() - 64))
@@ -507,14 +511,20 @@ class CloseConfirmOverlay(W.QFrame):
         self.card.move(max(0, (self.width() - width) // 2), max(0, (self.height() - height) // 2))
 
     def eventFilter(self, watched, event):
-        if watched is self.parentWidget() and event.type() in (QEvent.Resize, QEvent.Show):
+        if watched is self.parentWidget() and event.type() in (
+                QEvent.Resize, QEvent.Move, QEvent.Show, QEvent.WindowStateChange):
             self._recenter()
+            self.raise_()
         return super().eventFilter(watched, event)
 
     def mousePressEvent(self, event):
-        if not self.card.geometry().contains(event.position().toPoint()):
-            self.cancel()
+        # Keep the confirmation pinned; only an explicit button, Esc or the
+        # window close path may dismiss it.
         event.accept()
+
+    def closeEvent(self, event):
+        event.ignore()
+        self.cancel()
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:

@@ -52,7 +52,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.7.0'
+VERSION = '2.7.1'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -428,8 +428,10 @@ class MainWindow(FramelessMainWindow):
         brand_layout.setSpacing(6)
         self.brand_logo = BrandLogo(compact=True)
         self.brand_title = label(APP_NAME, 'titleBrand')
+        self.brand_tagline = label('Design By Insight, Not Hindsight', 'titleTagline')
         brand_layout.addWidget(self.brand_logo)
         brand_layout.addWidget(self.brand_title)
+        brand_layout.addWidget(self.brand_tagline, 0, Qt.AlignVCenter)
         brand.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.theme_button = IconButton('', 'moon', role='titleIcon')
         self.theme_button.setMinimumSize(28, 28)
@@ -2937,7 +2939,10 @@ class MainWindow(FramelessMainWindow):
         if self.close_when_finished:
             return
         if self.close_overlay is not None and isValid(self.close_overlay):
+            self.close_overlay._recenter()
+            self.close_overlay.show()
             self.close_overlay.raise_()
+            self.close_overlay.activateWindow()
             return
         active, lines = self.shutdown_activity()
         tray_available = self.ensure_tray()

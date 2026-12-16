@@ -196,6 +196,7 @@ class ParameterTable(QTableWidget):
     """Wrap every value; the two-column panel scrolls with the details area."""
     def __init__(self):
         super().__init__(0, 2)
+        self.panel = None
         self.setObjectName('parameterTable')
         self.setFrameShape(QFrame.NoFrame)
         self.setHorizontalHeaderLabels([ui_text('属性'), ui_text('参数值')])
@@ -241,6 +242,12 @@ class ParameterTable(QTableWidget):
     def fit_rows(self):
         self._fit_columns()
         self.resizeRowsToContents()
+        if self.panel is not None:
+            self.panel.sync_rows()
+        else:
+            self.update_fixed_height()
+
+    def update_fixed_height(self):
         height = self.horizontalHeader().height() + self.verticalHeader().length()
         if self.height() != height:
             self.setFixedHeight(height)
@@ -256,6 +263,8 @@ class ParameterPanel(QFrame):
         layout.setContentsMargins(1, 1, 1, 1)
         layout.setSpacing(0)
         self.tables = (ParameterTable(), ParameterTable())
+        for table in self.tables:
+            table.panel = self
         layout.addWidget(self.tables[0], 1)
         divider = QFrame()
         divider.setObjectName('parameterDivider')
@@ -263,6 +272,17 @@ class ParameterPanel(QFrame):
         layout.addWidget(divider)
         layout.addWidget(self.tables[1], 1)
         self.values = []
+
+    def sync_rows(self):
+        first, second = self.tables
+        for row in range(min(first.rowCount(), second.rowCount())):
+            height = max(first.rowHeight(row), second.rowHeight(row))
+            if first.rowHeight(row) != height:
+                first.setRowHeight(row, height)
+            if second.rowHeight(row) != height:
+                second.setRowHeight(row, height)
+        first.update_fixed_height()
+        second.update_fixed_height()
 
     def set_parameters(self, params):
         self.values = [(str(key), str(value)) for key, value in (params or [])]

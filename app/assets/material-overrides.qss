@@ -10,6 +10,7 @@ QLabel#title { font-size:%(title_font_size)spx; font-weight:700; }
 QLabel#pageTitle { font-size:%(page_title_font_size)spx; font-weight:700; }
 QLabel#pageSubtitle { color:%(muted)s; font-size:%(small_font_size)spx; padding-bottom:3px; }
 QLabel#titleBrand { font-size:%(font_size)spx; font-weight:700; }
+QLabel#titleTagline { color:%(muted)s; font-size:%(small_font_size)spx; font-style:italic; padding-left:6px; }
 QLabel#section { font-size:%(section_font_size)spx; font-weight:600; }
 QLabel#muted, QLabel#previewHint { color:%(muted)s; font-size:%(small_font_size)spx; }
 QLabel#eyebrow { color:%(accent_ink)s; font-size:%(small_font_size)spx; font-weight:600; }
