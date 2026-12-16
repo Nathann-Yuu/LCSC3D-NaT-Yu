@@ -18,13 +18,20 @@
 
 **A portable Windows part-library tool for hardware and PCB design.** Find parts through the LCSC storefront or by C-number, preview 3D models, symbols, footprints, product photos and PDF datasheets directly, and batch-export Altium Designer / KiCad libraries with 3D models plus STEP / OBJ / PDF files.
 
-> **Brand mark**: the rounded blue tile stands for the part library, the white isometric cube represents 3D model preview, and the leads on both sides suggest electronic components and EDA export. The new mark is used across the app icon, title bar, sign-in and settings pages, and README; it replaces the previous extruded L mark.
-
 Run `LCSC3D.exe` directly; no Python installation or target EDA installation is required. STEP models are attached to footprints by default (embedded in AD PcbLib and KiCad 9/10, external models for KiCad 8).
 
 **[Download for Windows](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LCSC3D.exe)** · [Full source package](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LCSC3D.zip) · [User guide (Chinese)](app/README.md) · [Report an issue](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues)
 
 > This project is maintained from [LCSC3D](https://github.com/Travelerrrrrr/LCSC3D) by [@Travelerrrrrr](https://github.com/Travelerrrrrr) and is an unofficial fork, not an official release by the original author. Upstream copyright remains with the original author and contributors; this fork follows [AGPL-3.0-or-later](LICENSE), retains upstream notices and [third-party notices](app/licenses/THIRD-PARTY.md), and provides modifications under the same license.
+
+## Brand mark update
+
+To communicate the product's positioning more directly on the taskbar, desktop shortcut and in-app UI, the previous extruded letter-L mark has been replaced with a new "chip cube" mark.
+
+- **Purpose**: the old mark mainly conveyed the LCSC initial and a sense of depth, but did not directly express the part library, 3D preview and EDA export; the new mark immediately suggests electronic components and three-dimensional models.
+- **Composition**: the rounded blue tile stands for the LCSC part library, the white isometric cube represents 3D model preview, and the six leads on both sides symbolize electronic components and EDA export.
+- **Style**: it keeps the brand blue and dark title lettering, using vector gradients and facet shading to stay clear in light and dark themes and from 16 to 256 px, matching the redesigned interface.
+- **Scope**: the mark is used across the app and Windows EXE icon, title bar, sign-in page, Settings → About & Support, and both READMEs; the old extruded L mark is retired.
 
 ## Interface preview
 

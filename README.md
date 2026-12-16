@@ -18,13 +18,20 @@
 
 **面向硬件开发与 PCB 设计的 Windows 便携元件库工具。** 通过立创商城或 C 编号获取元件，直接预览 3D 模型、符号、封装、商品图片和 PDF 数据手册，并批量导出带 3D 模型的 Altium Designer / KiCad 元件库及 STEP / OBJ / PDF 文件。
 
-> **品牌标识**：蓝色圆角底座代表元件库，白色等距立方体对应 3D 模型预览，两侧引脚象征电子元件与 EDA 导出。新标识已同步用于程序图标、窗口标题栏、登录与设置页以及 README；旧版立体 L 标识由本图标替代。
-
 下载 `LCSC3D.exe` 即可运行，无需安装 Python 或目标 EDA 软件；默认将 STEP 模型关联到封装（AD PcbLib 与 KiCad 9/10 内嵌，KiCad 8 使用外置模型）。
 
 **[下载 Windows 程序](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LCSC3D.exe)** · [完整源码包](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LCSC3D.zip) · [使用说明](app/README.md) · [问题反馈](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues)
 
 > 本项目基于原作者 [@Travelerrrrrr](https://github.com/Travelerrrrrr) 的 [LCSC3D](https://github.com/Travelerrrrrr/LCSC3D) 维护，是非官方分支而非原作者的官方发布。原项目版权归原作者及贡献者所有；本分支遵循 [AGPL-3.0-or-later](LICENSE)，保留上游版权与 [第三方声明](app/licenses/THIRD-PARTY.md)，修改部分同样按该许可证提供。
+
+## 品牌标识更新
+
+为让图标在任务栏、桌面快捷方式和程序界面中更直观地传达产品定位，软件将原先仅由首字母 L 构成的立体标识，更新为「芯片立方体」新标识。
+
+- **设计目的**：旧标识主要表达 LCSC 首字母与立体感，难以直接体现元件库、3D 预览和 EDA 导出等核心能力；新标识让用户看到图标的瞬间就能联想到电子元器件与三维模型。
+- **视觉构成**：蓝色圆角底座代表立创元件库，白色等距立方体对应 3D 模型预览，两侧六枚引脚象征电子元器件与 EDA 导出。
+- **视觉风格**：延续品牌蓝与深色标题字重，采用矢量渐变和分面明暗，在浅色、深色主题及 16–256 px 尺寸下保持清晰，并与重构后的界面风格一致。
+- **使用范围**：同步应用于程序与 Windows EXE 图标、窗口标题栏、登录页、设置页「关于与支持」及中英文 README；旧版立体 L 标识不再使用。
 
 ## 界面预览
 
