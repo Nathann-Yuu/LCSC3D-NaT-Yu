@@ -163,7 +163,7 @@ class SingleWindowTests(unittest.TestCase):
             settings.reject()
             self.assert_one_window()
 
-    def test_account_rows_follow_anchor_width_even_after_the_caption_changes(self):
+    def test_account_rows_follow_content_width_without_clipping_names(self):
         w = self.window
         store = w.ensure_store()
         for name in ('A', 'Account with a much longer name'):
@@ -172,7 +172,12 @@ class SingleWindowTests(unittest.TestCase):
             w.open_account()
             self.settle()
             panel = w.account_menu
-            self.assertEqual(panel.width(), w.account_button.width())
+            self.assertGreaterEqual(panel.width(), 320)
+            self.assertLessEqual(panel.width(), w.width() - 16)
+            self.assertEqual(panel.name.text(), name)
+            self.assertTrue(panel.name.wordWrap())
+            self.assertEqual(panel.geometry().right() + 1,
+                             w.account_button.mapTo(w, QPoint(w.account_button.width(), 0)).x())
             self.assertEqual(len({button.width() for button in panel.buttons}), 1)
             self.assert_one_window()
             panel.close()

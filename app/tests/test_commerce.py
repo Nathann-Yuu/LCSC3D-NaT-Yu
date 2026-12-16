@@ -15,7 +15,9 @@ from lcsc3d.core import app_logging as logs
 from lcsc3d.services.store import (StoreClient, StoreError, SessionExpired, product_page, datasheet_url,
                                   commercial_data, purchase_availability, favorite_products)
 from lcsc3d.services.commerce import (add_to_cart, add_cart_batch, CartItemRejected, cart_items, order_page,
-                                     update_quantity, read_cart, read_orders, CART_URL)
+                                     update_quantity, read_cart, read_cart_data, read_cart_list, create_cart,
+                                     rename_cart, read_item_groups, create_item_group, rename_item_group,
+                                     delete_item_group, move_to_group, move_to_cart, read_orders, CART_URL)
 from lcsc3d.selftests.favorites_selftest import OfflineStore, fixture_store_record, fixture_identity
 from lcsc3d.ui.commerce import QuantityInput, PriceTierBox
 from lcsc3d.ui.favorites import FavoritesDialog
@@ -116,6 +118,50 @@ class CartApiTests(unittest.TestCase):
         data = (logs.get_log_directory() / 'LCSC3D.log').read_text('utf-8')
         self.assertIn('cart.add.failed', data)
         self.assertNotIn('SENSITIVE', data)
+
+    def test_multiple_carts_and_item_groups_round_trip(self):
+        self.assertEqual([cart['code'] for cart in read_cart_list(self.client)], ['offline-cart'])
+        created = create_cart(self.client, '实验购物车')
+        self.assertEqual(created['name'], '实验购物车')
+        rename_cart(self.client, created['code'], '量产购物车')
+        self.assertEqual([cart['name'] for cart in read_cart_list(self.client)], ['默认购物车', '量产购物车'])
+        with self.assertRaises(StoreError):
+            create_cart(self.client, 'x')
+        with self.assertRaises(StoreError):
+            rename_cart(self.client, 'offline-cart', 'x')
+        add_to_cart(self.client, {'part': 'C1'}, 5, cart_code=created['code'])
+        add_to_cart(self.client, {'part': 'C2'}, 10, cart_code=created['code'])
+        data = read_cart_data(self.client, cart_code=created['code'])
+        self.assertEqual([row['part'] for row in data['rows']], ['C1', 'C2'])
+        self.assertTrue(all(row['shop_car_id'] for row in data['rows']))
+        create_item_group(self.client, created['code'], '主料')
+        groups = read_item_groups(self.client, created['code'])['groups']
+        self.assertEqual([group['name'] for group in groups], ['主料'])
+        group_id = groups[0]['id']
+        move_to_group(self.client, group_id, [data['rows'][0]])
+        rows = read_cart_data(self.client, cart_code=created['code'])['rows']
+        first = next(row for row in rows if row['part'] == 'C1')
+        self.assertEqual((first['group_id'], first['group_name']), (group_id, '主料'))
+        rename_item_group(self.client, group_id, '贴片料')
+        groups = read_item_groups(self.client, created['code'])['groups']
+        self.assertEqual(groups[0]['name'], '贴片料')
+        second = next(row for row in rows if row['part'] == 'C2')
+        with self.assertRaises(StoreError):
+            move_to_cart(self.client, created['code'], created['code'], [second])
+        move_to_cart(self.client, created['code'], 'offline-cart', [second])
+        self.assertEqual([row['part'] for row in read_cart_data(self.client, cart_code='offline-cart')['rows']], ['C2'])
+        delete_item_group(self.client, group_id, delete_items=False)
+        rows = read_cart_data(self.client, cart_code=created['code'])['rows']
+        self.assertFalse(read_item_groups(self.client, created['code'])['groups'])
+        self.assertEqual(rows[0]['part'], 'C1')
+        self.assertFalse(rows[0].get('group_name'))
+        log = (logs.get_log_directory() / 'LCSC3D.log').read_text('utf-8')
+        for event in ('cart.list_loaded', 'cart.created', 'cart.renamed', 'cart.item_groups_loaded',
+                      'cart.item_group_created', 'cart.items_moved_to_group', 'cart.item_group_renamed',
+                      'cart.items_moved_to_cart', 'cart.item_group_deleted'):
+            self.assertIn(event, log)
+        self.assertNotIn('实验购物车', log)
+        self.assertNotIn('贴片料', log)
 
     def test_cart_groups_ratio_prices_and_overseas_are_preserved(self):
         row = dict(shopCarMapKey='0~123~RMB~CN', productCode='C2040', productModel='RP2040',
@@ -362,6 +408,86 @@ class CommerceUiTests(unittest.TestCase):
                 self.dialog.product_context_menu(table, position)
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
         self.assertFalse(table.findChildren(QMenu))
+
+    def test_cart_panel_switches_carts_creates_renames_and_filters_groups(self):
+        self.dialog.add_cart_products([dict(part='C1', purchase_quantity=5),
+                                       dict(part='C2', purchase_quantity=10)])
+        self.wait(lambda: not self.dialog.cart_busy)
+        self.dialog.tabs.setCurrentIndex(2)
+        self.wait(lambda: self.dialog.cart_panel.loaded)
+        panel = self.dialog.cart_panel
+        self.assertEqual(panel.cart_combo.count(), 1)
+        self.assertTrue(panel.rename_cart_button.isEnabled() is False)
+        panel.new_cart_button.click()
+        self.assertTrue(panel.prompt_bar.isVisible())
+        panel.prompt_input.setText('实验采购')
+        panel.prompt_ok.click()
+        self.wait(lambda: self.dialog.cart_code == 'cart-2' and not self.dialog.cart_mutating
+                  and not self.dialog.cart_loading and panel.loaded)
+        self.assertEqual(panel.cart_combo.count(), 2)
+        self.assertEqual(panel.table.rowCount(), 0)
+        self.assertIn('已新建并切换到新购物车', self.dialog.status.text())
+        panel.rename_cart_button.click()
+        panel.prompt_input.setText('量产采购')
+        panel.prompt_ok.click()
+        self.wait(lambda: self.service.carts[1]['cartName'] == '量产采购' and not self.dialog.cart_mutating
+                  and not self.dialog.cart_loading)
+        self.assertEqual(panel.current_cart()['name'], '量产采购')
+        index = panel.cart_combo.findData('offline-cart')
+        panel.cart_combo.setCurrentIndex(index)
+        panel._cart_activated(index)
+        self.wait(lambda: self.dialog.cart_code == 'offline-cart' and not self.dialog.cart_loading and panel.loaded)
+        self.assertEqual(panel.table.rowCount(), 2)
+        panel.new_group_button.click()
+        self.assertTrue(panel.prompt_bar.isVisible())
+        panel.prompt_input.setText('主料')
+        panel.prompt_ok.click()
+        self.wait(lambda: len(self.dialog.item_groups) == 1 and not self.dialog.cart_mutating
+                  and not self.dialog.cart_loading)
+        group = self.dialog.item_groups[0]
+        self.assertEqual(group['name'], '主料')
+        index = panel.group_combo.findData('group:' + group['id'])
+        self.assertGreaterEqual(index, 0)
+        panel.group_combo.setCurrentIndex(index)
+        self.assertEqual(panel.table.rowCount(), 0)
+        index = panel.group_combo.findData('all')
+        panel.group_combo.setCurrentIndex(index)
+        self.assertEqual(panel.table.rowCount(), 2)
+        panel.table.item(0, 0).setCheckState(Qt.Checked)
+        self.assertTrue(panel.move_group_button.isEnabled())
+        self.dialog.move_selected_to_group(group['id'])
+        self.wait(lambda: not self.dialog.cart_mutating and not self.dialog.cart_loading)
+        self.assertTrue(any(op[0] == 'move' and op[1] == group['id'] for op in self.service.group_operations))
+        self.assertIn('已将所选商品移入分组', self.dialog.status.text())
+
+    def test_cart_selection_supports_ctrl_and_shift_checks(self):
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QAbstractItemView
+        from lcsc3d.ui.commerce import CartPanel
+        rows = [dict(key=str(i), part=f'C{i + 1}', title='Part', package='', image='', status='',
+                     checked=False, price='1.00', total='1.00', quantity=1, minimum=1, currency='¥')
+                for i in range(4)]
+        panel = CartPanel(self.dialog)
+        panel.resize(900, 400)
+        panel.show()
+        panel.show_rows(rows)
+        self.app.processEvents()
+        table = panel.table
+
+        def click(row, modifier):
+            point = table.visualItemRect(table.item(row, 2)).center()
+            QTest.mouseClick(table.viewport(), Qt.LeftButton, modifier, point)
+            self.app.processEvents()
+
+        click(0, Qt.ControlModifier)
+        self.assertEqual(panel.selected_rows(), [rows[0]])
+        click(2, Qt.ShiftModifier)
+        self.assertEqual(panel.selected_rows(), rows[:3])
+        click(1, Qt.ControlModifier)
+        self.assertEqual([row['key'] for row in panel.selected_rows()], ['0', '2'])
+        self.assertEqual(table.horizontalHeaderItem(0).text(), '')
+        self.assertEqual(table.selectionMode(), QAbstractItemView.ExtendedSelection)
+        panel.close(); panel.deleteLater()
 
     def test_cart_bulk_selection_updates_total_once_and_keeps_quantities(self):
         from lcsc3d.ui.commerce import CartPanel

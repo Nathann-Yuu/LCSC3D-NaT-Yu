@@ -14,8 +14,21 @@ from lcsc3d.services.store import (PART, StoreError, SessionExpired, check_cance
 CART_URL = 'https://cart.szlcsc.com/cart/display.html'
 ORDERS_URL = 'https://member.szlcsc.com/member/order/list.html'
 CART_API = 'https://cart-api.szlcsc.com'
+CART_WEB = 'https://cart.szlcsc.com'
 ORDERS_API = 'https://order-api.szlcsc.com/member/order/list'
 CART_QUICK_API = CART_API + '/cart/quick'
+CART_GROUP_LIST_API = CART_API + '/cart/group/list'
+CART_CREATE_API = CART_API + '/cart/member/manage/create'
+CART_UPDATE_URL = CART_WEB + '/cart/member/manage/update'
+CART_MOVE_API = CART_API + '/cart/move'
+ITEM_GROUP_LIST_API = CART_API + '/cart/item/group/list'
+ITEM_GROUP_CREATE_API = CART_API + '/cart/item/group/create'
+ITEM_GROUP_UPDATE_API = CART_API + '/cart/item/group/update'
+ITEM_GROUP_DELETE_API = CART_API + '/cart/item/group/delete'
+ITEM_GROUP_MOVE_API = CART_API + '/cart/item/group/move'
+CART_HEADERS = {'Origin': CART_WEB, 'Referer': CART_URL}
+CART_CODE = re.compile(r'[\w-]{1,100}\Z')
+SHOP_CAR_ID = re.compile(r'[\w-]{1,64}\Z')
 MAX_CART_QUANTITY = 999999999
 CART_ERRORS = {'out_of_stock': '商品不可售', 'cannot_buy': '商品不可购买', 'quantity_below_threshold': '数量未达门槛'}
 OVERSEAS_LISTS = ('arrowProductList', 'digikeyProductList', 'mouserProductList', 'vericalProductList',
@@ -80,9 +93,11 @@ def current_cart(client):
     return ''
 
 
-def cart_request(client, path, *, form=None, payload=None, cancelled=None):
-    result = client._json(CART_API + path, form=form, payload=payload, cancelled=cancelled,
-                          headers={'Origin': 'https://cart.szlcsc.com', 'Referer': CART_URL})
+def cart_request(client, path, *, form=None, payload=None, cancelled=None, headers=None):
+    request_headers = dict(CART_HEADERS)
+    request_headers.update(headers or {})
+    result = client._json(path if path.startswith('https://') else CART_API + path,
+                          form=form, payload=payload, cancelled=cancelled, headers=request_headers)
     if result.get('code') != 200:
         code = result.get('code')
         reason = rejection_reason(result.get('msg'))
@@ -107,6 +122,21 @@ def money(value):
     return format(number, 'f') if number is not None else ''
 
 
+def safe_shop_car_id(value):
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        return ''
+    value = str(value).strip()
+    return value if SHOP_CAR_ID.fullmatch(value) else ''
+
+
+def valid_cart_code(value, *, optional=False):
+    if value in (None, '') and optional:
+        return ''
+    if not isinstance(value, str) or not CART_CODE.fullmatch(value):
+        raise StoreError('购物车标识无效，请刷新后重试。')
+    return value
+
+
 def cart_items(payload):
     """Use the same explicit cart groups as the official cart application."""
     result = payload.get('result') if isinstance(payload, dict) else None
@@ -114,11 +144,14 @@ def cart_items(payload):
     if not isinstance(payload, dict) or payload.get('code') != 200 or not isinstance(cart, dict):
         raise StoreError('购物车数据格式已变化，请稍后刷新。')
     groups = cart.get('cartItemGroups')
-    groups = groups if result.get('isCartItemGroup') and isinstance(groups, list) and groups else [cart]
+    grouped = bool(result.get('isCartItemGroup') and isinstance(groups, list) and groups)
+    groups = [(group, True) for group in groups if isinstance(group, dict)] if grouped else [(cart, False)]
     output, seen = [], set()
-    for group in groups:
+    for group, is_group in groups:
         if not isinstance(group, dict):
             continue
+        group_id = str(group.get('cartItemGroupId') or '') if is_group else ''
+        group_name = text(group.get('cartItemGroupName'), 40) if is_group else ''
         for band, currency, ratio_field, region in (
                 ('rmbCnShoppingCart', '¥', 'convesionRatio', 'cn'),
                 ('rmbHkShoppingCart', '¥', 'hkConvesionRatio', 'hk-rmb'),
@@ -152,6 +185,8 @@ def cart_items(payload):
                     output.append(dict(key=key, part=text(raw.get('productCode'), 48),
                         title=text(raw.get('productModel') or raw.get('productName')),
                         description=product_introduction(raw, text(raw.get('productModel') or raw.get('productName'))),
+                        shop_car_id=safe_shop_car_id(raw.get('shopCarId')),
+                        group_id=group_id, group_name=group_name,
                         manufacturer=text(raw.get('productGradePlateName') or raw.get('brandName')),
                         category=text(raw.get('productType')),
                         product_id=str(raw.get('productId') or ''), package=text(raw.get('encapsulationModel') or raw.get('encapStandard')),
@@ -170,13 +205,225 @@ def cart_items(payload):
     return output
 
 
+def cart_payload(payload):
+    result = payload.get('result') if isinstance(payload, dict) else None
+    cart = result.get('shoppingCartVO') if isinstance(result, dict) else None
+    if not isinstance(payload, dict) or payload.get('code') != 200 or not isinstance(cart, dict):
+        raise StoreError('购物车数据格式已变化，请稍后刷新。')
+    return result, cart
+
+
+def cart_item_groups(payload):
+    """Group metadata from the official grouped cart display payload."""
+    result, cart = cart_payload(payload)
+    raw_groups = cart.get('cartItemGroups')
+    if not result.get('isCartItemGroup') or not isinstance(raw_groups, list):
+        return []
+    output = []
+    for group in raw_groups:
+        if not isinstance(group, dict):
+            continue
+        group_id = str(group.get('cartItemGroupId') or '')
+        name = text(group.get('cartItemGroupName'), 40)
+        if not SHOP_CAR_ID.fullmatch(group_id) or not name:
+            continue
+        count = quantity(group.get('cartItemCount'))
+        total = quantity(group.get('cartTotalSize'))
+        output.append(dict(id=group_id, name=name,
+                           count=count if count is not None else total or 0,
+                           is_default=bool(group.get('isDefault'))))
+    return output
+
+
+def _cart_action(client, url, *, form=None, payload=None, cancelled=None, operation='cart.operation'):
+    result = cart_request(client, url, form=form, payload=payload, cancelled=cancelled)
+    if result.get('code') != 200:
+        code = result.get('code')
+        log_event('WARNING', 'cart.operation_rejected', operation=operation,
+                  service_code=code if type(code) is int and not isinstance(code, bool) else None)
+        raise StoreError('商城未接受购物车操作，请刷新后重试。',
+                         service_code=code if type(code) is int and not isinstance(code, bool) else None)
+    return result
+
+
+def _object_result(result, message):
+    data = result.get('result')
+    if not isinstance(data, (dict, list)):
+        raise StoreError(message)
+    return data
+
+
+@traced('cart.groups', level='INFO')
+def read_cart_list(client, cancelled=None):
+    result = _cart_action(client, CART_GROUP_LIST_API, cancelled=cancelled, operation='cart.list')
+    rows = _object_result(result, '购物车列表数据格式已变化，请稍后刷新。')
+    output = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        code = row.get('cartCode')
+        code = str(code).strip() if isinstance(code, (str, int)) and not isinstance(code, bool) else ''
+        if not CART_CODE.fullmatch(code):
+            continue
+        name = text(row.get('cartName'), 40) or '购物车'
+        count = quantity(row.get('productCount'))
+        output.append(dict(code=code, name=name, count=count if count is not None else 0,
+                           is_default=bool(row.get('isDefault')), remark=text(row.get('remark'), 60)))
+    if not output and isinstance(rows, list) and rows:
+        raise StoreError('购物车列表无法识别，请刷新后重试。')
+    log_event('INFO', 'cart.list_loaded', count=len(output))
+    return output
+
+
+@traced('cart.create', lambda client, name, **kw: {'name_chars': len(name) if isinstance(name, str) else 0}, level='INFO')
+def create_cart(client, name, cancelled=None):
+    name = text(name, 100).strip()
+    if not 2 <= len(name) <= 15:
+        raise StoreError('购物车名称需为 2–15 个字符。')
+    result = _cart_action(client, CART_CREATE_API, payload={'cartName': name},
+                          cancelled=cancelled, operation='cart.create')
+    data = result.get('result') if isinstance(result.get('result'), dict) else {}
+    code = data.get('cartCode')
+    code = str(code).strip() if isinstance(code, (str, int)) and not isinstance(code, bool) else ''
+    if not CART_CODE.fullmatch(code):
+        raise StoreError('商城未返回新购物车信息，请刷新后重试。')
+    log_event('INFO', 'cart.created')
+    return dict(code=code, name=text(data.get('cartName'), 40) or name, count=0,
+                is_default=bool(data.get('isDefault')), remark='')
+
+
+@traced('cart.rename', level='INFO')
+def rename_cart(client, cart_code, name, cancelled=None):
+    cart_code = valid_cart_code(cart_code)
+    name = text(name, 100).strip()
+    if not 2 <= len(name) <= 15:
+        raise StoreError('购物车名称需为 2–15 个字符。')
+    _cart_action(client, CART_UPDATE_URL, payload={'cartCode': cart_code, 'cartName': name},
+                 cancelled=cancelled, operation='cart.rename')
+    log_event('INFO', 'cart.renamed')
+
+
+@traced('cart.item_groups', level='INFO')
+def read_item_groups(client, cart_code='', cancelled=None):
+    cart_code = valid_cart_code(cart_code or current_cart(client), optional=True)
+    url = ITEM_GROUP_LIST_API + ('?' + urlencode({'cartCode': cart_code}) if cart_code else '')
+    result = _cart_action(client, url, cancelled=cancelled, operation='cart.item_groups')
+    data = result.get('result')
+    if not isinstance(data, dict):
+        raise StoreError('购物车分组数据格式已变化，请稍后刷新。')
+    rows = data.get('cartItemGroupList') or []
+    if not isinstance(rows, list):
+        raise StoreError('购物车分组数据格式已变化，请稍后刷新。')
+    groups = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise StoreError('购物车分组数据无法识别，请刷新后重试。')
+        group_id = row.get('cartItemGroupId')
+        group_id = str(group_id).strip() if isinstance(group_id, (str, int)) and not isinstance(group_id, bool) else ''
+        name = text(row.get('cartItemGroupName'), 40)
+        if not SHOP_CAR_ID.fullmatch(group_id) or not name:
+            raise StoreError('购物车分组数据无法识别，请刷新后重试。')
+        count = quantity(row.get('cartItemCount'))
+        groups.append(dict(id=group_id, name=name, count=count if count is not None else 0,
+                           is_default=bool(row.get('isDefault'))))
+    enabled = data.get('isEnable', True) is not False
+    log_event('INFO', 'cart.item_groups_loaded', count=len(groups), enabled=enabled)
+    return dict(enabled=enabled, groups=groups)
+
+
+def _group_name(name):
+    name = text(name, 100).strip()
+    if not 1 <= len(name) <= 20:
+        raise StoreError('分组名称需为 1–20 个字符。')
+    return name
+
+
+def _group_id(value):
+    text_value = str(value).strip() if isinstance(value, (str, int)) and not isinstance(value, bool) else ''
+    if not SHOP_CAR_ID.fullmatch(text_value):
+        raise StoreError('购物车分组标识无效，请刷新后重试。')
+    return text_value
+
+
+@traced('cart.group.create', lambda client, cart_code, name, **kw: {'move_selected': bool(kw.get('move_items'))}, level='INFO')
+def create_item_group(client, cart_code, name, *, move_items=False, cancelled=None):
+    cart_code = valid_cart_code(cart_code or current_cart(client), optional=True)
+    name = _group_name(name)
+    _cart_action(client, ITEM_GROUP_CREATE_API, form={
+        'cartCode': cart_code, 'cartItemGroupName': name,
+        'isMoveCartItems': 'true' if move_items else 'false'}, cancelled=cancelled, operation='cart.group.create')
+    log_event('INFO', 'cart.item_group_created', move_selected=bool(move_items))
+
+
+@traced('cart.group.rename', level='INFO')
+def rename_item_group(client, group_id, name, cancelled=None):
+    _cart_action(client, ITEM_GROUP_UPDATE_API, form={
+        'cartItemGroupId': _group_id(group_id), 'cartItemGroupName': _group_name(name)},
+        cancelled=cancelled, operation='cart.group.rename')
+    log_event('INFO', 'cart.item_group_renamed')
+
+
+@traced('cart.group.delete', lambda client, group_id, **kw: {'delete_items': bool(kw.get('delete_items'))}, level='INFO')
+def delete_item_group(client, group_id, *, delete_items=False, cancelled=None):
+    _cart_action(client, ITEM_GROUP_DELETE_API, form={
+        'cartItemGroupId': _group_id(group_id),
+        'isDeleteCartItems': 'true' if delete_items else 'false'},
+        cancelled=cancelled, operation='cart.group.delete')
+    log_event('INFO', 'cart.item_group_deleted', delete_items=bool(delete_items))
+
+
+def _shop_car_ids(rows):
+    ids = []
+    for row in rows or []:
+        value = safe_shop_car_id(row.get('shop_car_id') if isinstance(row, dict) else None)
+        if not value:
+            raise StoreError('部分商品缺少购物车条目信息，请刷新后重试。')
+        if value not in ids:
+            ids.append(value)
+    if not ids:
+        raise StoreError('请先选择购物车商品。')
+    return ids
+
+
+@traced('cart.group.move', lambda client, group_id, rows, **kw: {'count': len(rows or [])}, level='INFO')
+def move_to_group(client, group_id, rows, cancelled=None):
+    _cart_action(client, ITEM_GROUP_MOVE_API, form={
+        'cartItemGroupId': _group_id(group_id), 'shoppingCartIds': ','.join(_shop_car_ids(rows))},
+        cancelled=cancelled, operation='cart.group.move')
+    log_event('INFO', 'cart.items_moved_to_group', count=len(rows))
+
+
+@traced('cart.move', lambda client, source, target, rows, **kw: {'count': len(rows or [])}, level='INFO')
+def move_to_cart(client, cart_code, target_cart_code, rows, cancelled=None):
+    cart_code = valid_cart_code(cart_code or current_cart(client), optional=True)
+    target_cart_code = valid_cart_code(target_cart_code)
+    if cart_code and cart_code == target_cart_code:
+        raise StoreError('目标购物车与当前购物车相同。')
+    _cart_action(client, CART_MOVE_API, form={
+        'cartCode': cart_code, 'targetCartCode': target_cart_code, 'ck': '~'.join(_shop_car_ids(rows))},
+        cancelled=cancelled, operation='cart.move')
+    log_event('INFO', 'cart.items_moved_to_cart', count=len(rows))
+
+
 @traced('cart.read')
-def read_cart(client, cancelled=None):
-    payload = cart_request(client, '/cart/display?' + urlencode({'isInit': 'true', 'cartCode': current_cart(client)}),
+def read_cart(client, cancelled=None, *, cart_code=None):
+    cart_code = valid_cart_code(cart_code, optional=True) if cart_code else current_cart(client)
+    payload = cart_request(client, '/cart/display?' + urlencode({'isInit': 'true', 'cartCode': cart_code}),
                            cancelled=cancelled)
     rows = cart_items(payload)
     log_event('INFO', 'cart.loaded', count=len(rows))
     return rows
+
+
+@traced('cart.read_data')
+def read_cart_data(client, cancelled=None, *, cart_code=''):
+    cart_code = valid_cart_code(cart_code or current_cart(client), optional=True)
+    payload = cart_request(client, '/cart/display?' + urlencode({'isInit': 'true', 'cartCode': cart_code}),
+                           cancelled=cancelled)
+    rows = cart_items(payload)
+    groups = cart_item_groups(payload)
+    log_event('INFO', 'cart.loaded', count=len(rows), groups=len(groups))
+    return dict(cart_code=cart_code, rows=rows, groups=groups)
 
 
 def validate_quantity(amount, minimum=1, step=1):
@@ -187,7 +434,7 @@ def validate_quantity(amount, minimum=1, step=1):
 
 
 @traced('cart.add', lambda client, product, amount, **kw: {'part': safe_part(product.get('part')), 'quantity': amount}, level='INFO')
-def add_to_cart(client, product, amount, cancelled=None):
+def add_to_cart(client, product, amount, cancelled=None, *, cart_code=None):
     part = str(product.get('part', '')).upper()
     if not PART.fullmatch(part):
         raise CartItemRejected('invalid_part')
@@ -198,14 +445,17 @@ def add_to_cart(client, product, amount, cancelled=None):
     except StoreError:
         raise CartItemRejected('quantity_rule') from None
     check_cancelled(cancelled)
-    cart_request(client, '/cart/quick', form={'productCode': part, 'productNumber': amount,
-                 'cartCode': current_cart(client)}, cancelled=cancelled)
+    cart_code = valid_cart_code(cart_code, optional=True) if cart_code else current_cart(client)
+    form = {'productCode': part, 'productNumber': amount}
+    if cart_code:
+        form['cartCode'] = cart_code
+    cart_request(client, '/cart/quick', form=form, cancelled=cancelled)
     log_event('INFO', 'cart.add_confirmed', part=safe_part(part), quantity=amount)
     return {'product': product, 'quantity': amount}
 
 
 @traced('cart.batch', lambda client, rows, **kw: {'requested_count': len(rows)}, level='INFO')
-def add_cart_batch(client, rows, cancelled=None):
+def add_cart_batch(client, rows, cancelled=None, *, cart_code=None):
     """Continue explicit item rejections; stop uncertain writes without replay."""
     result = {'items': [], 'products': [], 'session_expired': False, 'stop_reason': ''}
 
@@ -279,7 +529,7 @@ def add_cart_batch(client, rows, cancelled=None):
                     item(index, 'not_sent', 'rules_unavailable')
                     continue
             request_attempted = True
-            add_to_cart(client, product, amount, cancelled=cancelled)
+            add_to_cart(client, product, amount, cancelled=cancelled, cart_code=cart_code)
         except CartItemRejected as error:
             item(index, 'rejected', error.commerce_reason, error)
             continue
@@ -310,19 +560,21 @@ def cart_key(row):
 
 
 @traced('cart.quantity', lambda client, row, amount, **kw: {'part': safe_part(row.get('part')), 'quantity': amount}, level='INFO')
-def update_quantity(client, row, amount, cancelled=None):
+def update_quantity(client, row, amount, cancelled=None, *, cart_code=None):
     validate_quantity(amount, row.get('minimum', 1), row.get('quantity_step', 1))
     ratio = decimal_number(row.get('ratio'))
     if not ratio:
         raise StoreError('商品包装换算数据无效，请刷新购物车。')
+    cart_code = valid_cart_code(cart_code, optional=True) if cart_code else current_cart(client)
     return cart_request(client, '/cart/update', form={'cartKey': cart_key(row),
-        'productNumber': format(Decimal(amount) / ratio, 'f'), 'cartCode': current_cart(client)}, cancelled=cancelled)
+        'productNumber': format(Decimal(amount) / ratio, 'f'), 'cartCode': cart_code}, cancelled=cancelled)
 
 
 @traced('cart.remove', lambda client, rows, **kw: {'count': len(rows)}, level='INFO')
-def remove_items(client, rows, cancelled=None):
+def remove_items(client, rows, cancelled=None, *, cart_code=None):
+    cart_code = valid_cart_code(cart_code, optional=True) if cart_code else current_cart(client)
     return cart_request(client, '/cart/delete', payload={'cartKeyList': [cart_key(row) for row in rows],
-        'isSelectAll': False, 'cartCode': current_cart(client)}, cancelled=cancelled)
+        'isSelectAll': False, 'cartCode': cart_code}, cancelled=cancelled)
 
 
 def safe_display(value, limit=240):

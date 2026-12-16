@@ -43,7 +43,7 @@ from lcsc3d.ui.export_targets import ExportTargetsDialog, APPEND_TEXT_KEYS, KICA
 from lcsc3d.ui.product_preview import ProductPreview
 from lcsc3d.ui.pdf_preview import PdfPreview, PdfPreviewWorker
 from lcsc3d.ui.ui_components import IconButton, surface, HelpDialog, ColumnSplitter
-from lcsc3d.ui.shell_ui import PageHost, NotificationCenter, AccountPanel, choose_path, notify
+from lcsc3d.ui.shell_ui import PageHost, NotificationCenter, AccountPanel, CloseConfirmOverlay, choose_path, notify
 from lcsc3d.ui.window_chrome import FramelessMainWindow, TitleBar
 from lcsc3d.ui.branding import BrandLogo
 from lcsc3d.services.international_store import storefront_url
@@ -388,6 +388,7 @@ class MainWindow(FramelessMainWindow):
         self.favorites_dialog = None
         self.retired_stores = []
         self.account_menu = None
+        self.close_overlay = None
         self._setup_ui()
         self._setup_preview()
         theme_manager().changed.connect(self.refresh_appearance)
@@ -1431,7 +1432,12 @@ class MainWindow(FramelessMainWindow):
                     return
                 self.account_menu.deleteLater()
             self.account_menu = AccountPanel(self.account_button)
-            self.account_menu.addAction(ui_text('已登录：') + dialog.client.account['name']).setEnabled(False)
+            remembered = dialog.vault.exists()
+            self.account_menu.set_account(
+                dialog.client.account['name'],
+                ui_text('已记住登录状态') if remembered else ui_text('临时登录会话'),
+                ui_text('登录凭证经系统加密保存在本机；不会保存密码与验证码。') if remembered
+                else ui_text('关闭软件后需重新登录；不会保存密码与验证码。'))
             self.account_menu.addAction(ui_text('退出登录'), dialog.clear_session)
             self.account_menu.popup(self.account_button.mapToGlobal(self.account_button.rect().bottomLeft()))
         else:
@@ -2798,7 +2804,80 @@ class MainWindow(FramelessMainWindow):
         self.close_when_finished = True
         QTimer.singleShot(0, self.close)
 
+    def shutdown_activity(self):
+        lines = []
+        active = False
+        if self.batch_running or ((worker := self.worker) is not None and worker.isRunning()):
+            active = True
+            total = len(self.ids) or len(self.batch_ids)
+            done = sum(part in self.results for part in (self.ids or self.batch_ids))
+            if self.progress_cancelled:
+                lines.append(ui_message('元件下载正在取消（已完成 {0}/{1}）', done, total))
+            else:
+                lines.append(ui_message('正在下载元件（已完成 {0}/{1}）', done, total))
+        preview_jobs = getattr(self.product_preview, 'jobs', None)
+        if preview_jobs is not None and preview_jobs.workers:
+            active = True
+            lines.append(ui_text('元件预览资源仍在加载'))
+        workers = [worker for worker in (self.info_worker, self.model_worker, self.library_worker, self.pdf_worker)
+                   if worker is not None and worker.isRunning()]
+        if workers:
+            active = True
+            lines.append(ui_text('正在读取器件信息或加载预览资源'))
+        store_dialogs = [d for d in ([self.favorites_dialog] if self.favorites_dialog else []) + list(self.retired_stores)
+                         if d is not None]
+        if any(getattr(d, 'restoring', False) for d in store_dialogs):
+            active = True
+            lines.append(ui_text('正在恢复立创商城登录'))
+        elif any(d.has_jobs() for d in store_dialogs):
+            active = True
+            lines.append(ui_text('立创商城仍有后台任务（搜索、收藏、购物车或订单）'))
+        update_worker = getattr(self.update_dialog, 'worker', None) if self.update_dialog is not None else None
+        if update_worker is not None:
+            active = True
+            lines.append(ui_text('软件更新下载或校验仍在进行'))
+        log_worker = getattr(self.settings_dialog, 'worker', None) if self.settings_dialog is not None else None
+        if log_worker is not None:
+            active = True
+            lines.append(ui_text('日志收集或诊断打包仍在进行'))
+        return active, lines
+
+    def request_close(self):
+        if self.close_when_finished:
+            return
+        if self.close_overlay is not None and isValid(self.close_overlay):
+            self.close_overlay.raise_()
+            return
+        active, lines = self.shutdown_activity()
+        log_event('INFO', 'window.close_requested', active=active, tasks=len(lines))
+        self.close_overlay = CloseConfirmOverlay(
+            self,
+            heading=ui_text('确定要退出 LCSC3D 吗？'),
+            state_title=ui_text('有任务正在进行') if active else ui_text('当前没有进行中的任务'),
+            details=lines,
+            note=ui_text('继续退出会取消这些任务；已经写入磁盘的文件会保留。') if active
+            else ui_text('退出后将保存设置并关闭主窗口，未保存的界面状态不会保留。'),
+            confirm_text=ui_text('停止任务并退出') if active else ui_text('退出程序'),
+            cancel_text=ui_text('取消'),
+            active=active,
+            on_confirm=self.confirm_close,
+            on_cancel=self.cancel_close)
+
+    def confirm_close(self):
+        self.close_overlay = None
+        log_event('INFO', 'window.close_confirmed')
+        self.close()
+
+    def cancel_close(self):
+        self.close_overlay = None
+        log_event('INFO', 'window.close_cancelled')
+
     def closeEvent(self, event):
+        if self.close_overlay is not None and isValid(self.close_overlay):
+            overlay, self.close_overlay = self.close_overlay, None
+            self.removeEventFilter(overlay)
+            overlay.hide()
+            overlay.deleteLater()
         self.cancel_startup_update()
         self.product_preview.jobs.cancel_all()
         if self.favorites_dialog:

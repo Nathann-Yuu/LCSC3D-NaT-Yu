@@ -314,7 +314,8 @@ def start(window, folder):
             window.refresh_store_account()
             window.open_account()
             settle()
-            assert window.account_menu.width() == window.account_button.width()
+            assert window.account_menu.width() >= 320
+            assert window.account_menu.name.text() == 'Demo account'
             assert len({button.width() for button in window.account_menu.buttons}) == 1
             capture(window, 'account-menu')
             window.account_menu.close()

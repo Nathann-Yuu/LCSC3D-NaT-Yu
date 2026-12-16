@@ -27,7 +27,7 @@ from lcsc3d.core.app_logging import (log_event, new_context, log_context, contex
 from lcsc3d.ui.commerce_actions import CommerceActions
 from lcsc3d.ui.commerce import QuantityInput, PriceTierBox
 from lcsc3d.services.commerce import purchase_rules_known
-from lcsc3d.ui.table_utils import FlexibleTable
+from lcsc3d.ui.table_utils import CheckSelectionTable
 from lcsc3d.ui.catalog_actions import CatalogActions
 from lcsc3d.ui.pagination import PaginationBar
 from lcsc3d.ui.product_summary import ProductSummaryDelegate, set_product_summary
@@ -38,12 +38,12 @@ from lcsc3d.ui.login_ui import LoginDialog
 THUMBNAIL_COLUMN = 9
 
 
-class ProductTable(FlexibleTable):
+class ProductTable(CheckSelectionTable):
     """Keep model names readable; scroll horizontally when columns cannot fit."""
     thumbnails_requested = Signal()
 
     def __init__(self, *args):
-        super().__init__(*args)
+        super().__init__(*args, check_column=0)
         self.thumbnail_column = self.columnCount() - 1
         self.part_indexes = {}
         self.thumbnail_visible_only = True
@@ -205,9 +205,10 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.resize(1420, 860)
         self.setMinimumSize(1100, 680)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 16)
-        layout.setSpacing(12)
+        layout.setContentsMargins(20, 12, 20, 14)
+        layout.setSpacing(10)
         account_row = QHBoxLayout()
+        account_row.setSpacing(8)
         account_row.addWidget(title_block(ui_text('立创商城'), ui_text('选型 · 资料 · 采购'), large=True), 1)
         self.account_label.setObjectName('badge')
         if self._page_host is None:
@@ -226,14 +227,24 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         layout.addLayout(account_row)
         splitter = self.product_splitter = ColumnSplitter()
         self.tabs = QTabWidget()
+        self.tabs.setObjectName('storeTabs')
         self.tabs.setDocumentMode(True)
         self.tabs.currentChanged.connect(self.tab_changed)
         search_panel = QWidget()
         search_layout = QVBoxLayout(search_panel)
         search_layout.setContentsMargins(0, 8, 0, 0)
-        search_tools = QHBoxLayout()
+        search_layout.setSpacing(8)
+        search_toolbar = QFrame()
+        search_toolbar.setObjectName('storeToolbar')
+        search_toolbar_layout = QVBoxLayout(search_toolbar)
+        search_toolbar_layout.setContentsMargins(12, 8, 12, 8)
+        search_toolbar_layout.setSpacing(6)
+        search_tools = QHBoxLayout(); search_tools.setSpacing(8)
         self.search_input = QLineEdit()
+        self.search_input.setObjectName('storeFilter')
+        self.search_input.setMinimumWidth(220)
         self.search_input.setMaxLength(160)
+        self.search_input.setClearButtonEnabled(True)
         self.search_input.setPlaceholderText(ui_text('C 编号、型号或关键词，例如 C2040 / STM32F103C8T6'))
         self.search_input.returnPressed.connect(self.start_search)
         search_tools.addWidget(self.search_input, 1)
@@ -241,23 +252,39 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.search_button.clicked.connect(self.start_search)
         search_tools.addWidget(self.search_button)
         self.search_stop_button = QPushButton(ui_text('停止'))
+        self.search_stop_button.setObjectName('compactButton')
         self.search_stop_button.setEnabled(False)
+        self.search_stop_button.hide()
         self.search_stop_button.clicked.connect(self.stop_search)
         search_tools.addWidget(self.search_stop_button)
-        search_layout.addLayout(search_tools)
+        search_toolbar_layout.addLayout(search_tools)
+        search_meta = QHBoxLayout(); search_meta.setSpacing(8)
+        self.search_hint = plain_label(ui_text('搜索商品无需登录，选中元件查看详情。'), 'muted')
+        self.search_hint.setObjectName('storeMeta')
+        search_meta.addWidget(self.search_hint, 1)
         self.category_combo = QComboBox()
+        self.category_combo.setObjectName('storeSelector')
+        self.category_combo.setMinimumWidth(190)
         self.category_combo.setToolTip('Filter LCSC International search results by product category')
         self.category_combo.hide()
         self.category_combo.currentIndexChanged.connect(self.change_category)
-        search_layout.addWidget(self.category_combo)
-        self.search_hint = plain_label(ui_text('搜索商品无需登录，选中元件查看详情。'), 'muted')
-        search_layout.addWidget(self.search_hint)
+        search_meta.addWidget(self.category_combo)
+        self.category_button = IconButton(ui_text('分类'), 'list-view')
+        self.category_button.setObjectName('compactButton')
+        search_meta.addWidget(self.category_button)
+        self.filter_button = IconButton(ui_text('筛选'), 'filter')
+        self.filter_button.setObjectName('compactButton')
+        search_meta.addWidget(self.filter_button)
+        search_toolbar_layout.addLayout(search_meta)
+        search_layout.addWidget(search_toolbar)
         self.search_content = QStackedWidget()
         self.search_results = QWidget()
-        results_layout = QVBoxLayout(self.search_results); results_layout.setContentsMargins(0, 0, 0, 0)
+        results_layout = QVBoxLayout(self.search_results); results_layout.setContentsMargins(0, 0, 0, 0); results_layout.setSpacing(6)
         self.search_content.addWidget(self.search_results); search_layout.addWidget(self.search_content, 1)
         self.search_table = self.make_table(commercial=True)
-        results_layout.addWidget(self.search_table, 1)
+        search_card, search_body = surface(); search_body.setContentsMargins(0, 0, 0, 0)
+        search_body.addWidget(self.search_table)
+        results_layout.addWidget(search_card, 1)
         pagination = QHBoxLayout()
         self.pagination = PaginationBar()
         self.pagination.page_requested.connect(self.load_search_page)
@@ -272,24 +299,38 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         favorite_panel = QWidget()
         favorite_layout = QVBoxLayout(favorite_panel)
         favorite_layout.setContentsMargins(0, 8, 0, 0)
-        favorite_tools = QHBoxLayout()
+        favorite_layout.setSpacing(8)
+        favorite_toolbar = QFrame()
+        favorite_toolbar.setObjectName('storeToolbar')
+        favorite_toolbar_layout = QVBoxLayout(favorite_toolbar)
+        favorite_toolbar_layout.setContentsMargins(12, 8, 12, 8)
+        favorite_toolbar_layout.setSpacing(6)
+        favorite_tools = QHBoxLayout(); favorite_tools.setSpacing(8)
         self.read_button = QPushButton(ui_text('获取收藏'))
         self.read_button.setObjectName('primary')
         self.read_button.clicked.connect(self.start_read)
         favorite_tools.addWidget(self.read_button)
         self.stop_button = QPushButton(ui_text('停止'))
+        self.stop_button.setObjectName('compactButton')
         self.stop_button.setEnabled(False)
+        self.stop_button.hide()
         self.stop_button.clicked.connect(self.stop_read)
         favorite_tools.addWidget(self.stop_button)
         self.filter_input = QLineEdit()
+        self.filter_input.setObjectName('storeFilter')
+        self.filter_input.setMinimumWidth(220)
+        self.filter_input.setClearButtonEnabled(True)
         self.filter_input.setPlaceholderText(ui_text('筛选已获取的收藏'))
         self.filter_input.textChanged.connect(self.filter_favorites)
         favorite_tools.addWidget(self.filter_input, 1)
-        favorite_layout.addLayout(favorite_tools)
-        self.favorite_hint = plain_label(ui_text('登录后获取商城账号收藏，软件自动读取后续分页。'), 'muted')
-        favorite_layout.addWidget(self.favorite_hint)
+        favorite_toolbar_layout.addLayout(favorite_tools)
+        self.favorite_hint = plain_label(ui_text('登录后获取商城账号收藏，软件自动读取后续分页。'), 'storeMeta')
+        favorite_toolbar_layout.addWidget(self.favorite_hint)
+        favorite_layout.addWidget(favorite_toolbar)
         self.favorite_table = self.make_table()
-        favorite_layout.addWidget(self.favorite_table, 1)
+        favorite_card, favorite_body = surface(); favorite_body.setContentsMargins(0, 0, 0, 0)
+        favorite_body.addWidget(self.favorite_table)
+        favorite_layout.addWidget(favorite_card, 1)
         self.tabs.addTab(favorite_panel, ui_text('我的收藏'))
         self.setup_commerce()
         splitter.addWidget(self.tabs)
@@ -354,15 +395,14 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.product_actions = QWidget()
         actions = QHBoxLayout(self.product_actions)
         actions.setContentsMargins(0, 0, 0, 0)
+        actions.setSpacing(8)
         self.select_button = QPushButton(ui_text('全选 / 取消'))
+        self.select_button.setToolTip(str(ui_text('点击切换全选；Ctrl / Shift 点击行可多选')))
         self.select_button.clicked.connect(self.toggle_selection)
         actions.addWidget(self.select_button)
         self.count = plain_label(ui_text('已勾选 0 / 0'), 'muted')
         actions.addWidget(self.count, 1)
-        self.category_button = IconButton(ui_text('分类'), 'list-view')
-        self.filter_button = IconButton(ui_text('筛选'), 'filter')
-        actions.addWidget(self.category_button); actions.addWidget(self.filter_button)
-        actions.addSpacing(18)
+        actions.addSpacing(10)
         self.preview_button = QPushButton(ui_text('预览选中元件'))
         self.preview_button.clicked.connect(self.preview_selected)
         actions.addWidget(self.preview_button)
@@ -415,7 +455,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
             table.setColumnWidth(table.thumbnail_column, max(edge + 16, table.fontMetrics().horizontalAdvance(ui_text('图片')) + 16))
             row_height = max(row_height, edge + 12)
             table.verticalHeader().setDefaultSectionSize(row_height)
-            for column, width in ((0, 46), (1, 95), (3, 90), (4, 100), (5, 165), (6, 80)):
+            for column, width in ((0, 34), (1, 95), (3, 90), (4, 100), (5, 165), (6, 80)):
                 if column < table.thumbnail_column:
                     if table is self.favorite_table and column in (3, 4):
                         width = 140 if column == 3 else 135
@@ -425,7 +465,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
             table.setColumnWidth(table.quantity_column, max(130, round(125 * scale)))
 
     def make_table(self, commercial=False):
-        labels = [ui_text('选择'), ui_text('C 编号'), ui_text('商品 / 简介'), ui_text('厂商'), ui_text('封装')]
+        labels = ['', ui_text('C 编号'), ui_text('商品 / 简介'), ui_text('厂商'), ui_text('封装')]
         if commercial:
             labels += [ui_text('单价 / 梯度'), ui_text('库存')]
         labels += [ui_text('数量'), ui_text('递增量'), ui_text('图片')]
@@ -439,14 +479,12 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         table.hideColumn(3)
         table.hideColumn(4)
         table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        table.setSelectionMode(QAbstractItemView.SingleSelection)
         table.setWordWrap(False)
         table.setShowGrid(False)
         table.setAlternatingRowColors(True)
         table.verticalHeader().hide()
         table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
-        table.setColumnWidth(0, 46)
+        table.setColumnWidth(0, 34)
         table.setColumnWidth(1, 95)
         table.setColumnWidth(3, 100)
         table.setColumnWidth(4, 115)
@@ -471,9 +509,34 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
                 table.setColumnWidth(column, max(table.columnWidth(column), table.fontMetrics().horizontalAdvance(title) + 28))
         table.currentCellChanged.connect(self.selection_changed)
         table.itemChanged.connect(lambda item, source=table: self.checkbox_changed(source, item))
+        table.checks_changed.connect(lambda source=table: self.selection_checks_changed(source))
         table.setContextMenuPolicy(Qt.CustomContextMenu)
         table.customContextMenuRequested.connect(lambda position: self.product_context_menu(table, position))
         return table
+
+    def selection_checks_changed(self, table):
+        if table is self.search_table:
+            for row in range(table.rowCount()):
+                item, cell = table.item(row, 0), table.item(row, 1)
+                if item is None or cell is None:
+                    continue
+                product = cell.data(Qt.UserRole) or {'part': cell.text()}
+                part = product.get('part') or cell.text()
+                if item.checkState() == Qt.Checked:
+                    self.search_selected[part] = product
+                else:
+                    self.search_selected.pop(part, None)
+        elif table is self.favorite_table:
+            for row in range(table.rowCount()):
+                item, cell = table.item(row, 0), table.item(row, 1)
+                if item is None or cell is None:
+                    continue
+                part = cell.text()
+                if item.checkState() == Qt.Checked:
+                    self.favorite_checked.add(part)
+                else:
+                    self.favorite_checked.discard(part)
+        self.update_count()
 
     def set_mode(self, mode):
         self.setup_ui()
@@ -539,6 +602,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
             return
         self.searching = True
         self.search_stop_button.setEnabled(True)
+        self.search_stop_button.show()
         self.search_hint.setText(ui_message('正在搜索 {0} · 第 {1} 页…', self.search_keyword or self.category_button.toolTip(), page))
         self.update_count()
         self.update_pagination()
@@ -553,6 +617,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.jobs.cancel('thumbnails')
         self.searching = False
         self.search_stop_button.setEnabled(False)
+        self.search_stop_button.hide()
         self.search_page, self.search_total, self.search_pages = result['page'], result['total'], result['pages']
         self.search_items = result['items']
         self.search_facets = result.get('facets', [])
@@ -585,6 +650,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
     def search_failed(self, error):
         self.searching = False
         self.search_stop_button.setEnabled(False)
+        self.search_stop_button.hide()
         self.search_hint.setText(str(error) + ui_message(' 已保留 {0:,} 个结果。', len(self.search_items)))
         self.update_pagination()
         self.update_count()
@@ -593,6 +659,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.jobs.cancel('search')
         self.searching = False
         self.search_stop_button.setEnabled(False)
+        self.search_stop_button.hide()
         self.search_hint.setText(ui_message('已停止，本页 {0:,} 个元件及跨页勾选保留。', len(self.search_items)))
         self.update_pagination()
         self.update_count()
@@ -939,6 +1006,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.busy = True
         self.read_button.setEnabled(False)
         self.stop_button.setEnabled(True)
+        self.stop_button.show()
         self.favorite_hint.setText(ui_text('正在获取商城账号收藏…'))
         self.status.setText(ui_text('正在后台读取收藏，无需手动翻页。'))
         self.update_count()
@@ -964,6 +1032,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.busy = False
         self.read_button.setEnabled(True)
         self.stop_button.setEnabled(False)
+        self.stop_button.hide()
         self.favorite_hint.setText(ui_message('账号收藏：{0} 个元件，共 {1} 页。', len(self.items), self.pages_read)
                                    if self.items else ui_text('该账号还没有收藏元件。'))
         self.status.setText(ui_text('收藏获取完成，勾选元件后加入下载列表。'))
@@ -985,6 +1054,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.busy = False
         self.read_button.setEnabled(True)
         self.stop_button.setEnabled(False)
+        self.stop_button.hide()
         if was_busy:
             self.status.setText(ui_message('已停止，保留已获取的 {0} 个元件。', len(self.items)))
         self.update_count()
@@ -1014,11 +1084,12 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
             return
         count = len(self.selected_items())
         visible = sum(not self.table.isRowHidden(row) for row in range(self.table.rowCount()))
+        hint = ' · ' + ui_text('Ctrl / Shift 多选')
         if self.tabs.currentIndex() == 0:
             page_checked = sum(self.search_table.item(row, 0).checkState() == Qt.Checked for row in range(self.search_table.rowCount()))
-            self.count.setText(ui_message('本页已勾选 {0} / {1} · 跨页共 {2} 个', page_checked, visible, count))
+            self.count.setText(ui_message('本页已勾选 {0} / {1} · 跨页共 {2} 个', page_checked, visible, count) + hint)
         else:
-            self.count.setText(ui_message('已勾选 {0} / {1}', count, visible))
+            self.count.setText(ui_message('已勾选 {0} / {1}', count, visible) + hint)
         loading = self.busy if self.tabs.currentIndex() == 1 else self.searching
         browsing = self.tabs.currentIndex() == 0 and self.search_content.currentWidget() is not self.search_results
         loading = loading or browsing

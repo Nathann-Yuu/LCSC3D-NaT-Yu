@@ -165,11 +165,25 @@ class IconButton(QPushButton):
 
 def title_block(title, subtitle='', *, large=False):
     widget = QWidget()
+    if large:
+        layout = QHBoxLayout(widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+        heading = QLabel(title)
+        heading.setObjectName('pageTitle')
+        heading.setWordWrap(False)
+        layout.addWidget(heading, 0, Qt.AlignVCenter)
+        if subtitle:
+            hint = QLabel(subtitle)
+            hint.setObjectName('pageSubtitle')
+            hint.setWordWrap(False)
+            layout.addWidget(hint, 0, Qt.AlignBottom)
+        return widget
     layout = QVBoxLayout(widget)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(5)
     heading = QLabel(title)
-    heading.setObjectName('title' if large else 'section')
+    heading.setObjectName('section')
     heading.setWordWrap(True)
     layout.addWidget(heading)
     if subtitle:

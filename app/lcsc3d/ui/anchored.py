@@ -21,11 +21,16 @@ class AnchoredPanel(W.QFrame):
         painter = QPainter(self)
         rounded_surface(painter, self.rect(), c['surface'], c['window_border'])
 
-    def place(self, height):
+    def place(self, height, width=None):
         self.preferred_height = height
+        self.preferred_width = width
         root = self.parentWidget()
         position = self.anchor.mapTo(root, QPoint(0, self.anchor.height() + 4))
-        self.setGeometry(position.x(), position.y(), self.anchor.width(),
+        width = self.anchor.width() if width is None else width
+        width = min(width, max(24, root.width() - 16))
+        right = self.anchor.mapTo(root, QPoint(self.anchor.width(), 0)).x()
+        x = min(max(8, right - width), max(8, root.width() - width - 8))
+        self.setGeometry(x, position.y(), width,
                          min(height, max(24, root.height() - position.y() - 8)))
 
     def eventFilter(self, watched, event):
@@ -44,30 +49,62 @@ class AnchoredPanel(W.QFrame):
             elif watched is self.anchor and event.type() == QEvent.Hide:
                 self.hide()
             elif watched is self.anchor and event.type() in (QEvent.Resize, QEvent.Move):
-                self.place(self.preferred_height)
+                self.place(self.preferred_height, self.preferred_width)
         return super().eventFilter(watched, event)
 
 
 class AccountPanel(AnchoredPanel):
+    """Account summary and actions sized to its content instead of the title button."""
     def __init__(self, anchor):
         super().__init__(anchor)
         self._actions = []
         self.buttons = []
         self.rows = W.QVBoxLayout(self)
-        self.rows.setContentsMargins(6, 6, 6, 6)
-        self.rows.setSpacing(2)
+        self.rows.setContentsMargins(16, 14, 16, 14)
+        self.rows.setSpacing(8)
+        self.heading = W.QLabel(render('立创商城账号'))
+        self.heading.setObjectName('accountPanelHeading')
+        self.name = W.QLabel()
+        self.name.setObjectName('accountPanelName')
+        self.name.setWordWrap(True)
+        self.name.setTextFormat(Qt.PlainText)
+        self.name.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.status = W.QLabel()
+        self.status.setObjectName('accountPanelStatus')
+        self.status.setWordWrap(True)
+        self.divider = W.QFrame()
+        self.divider.setObjectName('accountPanelDivider')
+        self.divider.setFixedHeight(1)
+        self.note = W.QLabel()
+        self.note.setObjectName('accountPanelNote')
+        self.note.setWordWrap(True)
+        self.note.setTextFormat(Qt.PlainText)
+        for widget in (self.heading, self.name, self.status, self.divider):
+            self.rows.addWidget(widget)
+        self.status.hide()
+        self.note.hide()
+        self.rows.addWidget(self.note)
+
+    def set_account(self, name, status='', note=''):
+        self.name.setText(render(name))
+        self.name.setToolTip(render(name))
+        self.status.setText(render(status))
+        self.status.setVisible(bool(status))
+        self.note.setText(render(note))
+        self.note.setVisible(bool(note))
 
     def addAction(self, text, callback=None):
         action = QAction(render(text), self)
         button = W.QPushButton(render(text))
-        button.setProperty('variant', 'text')
-        button.setSizePolicy(W.QSizePolicy.Ignored, W.QSizePolicy.Fixed)
+        button.setObjectName('accountPanelAction')
+        button.setSizePolicy(W.QSizePolicy.Expanding, W.QSizePolicy.Fixed)
+        button.setMinimumHeight(34)
         button.setToolTip(text)
         action.changed.connect(lambda: button.setEnabled(action.isEnabled()))
         button.clicked.connect(lambda: (self.hide(), action.trigger()))
         if callback:
             action.triggered.connect(callback)
-        self.rows.addWidget(button)
+        self.rows.insertWidget(self.rows.indexOf(self.note), button)
         self._actions.append(action)
         self.buttons.append(button)
         return action
@@ -77,7 +114,14 @@ class AccountPanel(AnchoredPanel):
 
     def popup(self, unused=None):
         self.ensurePolished()
-        self.place(self.sizeHint().height())
+        root = self.parentWidget()
+        width = min(max(self.anchor.width(), 320), max(220, root.width() - 16))
+        if self.rows.hasHeightForWidth():
+            height = self.rows.heightForWidth(width)
+        else:
+            height = self.rows.sizeHint().height()
+        height = max(height, self.sizeHint().height())
+        self.place(height, width=width)
         self.show()
         self.raise_()
 

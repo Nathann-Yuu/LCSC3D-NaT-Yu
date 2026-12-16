@@ -7,15 +7,42 @@ from lcsc3d.core.app_logging import log_event, record_error, safe_part
 from lcsc3d.core.i18n import text as tr, message as msg, render
 from lcsc3d.services.store import StoreError, SessionExpired, normalize_items, check_cancelled, quantity, original_image
 from lcsc3d.services.order_details import read_order_details
-from lcsc3d.services.commerce import (add_cart_batch, read_cart, update_quantity, remove_items,
-                                      read_orders, CART_URL, ORDERS_URL, REJECTION_REASONS)
+from lcsc3d.services.commerce import (add_cart_batch, read_cart, read_cart_data, read_cart_list,
+                                      read_item_groups, update_quantity, remove_items, read_orders,
+                                      create_cart, rename_cart, create_item_group, rename_item_group,
+                                      delete_item_group, move_to_group, move_to_cart,
+                                      CART_URL, ORDERS_URL, REJECTION_REASONS, current_cart)
 from lcsc3d.ui.commerce import CartPanel, OrdersPanel
 from lcsc3d.ui.shell_ui import notify
+
+
+def read_cart_bundle(client, cancelled=None, *, cart_code='', carts=None):
+    """Read the cart list (when needed), selected cart rows, and item groups."""
+    if carts is None:
+        carts = read_cart_list(client, cancelled)
+    codes = [cart['code'] for cart in carts]
+    selected = cart_code if cart_code in codes else next(
+        (cart['code'] for cart in carts if cart.get('is_default')), codes[0] if codes else '')
+    data = read_cart_data(client, cancelled, cart_code=selected)
+    try:
+        group_info = read_item_groups(client, selected, cancelled)
+    except SessionExpired:
+        raise
+    except StoreError as error:
+        log_event('WARNING', 'cart.item_groups_failed', reason=type(error).__name__)
+        group_info = {'enabled': True, 'groups': data['groups']}
+    groups = group_info.get('groups') or data['groups']
+    return dict(carts=carts, cart_code=selected or data.get('cart_code', ''),
+                rows=data['rows'], groups=groups, groups_enabled=group_info.get('enabled', True))
 
 
 class CommerceActions:
     def setup_commerce(self):
         self.cart_busy = self.cart_loading = self.cart_mutating = self.orders_loading = False
+        self.cart_code = ''
+        self.carts = []
+        self.item_groups = []
+        self._cart_notice = ''
         self.quantity_updates = {}
         self.quantity_timer = QTimer(self)
         self.quantity_timer.setSingleShot(True)
@@ -31,6 +58,14 @@ class CommerceActions:
         self.cart_panel.download_requested.connect(lambda rows: self.import_requested.emit(normalize_items(rows)) if self.import_enabled else None)
         self.cart_panel.thumbnails_requested.connect(lambda: self.start_thumbnails(self.cart_panel.table))
         self.cart_panel.preview_requested.connect(self.preview_cart_image)
+        self.cart_panel.cart_selected.connect(self.select_cart)
+        self.cart_panel.cart_create_requested.connect(self.create_cart)
+        self.cart_panel.cart_rename_requested.connect(self.rename_cart)
+        self.cart_panel.group_create_requested.connect(self.create_group)
+        self.cart_panel.group_rename_requested.connect(self.rename_group)
+        self.cart_panel.group_delete_requested.connect(self.confirm_delete_group)
+        self.cart_panel.group_move_requested.connect(self.move_selected_to_group)
+        self.cart_panel.cart_move_requested.connect(self.move_selected_to_cart)
         self.orders_panel.read_requested.connect(self.load_orders)
         self.orders_panel.open_requested.connect(lambda url: self.open_commerce_link(url, 'order'))
         self.orders_panel.detail_requested.connect(self.load_order_detail)
@@ -71,9 +106,10 @@ class CommerceActions:
         for channel in ('cart-read', 'cart-write', 'cart-thumbnails', 'orders-read', 'order-detail', 'order-thumbnails'):
             self.jobs.cancel(channel)
         self.cart_loading = self.cart_mutating = self.orders_loading = False
+        self.cart_code = ''; self.carts = []; self.item_groups = []
         self.cart_panel.clear(); self.orders_panel.clear()
 
-    def load_cart(self):
+    def load_cart(self, cart_code=None):
         if self.cart_loading or self.cart_mutating or not self.require_commerce_account():
             return
         if self.quantity_updates:
@@ -85,12 +121,39 @@ class CommerceActions:
         self.cart_panel.set_busy(True)
         self.cart_panel.hint.setText(tr('正在读取购物车…'))
         client = self.client
-        self.jobs.start('cart-read', lambda stop, progress: read_cart(client, stop), self.cart_loaded, self.cart_read_failed)
+        requested = cart_code if isinstance(cart_code, str) and cart_code else self.cart_code
+        cached_carts = list(self.carts) if self.carts else None
+
+        def fetch(stop, progress):
+            if cached_carts:
+                carts = cached_carts
+            else:
+                carts = read_cart_list(client, stop)
+            return read_cart_bundle(client, stop, cart_code=requested, carts=carts)
+
+        self.jobs.start('cart-read', fetch, self.cart_loaded, self.cart_read_failed)
 
     def cart_loaded(self, rows):
         self.cart_loading = self.cart_mutating = False
         self.jobs.cancel('cart-thumbnails')
-        self.cart_panel.show_rows(rows)
+        if isinstance(rows, dict) and 'rows' in rows:
+            panel = self.cart_panel
+            changed_cart = rows.get('cart_code') != self.cart_code
+            self.carts = list(rows.get('carts') or [])
+            self.cart_code = rows.get('cart_code') or ''
+            self.item_groups = list(rows.get('groups') or [])
+            if changed_cart:
+                panel.loaded = False
+                panel._checked_keys = set()
+            panel.show_carts(self.carts, self.cart_code)
+            panel.all_rows = list(rows['rows'])
+            panel.show_groups(self.item_groups, rows.get('groups_enabled', True))
+            panel.show_rows(rows['rows'])
+            if self._cart_notice:
+                self.status.setText(self._cart_notice)
+                self._cart_notice = ''
+        else:
+            self.cart_panel.show_rows(rows)
         self.start_thumbnails(self.cart_panel.table)
 
     def preview_cart_image(self, row):
@@ -108,6 +171,99 @@ class CommerceActions:
             self.clear_session()
             self.status.setText(str(error))
 
+    def select_cart(self, cart_code):
+        if cart_code == self.cart_code or self.cart_mutating or self.cart_loading:
+            if cart_code != self.cart_code:
+                self.cart_panel.show_carts(self.carts, self.cart_code)
+            return
+        log_event('INFO', 'cart.switched')
+        self.cart_code = cart_code
+        self.cart_panel.loaded = False
+        self.cart_panel._checked_keys = set()
+        self.load_cart(cart_code)
+
+    def _cart_change(self, pending_text, operation, *, notice_text=''):
+        if self.cart_mutating or self.cart_loading or not self.require_commerce_account():
+            return
+        self.quantity_timer.stop()
+        self.cart_mutating = True
+        self.cart_panel.hint.setText(pending_text)
+        self.cart_panel.set_busy(True)
+        client, code = self.client, self.cart_code
+
+        def perform(stop, progress):
+            created = operation(client, stop)
+            target = code
+            if isinstance(created, dict) and created.get('code'):
+                target = created['code']
+            bundle = read_cart_bundle(client, stop, cart_code=target)
+            if created is not None and isinstance(created, dict) and created.get('code'):
+                bundle['carts'] = [created, *[cart for cart in bundle['carts'] if cart['code'] != created['code']]]
+                bundle['cart_code'] = created['code']
+            return bundle
+
+        if notice_text:
+            self._cart_notice = notice_text
+        self.jobs.start('cart-write', perform, self.cart_loaded, self.cart_write_failed)
+
+    def create_cart(self, name):
+        self._cart_change(tr('正在新建购物车…'), lambda client, stop: create_cart(client, name, cancelled=stop),
+                          notice_text=tr('已新建并切换到新购物车。'))
+
+    def rename_cart(self, cart_code, name):
+        if cart_code != self.cart_code:
+            return
+        self._cart_change(tr('正在重命名购物车…'), lambda client, stop: rename_cart(client, cart_code, name, cancelled=stop),
+                          notice_text=tr('购物车已重命名。'))
+
+    def create_group(self, name, move_selected=False):
+        rows = [dict(row) for row in self.cart_panel.selected_rows()] if move_selected else []
+        code = self.cart_code
+        def operation(client, stop):
+            before = read_item_groups(client, code, stop)['groups']
+            known = {group['id'] for group in before}
+            create_item_group(client, code, name, move_items=False, cancelled=stop)
+            if move_selected and rows:
+                after = read_item_groups(client, code, stop)['groups']
+                created = [group for group in after if group['id'] not in known and group['name'] == name.strip()]
+                if not created:
+                    created = [group for group in after if group['id'] not in known]
+                if not created:
+                    raise StoreError('商城未返回新分组信息，请刷新后重试。')
+                move_to_group(client, created[-1]['id'], rows, cancelled=stop)
+        self._cart_change(tr('正在新建分组…'), operation, notice_text=tr('分组已创建。'))
+
+    def rename_group(self, group_id, name):
+        self._cart_change(tr('正在重命名分组…'), lambda client, stop: rename_item_group(client, group_id, name, cancelled=stop),
+                          notice_text=tr('分组已重命名。'))
+
+    def confirm_delete_group(self, group_id, delete_items):
+        group = next((item for item in self.item_groups if str(item.get('id')) == str(group_id)), None)
+        name = (group or {}).get('name') or ''
+        message = msg('删除分组「{0}」并移除其中商品？此操作无法撤销。', name) if delete_items else \
+            msg('删除分组「{0}」？分组内商品会保留在购物车中。', name)
+        def remove():
+            self._cart_change(tr('正在删除分组…'),
+                              lambda client, stop: delete_item_group(client, group_id, delete_items=delete_items, cancelled=stop),
+                              notice_text=tr('分组已删除。'))
+        notify(self, tr('删除购物车分组'), message, severity='warning' if delete_items else 'info',
+               actions=((tr('删除'), remove),), persistent=True)
+
+    def move_selected_to_group(self, group_id):
+        rows = [dict(row) for row in self.cart_panel.selected_rows()]
+        if not rows:
+            return
+        self._cart_change(tr('正在移入分组…'), lambda client, stop: move_to_group(client, group_id, rows, cancelled=stop),
+                          notice_text=tr('已将所选商品移入分组。'))
+
+    def move_selected_to_cart(self, target_code):
+        rows = [dict(row) for row in self.cart_panel.selected_rows()]
+        if not rows:
+            return
+        self._cart_change(tr('正在移入其他购物车…'),
+                          lambda client, stop: move_to_cart(client, self.cart_code, target_code, rows, cancelled=stop),
+                          notice_text=tr('已将所选商品移入目标购物车。'))
+
     def cart_quantity_changed(self, row, amount):
         if amount == row['quantity']:
             self.quantity_updates.pop(row['key'], None)
@@ -124,11 +280,12 @@ class CommerceActions:
         rows = list(self.quantity_updates.values()); self.quantity_updates.clear()
         self.cart_mutating = True; self.cart_panel.set_busy(True)
         self.cart_panel.hint.setText(tr('正在保存数量…'))
-        client = self.client
+        client, code = self.client, self.cart_code
         def save(stop, progress):
             for row, amount in rows:
-                update_quantity(client, row, amount, cancelled=stop)
-            return read_cart(client, stop)
+                update_quantity(client, row, amount, cancelled=stop, cart_code=code)
+            return read_cart_bundle(client, stop, cart_code=code)
+
         self.jobs.start('cart-write', save, self.cart_loaded, self.cart_write_failed)
 
     def cart_write_failed(self, error):
@@ -146,10 +303,10 @@ class CommerceActions:
             if self.client is not account_client or not self.client.account or self.cart_mutating:
                 return
             self.cart_mutating = True; self.cart_panel.set_busy(True)
-            client = self.client
+            client, code = self.client, self.cart_code
             def perform(stop, progress):
-                remove_items(client, rows, cancelled=stop)
-                return read_cart(client, stop)
+                remove_items(client, rows, cancelled=stop, cart_code=code)
+                return read_cart_bundle(client, stop, cart_code=code)
             self.jobs.start('cart-write', perform, self.cart_loaded, self.cart_write_failed)
         notify(self, tr('移除购物车商品'), msg('从购物车移除选中的 {0} 项？', len(rows)),
                actions=((tr('移除'), remove),), persistent=True)
@@ -318,7 +475,8 @@ class CommerceActions:
         self.cart_busy = True; self.update_count()
         self.status.setText(tr('正在加入购物车…'))
         client = self.client
-        self.jobs.start('cart-add', lambda stop, progress: add_cart_batch(client, rows, cancelled=stop),
+        cart_code = self.cart_code
+        self.jobs.start('cart-add', lambda stop, progress: add_cart_batch(client, rows, cancelled=stop, cart_code=cart_code),
                         self.cart_completed, self.cart_failed)
 
     def cart_completed(self, result):

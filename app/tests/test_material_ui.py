@@ -114,6 +114,32 @@ class MaterialUiTests(unittest.TestCase):
         self.assertTrue(w.export_card.isAncestorOf(w.progress_bar))
         self.assertTrue(w.export_card.isAncestorOf(w.run_status))
 
+    def test_inputs_dropdowns_and_toolbar_buttons_share_consistent_height(self):
+        w = self.window
+        w.resize(1060, 740)
+        w.open_favorites()
+        store = w.favorites_dialog
+        self.app.processEvents()
+        cart = store.cart_panel
+        orders = store.orders_panel
+        widgets = (store.search_input, store.filter_input, store.category_combo,
+                   store.search_button, store.search_stop_button,
+                   cart.cart_combo, cart.group_combo, cart.new_cart_button, cart.new_group_button,
+                   cart.prompt_input, orders.keyword, orders.filter, orders.refresh)
+        heights = {widget.sizeHint().height() for widget in widgets}
+        self.assertEqual(len(heights), 1, [(widget.objectName(), widget.sizeHint().height()) for widget in widgets])
+        store.tabs.setCurrentIndex(2)
+        self.app.processEvents()
+        self.assertEqual(cart.cart_combo.width(), cart.group_combo.width())
+        self.assertEqual(cart.cart_combo.height(), cart.group_combo.height())
+        self.assertEqual(cart.cart_combo.height(), cart.new_cart_button.height())
+        w.open_messages()
+        self.app.processEvents()
+        page = w.messages_page
+        self.assertEqual(page.search.sizeHint().height(), heights.pop())
+        self.assertEqual(page.level.sizeHint().height(), page.search.sizeHint().height())
+        self.assertEqual(page.clear_button.sizeHint().height(), page.search.sizeHint().height())
+
     def test_settings_categories_preserve_unsaved_edits_and_cancel(self):
         w = self.window
         w.settings_button.click()

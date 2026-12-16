@@ -302,6 +302,121 @@ def choose_color(parent, color, title, callback):
     return ColorPopup(color, parent, title, callback)
 
 
+class CloseConfirmOverlay(W.QFrame):
+    """In-window confirmation page used when the user closes the main window."""
+    def __init__(self, root, *, heading, state_title, details, note, confirm_text, cancel_text,
+                 active, on_confirm, on_cancel):
+        super().__init__(root)
+        self.on_confirm, self.on_cancel = on_confirm, on_cancel
+        self.setObjectName('modalBackdrop')
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.card = W.QFrame(self)
+        self.card.setObjectName('closeDialogCard')
+        layout = W.QVBoxLayout(self.card)
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(12)
+        overline = W.QLabel(render('退出确认'), self.card)
+        overline.setObjectName('closeOverline')
+        layout.addWidget(overline)
+        self.heading = W.QLabel(render(heading), self.card)
+        self.heading.setObjectName('closeHeading')
+        self.heading.setWordWrap(True)
+        layout.addWidget(self.heading)
+        self.state_box = W.QFrame(self.card)
+        self.state_box.setObjectName('closeStateBox')
+        self.state_box.setProperty('active', bool(active))
+        state_layout = W.QVBoxLayout(self.state_box)
+        state_layout.setContentsMargins(14, 12, 14, 12)
+        state_layout.setSpacing(6)
+        self.state_title = W.QLabel(render(state_title), self.state_box)
+        self.state_title.setObjectName('closeStateTitle')
+        self.state_title.setProperty('active', bool(active))
+        self.state_title.setWordWrap(True)
+        state_layout.addWidget(self.state_title)
+        self.detail_labels = []
+        for line in details:
+            item = W.QLabel(render(line), self.state_box)
+            item.setObjectName('closeStateItem')
+            item.setTextFormat(Qt.PlainText)
+            item.setWordWrap(True)
+            state_layout.addWidget(item)
+            self.detail_labels.append(item)
+        layout.addWidget(self.state_box)
+        self.note_label = W.QLabel(render(note), self.card)
+        self.note_label.setObjectName('closeNote')
+        self.note_label.setTextFormat(Qt.PlainText)
+        self.note_label.setWordWrap(True)
+        layout.addWidget(self.note_label)
+        buttons = W.QHBoxLayout()
+        buttons.setContentsMargins(0, 4, 0, 0)
+        buttons.setSpacing(8)
+        buttons.addStretch(1)
+        self.cancel_button = W.QPushButton(render(cancel_text), self.card)
+        self.cancel_button.setObjectName('compactButton')
+        self.cancel_button.clicked.connect(self.cancel)
+        buttons.addWidget(self.cancel_button)
+        self.confirm_button = W.QPushButton(render(confirm_text), self.card)
+        self.confirm_button.setObjectName('closeConfirmButton')
+        self.confirm_button.setProperty('destructive', bool(active))
+        self.confirm_button.clicked.connect(self.confirm)
+        buttons.addWidget(self.confirm_button)
+        layout.addLayout(buttons)
+        self.glow = W.QGraphicsDropShadowEffect(self.card)
+        self.glow.setBlurRadius(28)
+        self.glow.setOffset(0, 8)
+        self.glow.setColor(QColor(15, 23, 42, 110))
+        self.card.setGraphicsEffect(self.glow)
+        root.installEventFilter(self)
+        self._recenter()
+        self.show()
+        self.raise_()
+        self.setFocus()
+        self.cancel_button.setFocus()
+
+    def _recenter(self):
+        root = self.parentWidget()
+        if root is None:
+            return
+        self.setGeometry(root.rect())
+        hint = self.card.sizeHint()
+        width = min(max(hint.width(), 440), 540, max(300, root.width() - 64))
+        height = min(max(hint.height(), 260), max(240, root.height() - 64))
+        self.card.resize(width, height)
+        self.card.move(max(0, (self.width() - width) // 2), max(0, (self.height() - height) // 2))
+
+    def eventFilter(self, watched, event):
+        if watched is self.parentWidget() and event.type() in (QEvent.Resize, QEvent.Show):
+            self._recenter()
+        return super().eventFilter(watched, event)
+
+    def mousePressEvent(self, event):
+        if not self.card.geometry().contains(event.position().toPoint()):
+            self.cancel()
+        event.accept()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self.cancel()
+            return
+        super().keyPressEvent(event)
+
+    def confirm(self):
+        self._close_popup()
+        self.on_confirm()
+
+    def cancel(self):
+        self._close_popup()
+        self.on_cancel()
+
+    def _close_popup(self):
+        root = self.parentWidget()
+        if root is not None:
+            root.removeEventFilter(self)
+        self.hide()
+        self.deleteLater()
+
+
 class FilePage(PageMixin, W.QFileDialog):
     def __init__(self, parent, title, path, filter, directory):
         super().__init__(parent, render(title), path, render(filter))

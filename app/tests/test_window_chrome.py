@@ -76,13 +76,43 @@ class WindowChromeTests(unittest.TestCase):
         self.assertEqual(int(w.winId()), hwnd)
         self.assertEqual(w.geometry(), geometry)
 
-    def test_close_button_uses_close_event_and_respects_pending_work(self):
+    def test_close_button_confirms_state_and_respects_close_event(self):
         w = self.window
+        QTest.mouseClick(w.title_bar.close_button, Qt.LeftButton)
+        self.settle()
+        overlay = w.close_overlay
+        self.assertIsNotNone(overlay)
+        self.assertTrue(overlay.isVisible())
+        self.assertTrue(w.isVisible())
+        self.assertEqual(overlay.state_title.text(), '当前没有进行中的任务')
+        self.assertEqual(overlay.confirm_button.text(), '退出程序')
+        overlay.cancel_button.click()
+        self.settle()
+        self.assertIsNone(w.close_overlay)
+        self.assertTrue(w.isVisible())
+        w.batch_running, w.ids = True, ['C2040']
+        QTest.mouseClick(w.title_bar.close_button, Qt.LeftButton)
+        self.settle()
+        overlay = w.close_overlay
+        self.assertEqual(overlay.state_title.text(), '有任务正在进行')
+        self.assertEqual(overlay.confirm_button.text(), '停止任务并退出')
+        self.assertTrue(overlay.detail_labels)
+        QTest.keyClick(overlay, Qt.Key_Escape)
+        self.settle()
+        self.assertIsNone(w.close_overlay)
+        self.assertTrue(w.isVisible())
+        w.batch_running, w.ids = False, []
         with patch.object(w, 'closeEvent', side_effect=lambda event: event.ignore()) as handler:
             QTest.mouseClick(w.title_bar.close_button, Qt.LeftButton)
+            self.settle()
+            w.close_overlay.confirm_button.click()
+            self.settle()
             self.assertTrue(handler.called)
             self.assertTrue(w.isVisible())
         QTest.mouseClick(w.title_bar.close_button, Qt.LeftButton)
+        self.settle()
+        w.close_overlay.confirm_button.click()
+        self.settle()
         self.assertFalse(w.isVisible())
 
     def test_controls_remain_visible_on_pages_large_fonts_and_both_themes(self):

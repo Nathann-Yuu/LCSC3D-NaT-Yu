@@ -7,18 +7,21 @@ QFrame#card, QWidget#surface { background:%(surface)s; border:1px solid %(border
 QFrame#navigation { background:%(surface)s; border:0; border-right:1px solid %(border)s; border-radius:0; }
 QFrame#actionBar { background:%(surface)s; border:0; border-top:1px solid %(border)s; border-radius:0; }
 QLabel#title { font-size:%(title_font_size)spx; font-weight:700; }
+QLabel#pageTitle { font-size:%(page_title_font_size)spx; font-weight:700; }
+QLabel#pageSubtitle { color:%(muted)s; font-size:%(small_font_size)spx; padding-bottom:3px; }
 QLabel#titleBrand { font-size:%(font_size)spx; font-weight:700; }
 QLabel#section { font-size:%(section_font_size)spx; font-weight:600; }
 QLabel#muted, QLabel#previewHint { color:%(muted)s; font-size:%(small_font_size)spx; }
 QLabel#eyebrow { color:%(accent_ink)s; font-size:%(small_font_size)spx; font-weight:600; }
 QLabel#badge { color:%(accent_ink)s; background:%(hover)s; padding:5px 10px; border-radius:10px; font-weight:600; }
 QComboBox { combobox-popup:0; }
-QLineEdit, QComboBox, QSpinBox { color:%(text)s; background:%(field)s; border:0; border-bottom:2px solid %(border)s; border-radius:4px; padding:5px 10px; height:%(control_height)spx; selection-background-color:%(accent)s; selection-color:%(on_accent)s; }
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border-bottom:2px solid %(accent_ink)s; }
-QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled { color:%(disabled)s; background:%(bg)s; border-bottom:2px solid %(border)s; padding:5px 10px; height:%(control_height)spx; }
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox { color:%(text)s; background:%(field)s; border:1px solid %(border)s; border-radius:6px; padding:4px 10px; height:%(control_height)spx; selection-background-color:%(accent)s; selection-color:%(on_accent)s; }
+QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover { border-color:%(control_border)s; }
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus { border:1px solid %(accent_ink)s; }
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled { color:%(disabled)s; background:%(bg)s; border:1px solid %(border)s; padding:4px 10px; height:%(control_height)spx; }
 QPlainTextEdit, QTextEdit { color:%(text)s; background:%(field)s; border:1px solid %(border)s; border-radius:6px; padding:8px; selection-background-color:%(accent)s; selection-color:%(on_accent)s; }
 QPlainTextEdit:focus, QTextEdit:focus { border-color:%(accent_ink)s; }
-QPushButton { color:%(accent_ink)s; background:transparent; border:1px solid %(border)s; border-radius:6px; padding:6px 12px; height:%(control_height)spx; text-transform:none; font-weight:500; }
+QPushButton { color:%(accent_ink)s; background:transparent; border:1px solid %(border)s; border-radius:6px; padding:4px 10px; height:%(control_height)spx; text-transform:none; font-weight:500; }
 QPushButton:hover { color:%(accent_ink)s; background:%(hover)s; border-color:%(accent_ink)s; }
 QPushButton:pressed { background:%(border)s; }
 QPushButton:focus { border:1px solid %(accent_ink)s; }
@@ -112,6 +115,27 @@ QListWidget#thumbnailStrip::item { border:2px solid transparent; border-radius:6
 QListWidget#thumbnailStrip::item:selected { border-color:%(accent)s; background:%(hover)s; selection-background-color:%(hover)s; color:%(text)s; selection-color:%(text)s; }
 
 QFrame#anchoredPanel { background:transparent; border:0; }
+QLabel#accountPanelHeading { color:%(muted)s; font-size:%(small_font_size)spx; font-weight:600; }
+QLabel#accountPanelName { color:%(text)s; font-size:%(section_font_size)spx; font-weight:700; }
+QLabel#accountPanelStatus { color:%(accent_ink)s; background:%(accent_soft)s; border-radius:8px; padding:4px 8px; font-size:%(small_font_size)spx; }
+QFrame#accountPanelDivider { background:%(border)s; border:0; }
+QLabel#accountPanelNote { color:%(muted)s; font-size:%(small_font_size)spx; }
+QPushButton#accountPanelAction { background:%(surface)s; color:%(text)s; border:1px solid %(border)s; border-radius:8px; padding:6px 12px; text-align:left; font-weight:600; }
+QPushButton#accountPanelAction:hover { background:%(hover)s; border-color:%(window_border)s; }
+QPushButton#accountPanelAction:pressed { background:%(accent_soft)s; }
+QLabel#closeOverline { color:%(muted)s; font-size:%(small_font_size)spx; font-weight:700; }
+QLabel#closeHeading { color:%(text)s; font-size:%(section_font_size)spx; font-weight:700; }
+QFrame#closeStateBox { background:%(bg)s; border:1px solid %(border)s; border-radius:10px; }
+QFrame#closeStateBox[active="true"] { background:%(warning_soft)s; border-color:%(warning)s; }
+QLabel#closeStateTitle { color:%(text)s; font-weight:700; }
+QLabel#closeStateTitle[active="true"] { color:%(warning)s; }
+QLabel#closeStateItem { color:%(text)s; }
+QLabel#closeNote { color:%(muted)s; }
+QPushButton#closeConfirmButton { background:%(accent)s; color:%(on_accent)s; border:1px solid %(accent)s; border-radius:8px; padding:6px 14px; font-weight:600; }
+QPushButton#closeConfirmButton:hover { background:%(accent_hover)s; color:%(on_accent_hover)s; }
+QPushButton#closeConfirmButton[destructive="true"] { background:%(error)s; border-color:%(error)s; color:#ffffff; }
+QPushButton#closeConfirmButton[destructive="true"]:hover { background:%(error)s; color:#ffffff; }
+QFrame#closeDialogCard { background:%(surface)s; border:1px solid %(border)s; border-radius:12px; }
 QListView#comboChoices { background:transparent; color:%(text)s; border:0; outline:0; selection-background-color:%(accent)s; selection-color:%(on_accent)s; }
 QListView#comboChoices::item:selected { background:%(accent)s; color:%(on_accent)s; }
 QFrame#notification { background:%(surface)s; border:1px solid %(accent_soft)s; border-radius:10px; }
@@ -160,15 +184,34 @@ QListWidget#customerList::item:selected { background:%(hover)s; color:%(accent_i
 QFrame#captchaPanel { background:%(field)s; border:1px solid %(border)s; border-radius:8px; }
 QDialog#loginDialog { background:%(bg)s; }
 
-/* Messages page: compact master-detail cards with severity badges. */
+/* Messages page: compact single-list feed with an explicit detail card. */
+QFrame#pageCard { background:%(surface)s; border:1px solid %(border)s; border-radius:10px; }
+QLabel#cardHeading { color:%(muted)s; font-size:%(small_font_size)spx; font-weight:600; }
 QLabel#messageTitle { font-size:%(section_font_size)spx; font-weight:600; }
 QLabel#messageBadge { color:%(accent_ink)s; background:%(hover)s; padding:3px 9px; border-radius:9px; font-weight:600; font-size:%(small_font_size)spx; }
-QLabel#messageBadge[severity="success"] { color:%(success)s; }
-QLabel#messageBadge[severity="warning"] { color:%(warning)s; }
-QLabel#messageBadge[severity="error"] { color:%(error)s; }
+QLabel#messageBadge[severity="success"] { color:%(success)s; background:%(success_soft)s; }
+QLabel#messageBadge[severity="warning"] { color:%(warning)s; background:%(warning_soft)s; }
+QLabel#messageBadge[severity="error"] { color:%(error)s; background:%(error_soft)s; }
+QLabel#messageEmpty { color:%(muted)s; font-size:%(small_font_size)spx; padding:18px; }
+QPlainTextEdit#messageBody { background:%(field)s; border:1px solid %(border)s; border-radius:8px; padding:12px; }
 QTableWidget#messagesTable { background:transparent; border:0; }
-QTableWidget#messagesTable::item { padding:8px 6px; border-bottom:1px solid %(border)s; }
+QTableWidget#messagesTable::item { padding:6px; border-bottom:1px solid %(border)s; }
+QTableWidget#messagesTable::item:selected, QTableWidget#messagesTable::item:selected:focus, QTableWidget#messagesTable::item:selected:active {
+  background:%(hover)s; color:%(text)s; selection-background-color:%(hover)s; selection-color:%(text)s; }
 QTableWidget#messagesTable QHeaderView::section { height:%(control_height)spx; padding:6px; }
+
+/* Storefront: compact page toolbar, cart selector and group filter. */
+QFrame#storeToolbar { background:%(surface)s; border:1px solid %(border)s; border-radius:10px; }
+QLabel#storeMeta { color:%(muted)s; font-size:%(small_font_size)spx; }
+QComboBox#storeSelector, QLineEdit#storeFilter { min-width:160px; }
+QComboBox#storeSelector:focus, QLineEdit#storeFilter:focus { border:1px solid %(accent_ink)s; }
+QPushButton#compactButton { border-radius:6px; }
+QPushButton#compactButton[variant="primary"] { background:%(accent)s; color:%(on_accent)s; border:1px solid %(accent)s; font-weight:600; }
+QPushButton#compactButton[variant="primary"]:hover { background:%(accent_hover)s; color:%(on_accent_hover)s; }
+QPushButton#compactButton[variant="primary"]:disabled { background:%(hover)s; color:%(disabled)s; border-color:%(border)s; }
+QPushButton#compactButton:disabled { color:%(disabled)s; border-color:%(border)s; }
+QLabel#selectionHint { color:%(muted)s; font-size:%(small_font_size)spx; }
+QLabel#statusPill { color:%(accent_ink)s; background:%(hover)s; border-radius:8px; padding:2px 8px; font-size:%(small_font_size)spx; }
 
 /* Qt's file chooser keeps its native model/navigation inside Material cards. */
 QFileDialog#filePicker QFrame#fileToolbar, QFileDialog#filePicker QFrame#fileListing,

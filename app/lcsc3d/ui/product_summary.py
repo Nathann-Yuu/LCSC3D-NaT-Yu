@@ -15,6 +15,8 @@ def summary_lines(product):
     if product.get('purchase_status') == 'unavailable':
         title = render(tr('已停售 · ')) + title
     metadata = ' · '.join(str(product[key]) for key in ('manufacturer', 'package', 'category') if product.get(key))
+    if product.get('group_name'):
+        metadata = (metadata + ' · ' if metadata else '') + str(product['group_name'])
     description = product.get('description') or product.get('name') or ''
     if description == product.get('title'):
         description = ''
@@ -26,7 +28,7 @@ def set_product_summary(item, product):
     # Retain full data in a role and tooltip; only the painted preview is elided.
     item.setData(SUMMARY_ROLE, {key: product[key] for key in (
         'title', 'part', 'code', 'manufacturer', 'package', 'category', 'description', 'name',
-        'parameters', 'purchase_status') if key in product})
+        'parameters', 'purchase_status', 'group_name') if key in product})
     item.setToolTip('\n'.join(line for line in summary_lines(product) if line))
 
 

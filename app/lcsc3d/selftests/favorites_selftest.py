@@ -104,6 +104,16 @@ def fixture_order_detail(order):
 
 
 class OfflineStore:
+    def rows_for_cart(self, code):
+        if code in ('', None, 'offline-cart'):
+            return self.cart_rows
+        return self.extra_cart_rows.setdefault(code, [])
+
+    def groups_for_cart(self, code):
+        if code in ('', None, 'offline-cart'):
+            return self.item_groups
+        return self.cart_item_groups.setdefault(code, [])
+
     def __init__(self):
         self.requests = []
         self.account_valid = True
@@ -123,6 +133,13 @@ class OfflineStore:
         self.cart_rows = []
         self.cart_steps = {}
         self.cart_updates = []
+        self.carts = [{'cartCode': 'offline-cart', 'cartName': '默认购物车', 'isDefault': True, 'remark': ''}]
+        self.extra_cart_rows = {}
+        self.item_groups = []
+        self.cart_item_groups = {}
+        self.item_groups_enabled = True
+        self.group_operations = []
+        self._group_sequence = 0
         self.checkout_requests = []
         self.order_rows = [{'uuid': 'fixture-order-1', 'orderCode': 'TEST-20261013', 'orderTime': '2026-10-13 10:00:00',
             'orderTotalMoney': '12.50', 'currencyType': 'RMB', 'orderStatus': 'new', 'onlineDefrayStatus': 'wait',
@@ -175,21 +192,144 @@ class OfflineStore:
                 elif parsed.path == '/cart/quick':
                     fields = parse_qs(body.decode())
                     owner.cart_adds.append(fields)
+                    code = fields.get('cartCode', [''])[0] or 'offline-cart'
+                    rows = owner.rows_for_cart(code)
                     reply = owner.cart_replies.get(fields['productCode'][0], {'code': owner.cart_code})
                     if reply.get('code') == 200:
                         part, amount = fields['productCode'][0], int(fields['productNumber'][0])
-                        row = next((row for row in owner.cart_rows if row['productCode'] == part), None)
+                        row = next((row for row in rows if row['productCode'] == part), None)
                         if row is None:
                             row = dict(productCode=part, productModel='Fixture ' + part, shopCarMapKey='0~' + part + '~RMB~CN',
+                                       shopCarId=str(len(rows) + 1),
                                        productNumber=0, convesionRatio=owner.cart_steps.get(part, 1), productConsultPrice='0.50',
                                        breviaryImageUrl=f'https://alimg.szlcsc.com/upload/public/product/breviary/{part}/0.png',
                                        checked=True, encapsulationModel='SOT-23', productUnit='个', minBuyNumber=1)
-                            owner.cart_rows.append(row)
+                            rows.append(row)
                         row['productNumber'] += amount / row['convesionRatio']
                         row['lineMoney'] = str(row['productNumber'] * row['convesionRatio'] * .5)
                     value = {'result': {'cart_contains_count': len(owner.cart_adds)}, **reply}
                 elif parsed.path == '/cart/display':
-                    value = {'code': owner.cart_code, 'result': {'shoppingCartVO': {'rmbCnShoppingCart': {'currentlyProductList': owner.cart_rows}}}}
+                    code = parse_qs(parsed.query).get('cartCode', [''])[0] or 'offline-cart'
+                    rows = owner.rows_for_cart(code)
+                    groups = owner.groups_for_cart(code)
+                    if groups:
+                        sections = []
+                        known = {group['cartItemGroupId']: group for group in groups}
+                        ungrouped = [row for row in rows if not row.get('group_id') or row.get('group_id') not in known]
+                        for group in groups:
+                            group_rows = [row for row in rows if row.get('group_id') == group['cartItemGroupId']]
+                            sections.append({'cartItemGroupId': group['cartItemGroupId'],
+                                'cartItemGroupName': group['cartItemGroupName'],
+                                'cartItemCount': len(group_rows),
+                                'rmbCnShoppingCart': {'currentlyProductList': group_rows}})
+                        if ungrouped:
+                            sections.append({'cartItemGroupId': '', 'cartItemGroupName': '',
+                                'cartItemCount': len(ungrouped),
+                                'rmbCnShoppingCart': {'currentlyProductList': ungrouped}})
+                        value = {'code': owner.cart_code, 'result': {'isCartItemGroup': True,
+                                 'shoppingCartVO': {'cartItemGroups': sections}}}
+                    else:
+                        value = {'code': owner.cart_code, 'result': {'shoppingCartVO': {'rmbCnShoppingCart': {'currentlyProductList': rows}}}}
+                elif parsed.path == '/cart/group/list':
+                    value = {'code': 200, 'result': [
+                        {'cartCode': cart['cartCode'], 'cartName': cart['cartName'],
+                         'productCount': len(owner.rows_for_cart(cart['cartCode'])),
+                         'isDefault': bool(cart.get('isDefault')), 'remark': cart.get('remark', '')}
+                        for cart in owner.carts]}
+                elif parsed.path == '/cart/member/manage/create':
+                    payload = json.loads(body or b'{}')
+                    name = str(payload.get('cartName', '')).strip()
+                    if not 2 <= len(name) <= 15:
+                        value = {'code': 500, 'msg': '名称长度错误'}
+                    else:
+                        code = 'cart-' + str(len(owner.carts) + 1)
+                        cart = {'cartCode': code, 'cartName': name, 'isDefault': False, 'remark': ''}
+                        owner.carts.append(cart)
+                        owner.extra_cart_rows[code] = []
+                        value = {'code': 200, 'result': {'cartCode': code, 'cartName': name}}
+                elif parsed.path == '/cart/member/manage/update':
+                    payload = json.loads(body or b'{}')
+                    cart = next((cart for cart in owner.carts if cart['cartCode'] == payload.get('cartCode')), None)
+                    name = str(payload.get('cartName', '')).strip()
+                    if cart is None or not 2 <= len(name) <= 15:
+                        value = {'code': 500, 'msg': '购物车不存在或名称长度错误'}
+                    else:
+                        cart['cartName'] = name
+                        value = {'code': 200, 'result': {}}
+                elif parsed.path == '/cart/item/group/list':
+                    code = parse_qs(parsed.query).get('cartCode', [''])[0] or 'offline-cart'
+                    rows = owner.rows_for_cart(code)
+                    groups = owner.groups_for_cart(code)
+                    known = {group['cartItemGroupId'] for group in groups}
+                    payload_groups = [{'cartItemGroupId': group['cartItemGroupId'],
+                        'cartItemGroupName': group['cartItemGroupName'],
+                        'cartItemCount': sum(row.get('group_id') == group['cartItemGroupId'] for row in rows)}
+                        for group in groups]
+                    if any(not row.get('group_id') or row.get('group_id') not in known for row in rows):
+                        pass
+                    value = {'code': 200, 'result': {'cartItemGroupList': payload_groups,
+                                                     'isEnable': owner.item_groups_enabled}}
+                elif parsed.path == '/cart/item/group/create':
+                    fields = parse_qs(body.decode())
+                    code = fields.get('cartCode', [''])[0] or 'offline-cart'
+                    name = fields.get('cartItemGroupName', [''])[0].strip()
+                    if not 1 <= len(name) <= 20:
+                        value = {'code': 500, 'msg': '分组名称错误'}
+                    else:
+                        owner._group_sequence += 1
+                        group_id = 'grp-' + str(owner._group_sequence)
+                        owner.groups_for_cart(code).append({'cartItemGroupId': group_id, 'cartItemGroupName': name})
+                        owner.group_operations.append(('create', code, group_id, name))
+                        value = {'code': 200, 'result': {'cartItemGroupId': group_id, 'cartItemGroupName': name}}
+                elif parsed.path == '/cart/item/group/update':
+                    fields = parse_qs(body.decode())
+                    group_id = fields.get('cartItemGroupId', [''])[0]
+                    name = fields.get('cartItemGroupName', [''])[0].strip()
+                    match = next((group for group in [g for groups in [owner.item_groups, *owner.cart_item_groups.values()] for g in groups]
+                                  if group['cartItemGroupId'] == group_id), None)
+                    if match is None or not 1 <= len(name) <= 20:
+                        value = {'code': 500, 'msg': '分组不存在或名称错误'}
+                    else:
+                        match['cartItemGroupName'] = name
+                        owner.group_operations.append(('rename', group_id, name))
+                        value = {'code': 200, 'result': {}}
+                elif parsed.path == '/cart/item/group/delete':
+                    fields = parse_qs(body.decode())
+                    group_id = fields.get('cartItemGroupId', [''])[0]
+                    delete_items = fields.get('isDeleteCartItems', ['false'])[0] == 'true'
+                    for rows in [owner.cart_rows, *owner.extra_cart_rows.values()]:
+                        if delete_items:
+                            rows[:] = [row for row in rows if row.get('group_id') != group_id]
+                        else:
+                            for row in rows:
+                                if row.get('group_id') == group_id:
+                                    row['group_id'] = ''
+                    for groups in [owner.item_groups, *owner.cart_item_groups.values()]:
+                        groups[:] = [group for group in groups if group['cartItemGroupId'] != group_id]
+                    owner.group_operations.append(('delete', group_id, delete_items))
+                    value = {'code': 200, 'result': {}}
+                elif parsed.path == '/cart/item/group/move':
+                    fields = parse_qs(body.decode())
+                    group_id = fields.get('cartItemGroupId', [''])[0]
+                    ids = [item for item in fields.get('shoppingCartIds', [''])[0].split(',') if item]
+                    for rows in [owner.cart_rows, *owner.extra_cart_rows.values()]:
+                        for row in rows:
+                            if str(row.get('shopCarId')) in ids:
+                                row['group_id'] = group_id
+                    owner.group_operations.append(('move', group_id, ids))
+                    value = {'code': 200, 'result': {}}
+                elif parsed.path == '/cart/move':
+                    fields = parse_qs(body.decode())
+                    source = fields.get('cartCode', [''])[0] or 'offline-cart'
+                    target = fields.get('targetCartCode', [''])[0]
+                    ids = [item for item in fields.get('ck', [''])[0].split('~') if item]
+                    source_rows = owner.rows_for_cart(source)
+                    target_rows = owner.rows_for_cart(target)
+                    moving = [row for row in source_rows if str(row.get('shopCarId')) in ids]
+                    source_rows[:] = [row for row in source_rows if str(row.get('shopCarId')) not in ids]
+                    target_rows.extend(moving)
+                    owner.group_operations.append(('move_cart', source, target, ids))
+                    value = {'code': 200, 'result': {}}
                 elif parsed.path == '/cart/update':
                     fields = parse_qs(body.decode()); owner.cart_updates.append(fields)
                     if owner.cart_code == 200:
