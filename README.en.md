@@ -60,13 +60,9 @@ To communicate the product's positioning more directly on the taskbar, desktop s
 ## Sponsor and support
 
 <p align="center">
-  <a href="https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu"><img src="docs/images/readme/button-star-en.svg" height="32" alt="Star on GitHub"></a>
-  <a href="https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues"><img src="docs/images/readme/button-feedback-en.svg" height="32" alt="Report an issue"></a>
-  <a href="app/assets/branding/sponsor-qr.png"><img src="docs/images/readme/button-sponsor-en.svg" height="32" alt="Buy the author some Tokens~"></a>
-</p>
-
-<p align="center">
   <img src="app/assets/branding/sponsor-qr.png" width="360" alt="Alipay and WeChat Pay QR codes">
+  <br>
+  <a href="app/assets/branding/sponsor-qr.png"><img src="docs/images/readme/button-sponsor-en.svg" height="32" alt="Buy the author some Tokens~"></a>
   <br>
   <sub>Thank you for supporting LCSC3D! · Alipay / WeChat Pay<br>You may also sponsor and support the original author directly. Many thanks to the original author for their work: <a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
 </p>

@@ -60,13 +60,9 @@
 ## 赞助与支持
 
 <p align="center">
-  <a href="https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu"><img src="docs/images/readme/button-star.svg" height="32" alt="⭐点个Star⭐"></a>
-  <a href="https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues"><img src="docs/images/readme/button-feedback.svg" height="32" alt="问题反馈"></a>
-  <a href="app/assets/branding/sponsor-qr.png"><img src="docs/images/readme/button-sponsor.svg" height="32" alt="帮作者喂点Token~"></a>
-</p>
-
-<p align="center">
   <img src="app/assets/branding/sponsor-qr.png" width="360" alt="支付宝与微信收款二维码">
+  <br>
+  <a href="app/assets/branding/sponsor-qr.png"><img src="docs/images/readme/button-sponsor.svg" height="32" alt="帮作者喂点Token~"></a>
   <br>
   <sub>感谢你支持 LCSC3D 的开发与维护！ · 支付宝 / 微信<br>您也可以选择直接赞助和支持原作者，在此再次感谢原作者的付出：<a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
 </p>
