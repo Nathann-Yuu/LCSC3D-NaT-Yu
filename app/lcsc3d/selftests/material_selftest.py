@@ -13,7 +13,6 @@ from lcsc3d.ui.export_targets import ExportTargetsDialog
 from lcsc3d.ui.favorites import LoginDialog
 from lcsc3d.ui.library_preview import build_library_preview
 from lcsc3d.ui.settings_ui import SettingsDialog
-from lcsc3d.ui.ui_components import HelpDialog
 from lcsc3d.ui.shell_ui import notify, choose_path
 
 
@@ -176,12 +175,17 @@ def start(window, folder):
             settings.show()
             settle()
             assert settings.isWindow() and settings.parentWidget() is window
-            for index, name in enumerate(('appearance', 'network', 'diagnostics', 'about', 'backups')):
+            for index, name in enumerate(('appearance', 'network', 'diagnostics', 'help', 'about', 'backups')):
                 settings.section_buttons[index].click()
                 capture(settings, 'settings-' + name, extra=(settings,))
             assert settings.star_button.text() == '⭐点个Star⭐'
             assert settings.feedback_button.text() == '问题反馈'
-            assert not hasattr(settings, 'sponsor_button')
+            assert settings.sponsor_button.text() == '赞助支持'
+            settings.section_buttons[4].click()
+            settings.sponsor_button.click()
+            assert settings.sponsor_popup.isVisible() and settings.sponsor_popup.pinned
+            capture(settings, 'settings-sponsor', extra=(settings,))
+            settings.sponsor_button.click()
             settings.section_buttons[0].click()
             settings.language_combo.showPopup()
             settle()
@@ -211,7 +215,7 @@ def start(window, folder):
             assert settings.color_page.parentWidget() is settings and not settings.color_page.isWindow()
             capture(settings, 'color-picker', extra=(settings,))
             settings.color_page.reject()
-            settings.section_buttons[3].click()
+            settings.section_buttons[4].click()
             settings.reject()
             picker_root = destination / 'picker-files'
             for name in ('Models', 'Symbols', 'Footprints'):
@@ -278,11 +282,6 @@ def start(window, folder):
             targets.show()
             capture(window, 'append-targets')
             targets.reject()
-            help_window = HelpDialog(window)
-            help_window.setText('<h2>LCSC3D</h2><p>Material UI verification</p>')
-            help_window.show()
-            capture(window, 'help')
-            help_window.reject()
             window.open_favorites()
             store = window.favorites_dialog
             assert not store.tabs.tabBar().drawBase()

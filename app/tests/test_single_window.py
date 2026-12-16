@@ -8,9 +8,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import QEvent, QPoint, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QCheckBox, QLabel
+from PySide6.QtWidgets import QApplication, QCheckBox, QGroupBox, QLabel
 from lcsc3d.core.app_logging import close_logging
 from lcsc3d.core.app_settings import Preferences
 from lcsc3d.ui.shell_ui import notify
@@ -105,8 +105,38 @@ class SingleWindowTests(unittest.TestCase):
         popup.accept()
         self.assertEqual(settings.accent_combo.currentData(), '#334455')
         self.assertTrue(settings.isWindow())
-        self.assertFalse(hasattr(settings, 'sponsor_button'))
+        self.assertFalse(hasattr(w, 'help_button'))
+        self.assertTrue(hasattr(settings, 'sponsor_button'))
         self.assertFalse(hasattr(settings, 'sponsorship_dialog'))
+        self.assertEqual(settings.sponsor_button.text(), '赞助支持')
+        settings.section_buttons[3].click()
+        help_groups = [group.title() for group in settings.pages.widget(3).findChildren(QGroupBox)]
+        self.assertIn('快速上手', help_groups)
+        self.assertIn('来源与许可', help_groups)
+        settings.section_buttons[4].click()
+        self.assertTrue(settings.sponsor_button.isVisible())
+        settings.sponsor_button.click()
+        self.assertTrue(settings.sponsor_popup.isVisible())
+        self.assertTrue(settings.sponsor_popup.pinned)
+        self.assertIs(settings.sponsor_popup.parentWidget(), settings)
+        self.assertTrue(settings.rect().contains(settings.sponsor_popup.geometry()))
+        self.assertFalse(settings.sponsor_popup.hint.isHidden())
+        settings.sponsor_button.click()
+        self.assertFalse(settings.sponsor_popup.isVisible())
+        qr_file = Path(self.folder.name) / 'sponsor-qr.png'
+        qr_pixmap = QPixmap(64, 64)
+        qr_pixmap.fill(QColor('white'))
+        self.assertTrue(qr_pixmap.save(str(qr_file)))
+        with patch('lcsc3d.ui.settings_ui.SPONSOR_QR_PATH', qr_file):
+            settings.sponsor_button.click()
+            self.assertFalse(settings.sponsor_popup.image.pixmap().isNull())
+            self.assertTrue(settings.sponsor_popup.hint.isHidden())
+            settings.sponsor_button.click()
+        QApplication.sendEvent(settings.sponsor_button, QEvent(QEvent.Enter))
+        self.assertTrue(settings.sponsor_popup.isVisible())
+        self.assertFalse(settings.sponsor_popup.pinned)
+        QApplication.sendEvent(settings.sponsor_button, QEvent(QEvent.Leave))
+        self.assertFalse(settings.sponsor_popup.isVisible())
         settings.reject()
         self.assert_one_window()
         w.open_account()
@@ -121,9 +151,6 @@ class SingleWindowTests(unittest.TestCase):
         w.folder_page.selectFile(self.folder.name)
         w.folder_page.accept()
         self.assertEqual(Path(w.path_input.text()).resolve(), Path(self.folder.name).resolve())
-        w.show_help()
-        self.assert_one_window()
-        self.assertIs(w._page_host.current_page(), w.help_page)
 
     def test_notification_slides_from_right_and_confirmation_requires_a_click(self):
         calls = []
@@ -252,7 +279,8 @@ class SingleWindowTests(unittest.TestCase):
         self.assert_settings_window(d)
         self.assertEqual(d.star_button.text(), '⭐点个Star⭐')
         self.assertEqual(d.feedback_button.text(), '问题反馈')
-        self.assertFalse(hasattr(d, 'sponsor_button'))
+        self.assertTrue(hasattr(d, 'sponsor_popup'))
+        self.assertEqual(d.sponsor_button.text(), '赞助支持')
         d.reject()
 
     def test_workspace_splitter_double_click_restores_default_ratio(self):

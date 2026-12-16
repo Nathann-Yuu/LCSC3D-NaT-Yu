@@ -42,7 +42,7 @@ from lcsc3d.ui.settings_ui import SettingsDialog
 from lcsc3d.ui.export_targets import ExportTargetsDialog, APPEND_TEXT_KEYS, KICAD_APPEND_TEXT_KEYS
 from lcsc3d.ui.product_preview import ProductPreview
 from lcsc3d.ui.pdf_preview import PdfPreview, PdfPreviewWorker
-from lcsc3d.ui.ui_components import IconButton, surface, HelpDialog, ColumnSplitter
+from lcsc3d.ui.ui_components import IconButton, surface, ColumnSplitter
 from lcsc3d.ui.shell_ui import PageHost, NotificationCenter, AccountPanel, CloseConfirmOverlay, choose_path, notify
 from lcsc3d.ui.window_chrome import FramelessMainWindow, TitleBar
 from lcsc3d.ui.branding import BrandLogo
@@ -463,10 +463,7 @@ class MainWindow(FramelessMainWindow):
         nav.addStretch()
         self.settings_button = IconButton(ui_text('设置'), 'settings', role='navButton')
         self.settings_button.clicked.connect(self.open_settings)
-        self.help_button = IconButton(ui_text('使用说明'), 'help', role='navButton')
-        self.help_button.clicked.connect(self.show_help)
         nav.addWidget(self.settings_button)
-        nav.addWidget(self.help_button)
         self.version_label = label('NaT Yu v' + VERSION, 'muted')
         self.version_label.setAlignment(Qt.AlignCenter)
         nav.addSpacing(8)
@@ -476,7 +473,6 @@ class MainWindow(FramelessMainWindow):
             self.market_button: ('立创商城', '搜索商品、查看原图、登录及管理账号收藏'),
             self.messages_button: ('消息', ''),
             self.settings_button: ('设置', ''),
-            self.help_button: ('使用说明', ''),
         }
         self._navigation_shortcut = QShortcut(QKeySequence('Ctrl+B'), self)
         self._navigation_shortcut.activated.connect(self.toggle_navigation)
@@ -492,7 +488,7 @@ class MainWindow(FramelessMainWindow):
         shell_layout.addWidget(body, 1)
         self.setCentralWidget(shell)
         self.notifications = NotificationCenter(shell, top_inset=self.title_bar)
-        for button in (self.workspace_button, self.market_button, self.messages_button, self.settings_button, self.help_button):
+        for button in (self.workspace_button, self.market_button, self.messages_button, self.settings_button):
             button.setCheckable(True)
         self.page_changed(self.content_scroll)
         layout = QVBoxLayout(canvas)
@@ -1068,15 +1064,12 @@ class MainWindow(FramelessMainWindow):
             if isinstance(current, (SettingsDialog, UpdateDialog)):
                 key = 'settings'
                 break
-            if isinstance(current, HelpDialog):
-                key = 'help'
-                break
             if isinstance(current, MessagesPage):
                 key = 'messages'
                 break
             current = getattr(current, '_page_owner', None)
         for name, button in (('workspace', self.workspace_button), ('store', self.market_button),
-                             ('messages', self.messages_button), ('settings', self.settings_button), ('help', self.help_button)):
+                             ('messages', self.messages_button), ('settings', self.settings_button)):
             button.setChecked(name == key)
         if self.account_menu is not None:
             self.account_menu.close()
@@ -2722,51 +2715,6 @@ class MainWindow(FramelessMainWindow):
             opened = QDesktopServices.openUrl(QUrl.fromLocalFile(result.folder))
             log_event('INFO' if opened else 'WARNING', 'navigation.export_folder_result', opened=opened)
 
-    def show_help(self):
-        previous = getattr(self, 'help_page', None)
-        if previous is not None and not previous._page_finished:
-            previous.show()
-            return
-        if previous is not None:
-            previous.deleteLater()
-        message = HelpDialog(self)
-        message.setWindowTitle(ui_text('使用说明与来源'))
-        message.setText(ui_text('<b>LCSC3D NaT Yu</b><br>版本：') + VERSION + ui_text('<br><br>'
-            '1. 输入 C 开头的立创编号，支持换行、空格和逗号。<br>'
-            '2. 载入列表后自动查询型号，勾选需要下载的器件；可使用「全选」「反选」「删除已勾选器件」。删除只移除列表记录，保留已下载文件。<br>'
-            '3. 选择保存目录和 3D 格式，点击「开始下载」，仅下载勾选的器件。<br>'
-            '4. 载入列表后自动预览首个器件，单击其他器件即可切换预览。<br><br>'
-            '立创商城：按 C 编号、型号或关键词搜索，每页数量可选 10 / 20 / 50 个，翻页读取；勾选跨页保留，新搜索清空。<br>'
-            '搜索结果表格与收藏、购物车统一：只读显示人民币单价、现货库存与状态，不提供数量输入框或递增量；加购按商品默认起订量提交，翻页保留选择和数量规则。<br>'
-            '右侧商品详情采用左图右信息、参数左右双栏布局，长文本自动换行并可滚动阅读完整内容。<br>'
-            '顶部「账号登录」支持微信扫码、账号密码和手机验证码三种登录方式；服务端图片验证也在原生界面完成。<br>'
-            '账号收藏：登录后获取收藏，搜索商品可收藏到账号，也可取消当前元件的收藏。'
-            '搜索结果和账号收藏均可勾选加入下载列表，保留已有勾选与下载结果。'
-            '商城元件默认不勾选；预览当前高亮行会切换到工作台，返回商城后保留当前页和选择。'
-            '默认记住登录，重启后自动恢复；取消勾选时只保留本次登录。「退出登录」可清除已保存会话。<br><br>'
-            '左侧「设置」可分别选择商城与检查更新是否使用系统代理，并调整日志等级；默认 Debug。「打开日志」可打开日志目录。<br><br>'
-            '可保存官方 STEP、OBJ，并导出原生 AD SchLib 符号库、PcbLib 封装库；不导出 JSON 或 SVG。<br>'
-            '「导出到」选择 AD 或 KiCad，仅显示对应配置。KiCad 与 AD 使用相同的合并、追加、分别命名和独立器件选项；引脚类型默认跟随源数据，不支持的类型使用未指定，也可统一覆盖。矩形统一直角，实心填充使用主体背景颜色。<br>'
-            'KiCad：添加 .kicad_sym 和 .pretty 时，封装库昵称须与导出库名一致。普通导出与合并覆盖同名库；追加保留旧条目，并可将库注册到 .kicad_pro 工程的库表。3D 默认内嵌，适用于 KiCad 9/10；KiCad 8 请选外置模型模式，并整体保留 .pretty 文件夹。<br>'
-            'SchLib / PcbLib 可分别勾选合并并自定义库名，合并文件保存在所选目录根部；默认逐器件导出。<br>'
-            'Lib「合并」「追加」互斥，勾选后显示配置。未勾选「独立导出器件」时，3D 文件集中到 SchLib 旁的“库名_3D”文件夹；仅有 PcbLib 时跟随其名称。<br>'
-            '「追加」仅指定 PCB 工程时，可分别设置 3D、SchLib、PcbLib 的目录和库名；独立器件目录留空时使用工程所在文件夹。<br>在追加配置页指定已有库和工程后，点击「将指定库导入到PCB工程」直接导入，无须下载器件。<br>'
-            '相同 footprint 自动复用并同步符号引用；同名不同内容加序号区分。Lib 文件和库内名称不自动追加器件编号。<br>'
-            '「封装关联 3D 模型」默认开启，保留 STEP 原始尺寸，按官方位置和角度放置；AD PcbLib 内嵌 STEP。无需另勾 STEP 下载。导出按官方规则换算模型的中心和底面基准，再应用位置与角度；仅扫描 OBJ 顶点获取基准，不使用 CAD 内核、表面比对或缩放。模型参数、基准或文件不可用时跳过模型，保留二维封装并提醒。<br>'
-            '未合并的文件单独保存到“器件名_编号”目录，AD 库文件按元件型号命名；模型与 AD 库下载时覆盖已有同名文件。<br>'
-            '3D 预览由 LCSC3D 在本地渲染官方模型；拖动旋转，滚轮缩放，右键拖动平移。<br><br>'
-            '右侧上方可切换「3D 模型 / 符号 / 封装 / 商品图片 / 数据手册」，无需先下载。<br>'
-            '数据手册按需加载到本地缓存并在软件内预览，支持翻页、缩放、系统打开及保存到导出目录。<br>'
-            '商品图片展示商城原图，可切换多张图片、缩放与拖动。<br>'
-            '符号和封装直接加载商城使用的官方 SVG，支持滚轮缩放、拖动平移及「适应窗口」；多单元符号可选择单元。<br><br>'
-            '启动后自动后台检查新版，发现新版时提醒；连接失败或已是最新版时不弹窗。'
-            '也可点击「设置 → 关于与支持 → 检查更新」手动查询；便携 EXE 支持下载、SHA-256 校验并重启更新。<br>'
-            '模型来源：<a href="https://lceda.cn/">JLCEDA</a> / <a href="https://easyeda.com/">EasyEDA 官方库</a>。<br>'
-            '资源下载与本地 3D 预览由本项目实现，软件采用 AGPL-3.0-or-later。<br>'
-            '对应源码、构建脚本与第三方说明随交付提供。'))
-        self.help_page = message
-        message.show()
-
     def schedule_startup_update_check(self):
         if not self.startup_update_attempted and not self.close_when_finished:
             self.startup_update_timer.start(1500)
@@ -2957,7 +2905,7 @@ class MainWindow(FramelessMainWindow):
         self.close_overlay = CloseConfirmOverlay(
             self,
             heading=ui_text('确定要退出 LCSC3D 吗？'),
-            state_title=ui_text('有任务正在进行') if active else ui_text('当前没有进行中的任务'),
+            state_title=ui_text('有任务正在进行') if active else '',
             details=lines,
             note=note,
             confirm_text=ui_text('停止任务并退出') if active else ui_text('退出程序'),

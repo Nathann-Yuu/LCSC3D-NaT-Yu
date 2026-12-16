@@ -1,7 +1,7 @@
 """Preferences, diagnostics and project support in the settings window."""
 from lcsc3d.core.i18n import text as ui_text, message as ui_message, render
 
-from PySide6.QtCore import Qt, QUrl, QThread
+from PySide6.QtCore import Qt, QUrl, QThread, QEvent, QPoint
 from PySide6.QtGui import QColor, QDesktopServices, QPixmap, QIcon, QFontDatabase
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QVBoxLayout, QGridLayout, QWidget, QSpinBox, QAbstractSpinBox, QStackedWidget, QButtonGroup, QSizePolicy)
 from lcsc3d.ui.localized_widgets import (QComboBox, QDialog, QFormLayout, QGroupBox, QLabel, QPushButton)
@@ -19,11 +19,135 @@ from lcsc3d.core.app_logging import (get_log_directory, log_event, record_error,
 from lcsc3d.services.log_support import package_logs, clear_logs
 from lcsc3d.ui.backup_ui import BackupPanel
 from lcsc3d.ui.branding import BrandLogo
+from lcsc3d.ui.anchored import AnchoredPanel
+from lcsc3d.core.assets import RESOURCE_ROOT
 from lcsc3d.core.versions import APP_NAME
 
 
 REPOSITORY_URL = 'https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu'
 UPSTREAM_URL = 'https://github.com/Travelerrrrrr/LCSC3D'
+SPONSOR_QR_PATH = RESOURCE_ROOT / 'assets' / 'branding' / 'sponsor-qr.png'
+
+HELP_SECTIONS = (
+    (ui_text('快速上手'),
+     ui_text('输入 C 开头的立创编号，支持换行、空格和中英文逗号分隔。<br>'
+             '载入列表后会自动查询型号并预览首个器件；勾选需要下载的器件，选择保存目录和 3D 格式后点击「开始下载」。<br>'
+             '删除列表记录只移除列表项，不会删除已下载的文件。')),
+    (ui_text('立创商城与账号'),
+     ui_text('支持按 C 编号、型号或关键词搜索，并可按分类筛选、收藏和加入购物车；每页可选 10 / 20 / 50 个，翻页保留勾选，新搜索会清空已勾选项目。<br>'
+             '收藏、购物车、订单与搜索结果统一为只读表格，可按需勾选加入下载列表；商城内容默认不勾选。<br>'
+             '「账号登录」支持微信扫码、账号密码和手机验证码；默认记住登录，取消勾选时仅保留本次会话，「退出登录」会清除已保存会话。')),
+    (ui_text('导出与 3D 预览'),
+     ui_text('可下载官方 STEP、OBJ 模型，并导出原生 AD SchLib / PcbLib 或 KiCad 符号库、封装库；支持合并、追加、逐器件导出以及追加到 PCB 工程。<br>'
+             '「封装关联 3D 模型」默认开启，保留 STEP 原始尺寸并按官方位置和角度放置；模型不可用时跳过模型、保留二维封装并提醒。<br>'
+             '预览区可切换 3D 模型、符号、封装、商品图片和数据手册：拖动旋转、滚轮缩放、右键平移；数据手册支持翻页、缩放、系统打开与保存。')),
+    (ui_text('更新与诊断'),
+     ui_text('启动时会后台检查新版本，也可在「关于与支持」中手动检查；便携 EXE 支持下载、SHA-256 校验并重启更新。<br>'
+             '「网络」可分别设置立创商城与检查更新的代理；「日志与诊断」可调整日志等级、打开日志目录、打包或清除日志。')),
+    (ui_text('来源与许可'),
+     ui_text('模型来源：<a href="https://lceda.cn/">JLCEDA</a> / <a href="https://easyeda.com/">EasyEDA 官方库</a>；资源下载与本地 3D 预览由本项目实现。<br>'
+             '软件基于 <a href="https://github.com/Travelerrrrrr/LCSC3D">Travelerrrrrr/LCSC3D</a>，遵循 AGPL-3.0-or-later；'
+             'UI 使用 <a href="https://github.com/UN-GCPDS/qt-material">UN-GCPDS / qt-material</a>（BSD-2-Clause）。<br>'
+             '对应源码、构建脚本与第三方说明随交付提供。')),
+)
+
+
+class SponsorQrPopup(AnchoredPanel):
+    """Hover/click QR card anchored to the sponsor button inside settings."""
+
+    BOX_SIZE = 228
+
+    def __init__(self, anchor):
+        super().__init__(anchor)
+        self.pinned = False
+        self._has_image = False
+        self._missing_logged = False
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(8)
+        self.heading = QLabel(ui_text('赞助支持'))
+        self.heading.setObjectName('section')
+        self.heading.setAlignment(Qt.AlignCenter)
+        self.image = QLabel()
+        self.image.setObjectName('sponsorQrImage')
+        self.image.setAlignment(Qt.AlignCenter)
+        self.image.setFixedSize(self.BOX_SIZE, self.BOX_SIZE)
+        self.caption = QLabel(ui_text('感谢你支持 LCSC3D 的开发与维护！'))
+        self.caption.setObjectName('muted')
+        self.caption.setAlignment(Qt.AlignCenter)
+        self.caption.setWordWrap(True)
+        self.caption.setFixedWidth(self.BOX_SIZE)
+        self.hint = QLabel(ui_text('请将收款二维码图片保存为 assets/branding/sponsor-qr.png'))
+        self.hint.setObjectName('muted')
+        self.hint.setAlignment(Qt.AlignCenter)
+        self.hint.setWordWrap(True)
+        self.hint.setFixedWidth(self.BOX_SIZE)
+        for widget in (self.heading, self.image, self.caption, self.hint):
+            widget.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+            layout.addWidget(widget, 0, Qt.AlignHCenter)
+        self.hide()
+
+    def refresh_image(self):
+        pixmap = QPixmap(str(SPONSOR_QR_PATH)) if SPONSOR_QR_PATH.is_file() else QPixmap()
+        if not pixmap.isNull():
+            scaled = pixmap.scaled(self.BOX_SIZE - 16, self.BOX_SIZE - 16, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            self.image.setPixmap(scaled)
+            self.hint.hide()
+            self._has_image = True
+            return
+        if SPONSOR_QR_PATH.is_file():
+            event, fields = 'support.sponsor_qr_invalid', {'file': SPONSOR_QR_PATH.name}
+        else:
+            event, fields = 'support.sponsor_qr_missing', {'file': SPONSOR_QR_PATH.name}
+        if not self._missing_logged:
+            log_event('WARNING', event, **fields)
+            self._missing_logged = True
+        self.image.clear()
+        self.image.setText(ui_text('收款二维码待配置'))
+        self.hint.show()
+        self._has_image = False
+
+    def place(self, height=None, width=None):
+        root = self.parentWidget()
+        width = self.BOX_SIZE + 32
+        self.setFixedWidth(width)
+        self.layout().activate()
+        height = self.layout().heightForWidth(width)
+        if height <= 0:
+            height = self.layout().sizeHint().height()
+        height = max(300, height)
+        self.setFixedSize(width, height)
+        anchor = self.anchor
+        corner = anchor.mapTo(root, QPoint(0, 0))
+        centered_x = max(12, min(corner.x() + (anchor.width() - width) // 2, root.width() - width - 12))
+        centered_y = corner.y() + (anchor.height() - height) // 2
+        if corner.y() + anchor.height() + 8 + height <= root.height() - 12:
+            x, y = centered_x, corner.y() + anchor.height() + 8
+        elif corner.y() - height - 8 >= 12:
+            x, y = centered_x, corner.y() - height - 8
+        elif corner.x() + anchor.width() + 10 + width <= root.width() - 12:
+            x, y = corner.x() + anchor.width() + 10, centered_y
+        elif corner.x() - width - 10 >= 12:
+            x, y = corner.x() - width - 10, centered_y
+        else:
+            x, y = centered_x, centered_y
+        x = max(12, min(x, root.width() - width - 12))
+        y = max(12, min(y, root.height() - height - 12))
+        self.move(x, y)
+
+    def show_popup(self, *, pinned, trigger):
+        self.pinned = bool(pinned)
+        self.refresh_image()
+        self.place()
+        self.show()
+        self.raise_()
+        log_event('DEBUG', 'navigation.sponsor_qr_shown', trigger=trigger,
+                  has_image=self._has_image, pinned=self.pinned)
+
+    def hideEvent(self, event):
+        self.pinned = False
+        super().hideEvent(event)
 
 
 class LogPackageWorker(QThread):
@@ -60,6 +184,7 @@ class SettingsDialog(QDialog):
         ('外观', '主题、配色与界面字体'),
         ('网络', '立创商城与更新检查的代理方式'),
         ('日志与诊断', '日志等级与诊断文件'),
+        ('帮助', '快速上手与功能说明'),
         ('关于与支持', '版本、更新与项目反馈'),
         ('备份', '自动备份与恢复'),
     )
@@ -123,7 +248,8 @@ class SettingsDialog(QDialog):
         self.section_group = QButtonGroup(self)
         page_layouts = []
         for index, (title, symbol) in enumerate(((ui_text('外观'), 'workspace'), (ui_text('网络'), 'store'),
-                                                 (ui_text('日志与诊断'), 'settings'), (ui_text('关于与支持'), 'help'),
+                                                 (ui_text('日志与诊断'), 'settings'), (ui_text('帮助'), 'help'),
+                                                 (ui_text('关于与支持'), 'info'),
                                                  (ui_text('备份'), 'folder'))):
             button = IconButton(title, symbol, role='navButton')
             button.setCheckable(True)
@@ -361,6 +487,19 @@ class SettingsDialog(QDialog):
         log_grid.addLayout(log_buttons, 1, 0, 1, 2)
         page_layouts[2].addWidget(log_group)
 
+        for title, content in HELP_SECTIONS:
+            help_group = QGroupBox(title)
+            help_layout = QVBoxLayout(help_group)
+            help_layout.setContentsMargins(16, 26, 16, 18)
+            help_text = QLabel(content)
+            help_text.setObjectName('helpText')
+            help_text.setWordWrap(True)
+            help_text.setTextFormat(Qt.RichText)
+            help_text.setOpenExternalLinks(True)
+            help_text.setTextInteractionFlags(Qt.TextBrowserInteraction)
+            help_layout.addWidget(help_text)
+            page_layouts[3].addWidget(help_group)
+
         update_group = QGroupBox(ui_text('软件更新'))
         update_layout = QHBoxLayout(update_group)
         update_layout.setContentsMargins(16, 26, 16, 18)
@@ -381,7 +520,7 @@ class SettingsDialog(QDialog):
         self.update_button.setToolTip(ui_text('使用已保存的更新代理设置检查新版本'))
         self.update_button.clicked.connect(parent.check_updates)
         update_layout.addWidget(self.update_button, 0, Qt.AlignVCenter)
-        page_layouts[3].addWidget(update_group)
+        page_layouts[4].addWidget(update_group)
 
         support_group = QGroupBox(ui_text('项目与支持'))
         support_layout = QHBoxLayout(support_group)
@@ -393,20 +532,25 @@ class SettingsDialog(QDialog):
         self.feedback_button = QPushButton(ui_text('问题反馈'))
         self.feedback_button.setToolTip(ui_text('在浏览器中打开问题反馈页面'))
         self.feedback_button.clicked.connect(self.open_issues)
-        for button in (self.star_button, self.feedback_button):
+        self.sponsor_button = QPushButton(ui_text('赞助支持'))
+        self.sponsor_button.setToolTip(ui_text('悬浮或点击查看收款二维码'))
+        self.sponsor_button.clicked.connect(self.toggle_sponsor_qr)
+        self.sponsor_button.installEventFilter(self)
+        for button in (self.star_button, self.feedback_button, self.sponsor_button):
             button.setAutoDefault(False)
             support_layout.addWidget(button)
         support_layout.addStretch(1)
-        page_layouts[3].addWidget(support_group)
+        page_layouts[4].addWidget(support_group)
+        self.sponsor_popup = SponsorQrPopup(self.sponsor_button)
         credit = QLabel(APP_NAME + ' · AGPL-3.0 · Based on <a href="' + UPSTREAM_URL + '">Travelerrrrrr/LCSC3D</a>'
                         '<br>UI: <a href="https://github.com/UN-GCPDS/qt-material">UN-GCPDS / qt-material</a> · BSD-2-Clause')
         credit.setObjectName('muted')
         credit.setOpenExternalLinks(True)
         credit.setWordWrap(True)
-        page_layouts[3].addWidget(credit)
+        page_layouts[4].addWidget(credit)
 
         self.backup_panel = BackupPanel(preferences, self)
-        page_layouts[4].addWidget(self.backup_panel)
+        page_layouts[5].addWidget(self.backup_panel)
         for page_layout in page_layouts:
             page_layout.addStretch(1)
 
@@ -421,7 +565,25 @@ class SettingsDialog(QDialog):
             title, subtitle = self.PAGE_META[max(0, min(index, len(self.PAGE_META) - 1))]
             self.page_title.setText(ui_text(title))
             self.page_subtitle.setText(ui_text(subtitle))
+        if hasattr(self, 'sponsor_popup') and self.sponsor_popup.isVisible():
+            self.sponsor_popup.hide()
         self._fit_window()
+
+    def eventFilter(self, watched, event):
+        if watched is getattr(self, 'sponsor_button', None) and hasattr(self, 'sponsor_popup'):
+            if event.type() == QEvent.Enter:
+                if not self.sponsor_popup.isVisible():
+                    self.sponsor_popup.show_popup(pinned=False, trigger='hover')
+            elif event.type() == QEvent.Leave and not self.sponsor_popup.pinned:
+                self.sponsor_popup.hide()
+        return super().eventFilter(watched, event)
+
+    def toggle_sponsor_qr(self):
+        if self.sponsor_popup.isVisible() and self.sponsor_popup.pinned:
+            self.sponsor_popup.hide()
+            log_event('DEBUG', 'navigation.sponsor_qr_hidden')
+            return
+        self.sponsor_popup.show_popup(pinned=True, trigger='click' if not self.sponsor_popup.isVisible() else 'pin')
 
     def _fit_window(self):
         if not hasattr(self, 'footer'):

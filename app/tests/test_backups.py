@@ -289,7 +289,7 @@ class BackupUiTests(unittest.TestCase):
         self.window.open_settings()
         self.settings = self.window.settings_dialog
         self.panel = self.settings.backup_panel
-        self.settings.section_buttons[4].click()
+        self.settings.section_buttons[5].click()
         self.app.processEvents()
         self.wait()
         self.addCleanup(self.close_window)

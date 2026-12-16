@@ -85,7 +85,11 @@ class WindowChromeTests(unittest.TestCase):
         self.assertIsNotNone(overlay)
         self.assertTrue(overlay.isVisible())
         self.assertTrue(w.isVisible())
-        self.assertEqual(overlay.state_title.text(), '当前没有进行中的任务')
+        self.assertIsNone(overlay.state_box)
+        self.assertIsNone(overlay.state_title)
+        self.assertEqual(overlay.detail_labels, [])
+        self.assertEqual(overlay.cancel_button.objectName(), 'closeCancelButton')
+        self.assertEqual(overlay.confirm_button.objectName(), 'closeConfirmButton')
         self.assertEqual(overlay.confirm_button.text(), '退出程序')
         self.assertIsNotNone(overlay.remember_box)
         self.assertEqual(overlay.remember_box.text(), '记住我的选择，下次不再询问')
@@ -98,6 +102,7 @@ class WindowChromeTests(unittest.TestCase):
         QTest.mouseClick(w.title_bar.close_button, Qt.LeftButton)
         self.settle()
         overlay = w.close_overlay
+        self.assertIsNotNone(overlay.state_box)
         self.assertEqual(overlay.state_title.text(), '有任务正在进行')
         self.assertEqual(overlay.confirm_button.text(), '停止任务并退出')
         self.assertTrue(overlay.detail_labels)
@@ -200,6 +205,7 @@ class WindowChromeTests(unittest.TestCase):
             self.settle()
             overlay = w.close_overlay
             self.assertIsNotNone(overlay.tray_button)
+            self.assertEqual(overlay.tray_button.objectName(), 'closeTrayButton')
             self.assertEqual(overlay.tray_button.text(), '最小化到托盘')
             overlay.tray_button.click()
             self.settle()
@@ -236,8 +242,7 @@ class WindowChromeTests(unittest.TestCase):
         self.settle()
         self.assertLessEqual(w.title_bar.height(), 36)
         self.assertLessEqual(w.navigation.width(), 96)
-        for button in (w.workspace_button, w.market_button, w.messages_button,
-                       w.settings_button, w.help_button):
+        for button in (w.workspace_button, w.market_button, w.messages_button, w.settings_button):
             self.assertGreaterEqual(button.width(), button.sizeHint().width(), button.text())
 
     def test_navigation_collapses_to_icon_rail_and_restores_with_shortcut(self):

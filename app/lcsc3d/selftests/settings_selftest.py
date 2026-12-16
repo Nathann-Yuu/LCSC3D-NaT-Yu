@@ -221,8 +221,16 @@ def start(window, destination):
             assert dialog.grab().save(str(destination / '设置.png'))
             assert window.grab().save(str(destination / '主窗口.png'))
             dialog.section_buttons[3].click()
+            assert dialog.pages.widget(3).isVisible()
+            dialog.section_buttons[4].click()
             assert dialog.star_button.isVisible() and dialog.feedback_button.isVisible()
-            assert not hasattr(dialog, 'sponsor_button') and not hasattr(dialog, 'sponsorship_dialog')
+            assert dialog.sponsor_button.isVisible() and not hasattr(dialog, 'sponsorship_dialog')
+            assert dialog.sponsor_button.text() == '赞助支持'
+            dialog.sponsor_button.click()
+            assert dialog.sponsor_popup.isVisible() and dialog.sponsor_popup.pinned
+            assert dialog.sponsor_popup.parentWidget() is dialog
+            dialog.sponsor_button.click()
+            assert not dialog.sponsor_popup.isVisible()
             dialog.star_button.click()
             assert report['opened_repository'] == 'https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu'
             dialog.store_proxy_combo.setCurrentIndex(1)

@@ -95,7 +95,7 @@ def start(window, destination):
                 QApplication.processEvents()
                 assert settings.store_proxy_combo.currentData() == settings.update_proxy_combo.currentData() == 'system'
                 assert settings.log_level_combo.currentData() == 'DEBUG'
-                for index, name in enumerate(('appearance', 'network', 'diagnostics', 'about')):
+                for index, name in enumerate(('appearance', 'network', 'diagnostics', 'help', 'about')):
                     settings.section_buttons[index].click()
                     capture(settings, 'settings-' + name)
                 settings.section_buttons[0].click()

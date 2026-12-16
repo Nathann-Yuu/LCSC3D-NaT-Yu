@@ -58,7 +58,7 @@ Storefront pages cover **product search, categories and filters, favorites, cart
 ### Messages and window controls
 
 - **Messages**: review notifications shown by the app in one place, filter by type, search titles or message text, copy a message or clear the history; a message list on the left and full details on the right keep the latest 500 entries. Pop-up notices show the remaining time as a gradient border ribbon that shortens as it counts down; regular notices close after about 4 seconds, warnings after about 5 seconds and notices with actions after about 6 seconds.
-- **Account and exit**: the account button opens a compact account card with account details, session status and actions, and the popup closes when clicking outside it or switching windows; sign-in credentials are stored encrypted under `%LOCALAPPDATA%\LCSC3D\`, never passwords or verification codes. Closing the main window first confirms active download, preview or storefront background tasks, letting you cancel, minimize to the system tray and keep running, or stop the tasks and exit. Check Remember my choice and do not ask again to remember minimizing to tray or exiting; change it back to asking every time in Settings. Active tasks still show the confirmation.
+- **Account and exit**: the account button opens a compact account card with account details, session status and actions, and the popup closes when clicking outside it or switching windows; sign-in credentials are stored encrypted under `%LOCALAPPDATA%\LCSC3D\`, never passwords or verification codes. Closing the main window offers Cancel, Minimize to tray and Exit; task details and a destructive Stop tasks and exit warning appear only when downloads, previews or storefront background tasks are active, and no empty task state is shown otherwise. Check Remember my choice and do not ask again to remember minimizing to tray or exiting; change it back to asking every time in Settings. Active tasks still show the confirmation.
 
 ### Preview and datasheets
 
@@ -82,9 +82,10 @@ Storefront pages cover **product search, categories and filters, favorites, cart
 
 ### Settings, diagnostics and updates
 
-- **Settings** opens as a standalone window with Appearance, Network, Logs & diagnostics, About & support and Backups pages; changes apply on save.
+- **Settings** opens as a standalone window with Appearance, Network, Logs & diagnostics, Help, About & support and Backups pages; changes apply on save.
 - **Appearance**: Simplified Chinese / English, system / light / dark theme, preset or custom accent, button text color, system or installed font, and 10–24px text size (default 12px).
 - **Network and logs**: storefront and update checks can independently use the system proxy or connect directly. Log level, open log folder, package diagnostics and clear logs are available; diagnostic packages exclude credentials, and logging and crash capture continue after clearing.
+- **Help and support**: Settings includes a condensed Help page (Quick start, LCSC Store & account, Export & 3D preview, Updates & diagnostics, Sources & license), while About & support provides the repository, issue feedback and a sponsor payment QR card shown on hover or click.
 - **Backups and updates**: existing AD / KiCad libraries are backed up before modification and can be restored or cleaned in Settings. Startup checks for updates in the background; manual checks, SHA-256 verification and restart-to-update are also supported.
 - Settings, sessions, logs, caches, backups and update files live under `%LOCALAPPDATA%\LCSC3D\`; user-selected export folders are separate.
 

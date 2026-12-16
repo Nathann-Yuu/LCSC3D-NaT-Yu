@@ -2,10 +2,10 @@
 from PySide6.QtCore import QByteArray, QSize, Qt, QRectF
 from PySide6.QtGui import QIcon, QPainter, QPixmap, QColor
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QScrollArea, QWidget, QTextBrowser, QSplitter, QSplitterHandle
-from lcsc3d.ui.localized_widgets import QLabel, QPushButton, QDialog
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QScrollArea, QWidget, QSplitter, QSplitterHandle
+from lcsc3d.ui.localized_widgets import QLabel, QPushButton
 from lcsc3d.ui.app_theme import theme_manager
-from lcsc3d.core.i18n import text as ui_text, render
+from lcsc3d.core.i18n import text as ui_text
 
 
 class ColumnHandle(QSplitterHandle):
@@ -113,6 +113,7 @@ ICON_PATHS = {
     'messages': '<path d="M5 17V9a7 7 0 0 1 14 0v8l2 2H3l2-2ZM9 21h6"/>',
     'settings': '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>',
     'help': '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4m0 3v.5"/>',
+    'info': '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-9v.5"/>',
     'user': '<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
     'folder': '<path d="M3 6h6l2 2h10v12H3V6Zm0 4h18"/>',
     'download': '<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',
@@ -218,23 +219,3 @@ def scroll_page(content):
     scroll.setWidgetResizable(True)
     scroll.setWidget(content)
     return scroll
-
-
-class HelpDialog(QDialog):
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.resize(860, min(720, self.screen().availableGeometry().height() - 60))
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 22, 24, 18)
-        layout.setSpacing(18)
-        layout.addWidget(title_block(ui_text('使用说明'), ui_text('下载、预览与元件库导出'), large=True))
-        self.browser = QTextBrowser()
-        self.browser.setOpenExternalLinks(True)
-        layout.addWidget(self.browser, 1)
-        close = QPushButton(ui_text('关闭'))
-        close.setObjectName('primary')
-        close.clicked.connect(self.accept)
-        layout.addWidget(close, 0, Qt.AlignRight)
-
-    def setText(self, text):
-        self.browser.setHtml(render(text))

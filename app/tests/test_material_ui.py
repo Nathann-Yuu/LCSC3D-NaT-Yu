@@ -160,6 +160,8 @@ class MaterialUiTests(unittest.TestCase):
         d.section_buttons[2].click()
         self.assertTrue(d.package_log_button.isVisible())
         d.section_buttons[3].click()
+        self.assertTrue(d.pages.widget(3).isVisible())
+        d.section_buttons[4].click()
         self.assertTrue(d.update_button.isVisible())
         d.section_buttons[0].click()
         self.assertEqual(d.font_size_spin.value(), 18)
