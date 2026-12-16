@@ -1,8 +1,41 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
 <title id="title">LCSC3D icon</title>
-<desc id="description">A blue geometric L with a solid darker extrusion. Transparent background. Two editable vector paths.</desc>
-<g id="lcsc3d-symbol">
-  <path id="depth" fill="#124DA5" d="M150 56 C144 56 140 58 136 61 L96 94 Q88 101 88 112 V436 Q88 456 108 456 H364 Q376 456 384 449 L418 421 Q424 416 424 404 H136 V74 Q136 56 150 56 Z"/>
-  <path id="front" fill="#087AF5" d="M154 56 H226 A18 18 0 0 1 244 74 V290 A18 18 0 0 0 262 308 H406 A18 18 0 0 1 424 326 V398 A18 18 0 0 1 406 416 H136 V74 A18 18 0 0 1 154 56 Z"/>
+<desc id="description">A white isometric chip cube with six leads on a rounded blue tile. Blue for LCSC3D, cube for 3D preview, leads for electronic components. Transparent background, scalable vector paths.</desc>
+<defs>
+  <linearGradient id="tile" x1="72" y1="40" x2="448" y2="484" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#1D8DFF"/>
+    <stop offset="0.55" stop-color="#0A6BF0"/>
+    <stop offset="1" stop-color="#0752CE"/>
+  </linearGradient>
+  <linearGradient id="top" x1="256" y1="106" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#FFFFFF"/>
+    <stop offset="1" stop-color="#E8F4FF"/>
+  </linearGradient>
+  <linearGradient id="left" x1="136" y1="196" x2="268" y2="398" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#E3F1FF"/>
+    <stop offset="1" stop-color="#BEDFFF"/>
+  </linearGradient>
+  <linearGradient id="right" x1="330" y1="196" x2="280" y2="400" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#A7D2FF"/>
+    <stop offset="1" stop-color="#6FB0FF"/>
+  </linearGradient>
+</defs>
+<rect x="16" y="16" width="480" height="480" rx="112" fill="url(#tile)"/>
+<rect x="24" y="24" width="464" height="464" rx="105" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="4"/>
+<g id="leads" fill="#FFFFFF">
+  <rect x="62" y="195" width="80" height="22" rx="11"/>
+  <rect x="62" y="245" width="80" height="22" rx="11"/>
+  <rect x="62" y="295" width="80" height="22" rx="11"/>
+  <rect x="370" y="195" width="80" height="22" rx="11"/>
+  <rect x="370" y="245" width="80" height="22" rx="11"/>
+  <rect x="370" y="295" width="80" height="22" rx="11"/>
+</g>
+<g id="cube">
+  <path d="M256 106 L386 181 V331 L256 406 L126 331 V181 Z" fill="#D8EBFF" fill-opacity="0.35"/>
+  <path d="M256 106 L386 181 L256 256 L126 181 Z" fill="url(#top)"/>
+  <path d="M126 181 L256 256 V406 L126 331 Z" fill="url(#left)"/>
+  <path d="M386 181 L386 331 L256 406 V256 Z" fill="url(#right)"/>
+  <path d="M256 106 V256 M126 181 L256 256 L386 181" fill="none" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M126 181 L256 256 V406" fill="none" stroke="#1D6FE0" stroke-opacity="0.18" stroke-width="4" stroke-linejoin="round"/>
 </g>
 </svg>

@@ -1,4 +1,4 @@
-"""Render the supplied vector logo at the current display resolution."""
+"""Render the brand vector assets at the current display resolution."""
 from pathlib import Path
 import sys
 from lcsc3d.core.assets import RESOURCE_ROOT

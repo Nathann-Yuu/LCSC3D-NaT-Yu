@@ -18,6 +18,8 @@
 
 **面向硬件开发与 PCB 设计的 Windows 便携元件库工具。** 通过立创商城或 C 编号获取元件，直接预览 3D 模型、符号、封装、商品图片和 PDF 数据手册，并批量导出带 3D 模型的 Altium Designer / KiCad 元件库及 STEP / OBJ / PDF 文件。
 
+> **品牌标识**：蓝色圆角底座代表元件库，白色等距立方体对应 3D 模型预览，两侧引脚象征电子元件与 EDA 导出。新标识已同步用于程序图标、窗口标题栏、登录与设置页以及 README；旧版立体 L 标识由本图标替代。
+
 下载 `LCSC3D.exe` 即可运行，无需安装 Python 或目标 EDA 软件；默认将 STEP 模型关联到封装（AD PcbLib 与 KiCad 9/10 内嵌，KiCad 8 使用外置模型）。
 
 **[下载 Windows 程序](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LCSC3D.exe)** · [完整源码包](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LCSC3D.zip) · [使用说明](app/README.md) · [问题反馈](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues)

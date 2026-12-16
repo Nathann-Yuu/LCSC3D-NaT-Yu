@@ -1,10 +1,47 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="864" height="280" viewBox="0 0 864 280" role="img" aria-labelledby="title description">
 <title id="title">LCSC3D logo</title>
-<desc id="description">LCSC3D horizontal logo. All lettering is outlined. No fonts, embedded bitmaps, or external resources. Transparent background.</desc>
-<g transform="translate(0 28) scale(0.4375)"><g id="lcsc3d-symbol">
-  <path id="depth" fill="#124DA5" d="M150 56 C144 56 140 58 136 61 L96 94 Q88 101 88 112 V436 Q88 456 108 456 H364 Q376 456 384 449 L418 421 Q424 416 424 404 H136 V74 Q136 56 150 56 Z"/>
-  <path id="front" fill="#087AF5" d="M154 56 H226 A18 18 0 0 1 244 74 V290 A18 18 0 0 0 262 308 H406 A18 18 0 0 1 424 326 V398 A18 18 0 0 1 406 416 H136 V74 A18 18 0 0 1 154 56 Z"/>
-</g></g>
+<desc id="description">LCSC3D horizontal logo with the isometric chip-cube symbol and outlined lettering. No fonts, embedded bitmaps, or external resources. Transparent background.</desc>
+<g id="symbol" transform="translate(31 50) scale(0.34375)">
+<title id="title">LCSC3D icon</title>
+<desc id="description">A white isometric chip cube with six leads on a rounded blue tile. Blue for LCSC3D, cube for 3D preview, leads for electronic components. Transparent background, scalable vector paths.</desc>
+<defs>
+  <linearGradient id="tile" x1="72" y1="40" x2="448" y2="484" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#1D8DFF"/>
+    <stop offset="0.55" stop-color="#0A6BF0"/>
+    <stop offset="1" stop-color="#0752CE"/>
+  </linearGradient>
+  <linearGradient id="top" x1="256" y1="106" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#FFFFFF"/>
+    <stop offset="1" stop-color="#E8F4FF"/>
+  </linearGradient>
+  <linearGradient id="left" x1="136" y1="196" x2="268" y2="398" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#E3F1FF"/>
+    <stop offset="1" stop-color="#BEDFFF"/>
+  </linearGradient>
+  <linearGradient id="right" x1="330" y1="196" x2="280" y2="400" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#A7D2FF"/>
+    <stop offset="1" stop-color="#6FB0FF"/>
+  </linearGradient>
+</defs>
+<rect x="16" y="16" width="480" height="480" rx="112" fill="url(#tile)"/>
+<rect x="24" y="24" width="464" height="464" rx="105" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="4"/>
+<g id="leads" fill="#FFFFFF">
+  <rect x="62" y="195" width="80" height="22" rx="11"/>
+  <rect x="62" y="245" width="80" height="22" rx="11"/>
+  <rect x="62" y="295" width="80" height="22" rx="11"/>
+  <rect x="370" y="195" width="80" height="22" rx="11"/>
+  <rect x="370" y="245" width="80" height="22" rx="11"/>
+  <rect x="370" y="295" width="80" height="22" rx="11"/>
+</g>
+<g id="cube">
+  <path d="M256 106 L386 181 V331 L256 406 L126 331 V181 Z" fill="#D8EBFF" fill-opacity="0.35"/>
+  <path d="M256 106 L386 181 L256 256 L126 181 Z" fill="url(#top)"/>
+  <path d="M126 181 L256 256 V406 L126 331 Z" fill="url(#left)"/>
+  <path d="M386 181 L386 331 L256 406 V256 Z" fill="url(#right)"/>
+  <path d="M256 106 V256 M126 181 L256 256 L386 181" fill="none" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M126 181 L256 256 V406" fill="none" stroke="#1D6FE0" stroke-opacity="0.18" stroke-width="4" stroke-linejoin="round"/>
+</g>
+</g>
 <g id="wordmark" aria-label="LCSC3D">
 <path fill="#192638" d="M248.08841259209646 92.00000000000001H272.8439383791025V169.2886805090422H316.3107836570663V188.0H248.08841259209646Z"/>
 <path fill="#192638" d="M409.6312793034159 182.72739450770263Q402.8154722036169 186.26389819156063 395.4209645010047 188.06430006697923Q388.0264567983925 189.86470194239786 379.9889484259879 189.86470194239786Q356.00502344273275 189.86470194239786 341.9876088412592 176.45813797722707Q327.97019423978566 163.05157401205628 327.97019423978566 140.09645010046887Q327.97019423978566 117.07702612190222 341.9876088412592 103.67046215673142Q356.00502344273275 90.26389819156063 379.9889484259879 90.26389819156063Q388.0264567983925 90.26389819156063 395.4209645010047 92.06430006697926Q402.8154722036169 93.86470194239787 409.6312793034159 97.40120562625587V117.26992632283992Q402.7511721366376 112.57602143335566 396.063965170797 110.38981915606163Q389.37675820495645 108.20361687876759 381.98225050234424 108.20361687876759Q368.73643670462155 108.20361687876759 361.14902880107167 116.69122572002681Q353.5616208975218 125.17883456128601 353.5616208975218 140.09645010046887Q353.5616208975218 154.94976557267248 361.14902880107167 163.43737441393168Q368.73643670462155 171.92498325519088 381.98225050234424 171.92498325519088Q389.37675820495645 171.92498325519088 396.063965170797 169.73878097789685Q402.7511721366376 167.55257870060282 409.6312793034159 162.85867381111856Z"/>

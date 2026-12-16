@@ -18,6 +18,8 @@
 
 **A portable Windows part-library tool for hardware and PCB design.** Find parts through the LCSC storefront or by C-number, preview 3D models, symbols, footprints, product photos and PDF datasheets directly, and batch-export Altium Designer / KiCad libraries with 3D models plus STEP / OBJ / PDF files.
 
+> **Brand mark**: the rounded blue tile stands for the part library, the white isometric cube represents 3D model preview, and the leads on both sides suggest electronic components and EDA export. The new mark is used across the app icon, title bar, sign-in and settings pages, and README; it replaces the previous extruded L mark.
+
 Run `LCSC3D.exe` directly; no Python installation or target EDA installation is required. STEP models are attached to footprints by default (embedded in AD PcbLib and KiCad 9/10, external models for KiCad 8).
 
 **[Download for Windows](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LCSC3D.exe)** · [Full source package](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LCSC3D.zip) · [User guide (Chinese)](app/README.md) · [Report an issue](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues)
