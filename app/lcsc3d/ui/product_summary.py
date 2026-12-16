@@ -1,5 +1,6 @@
 """Paint readable product introductions without creating a widget per row."""
 from collections import OrderedDict
+from html import escape
 from PySide6.QtCore import Qt, QRectF, QPointF, QSize, QEvent
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QTextLayout, QTextOption
 from PySide6.QtWidgets import QStyledItemDelegate, QStyle, QStyleOptionViewItem
@@ -8,6 +9,7 @@ from lcsc3d.core.i18n import text as tr, render
 from lcsc3d.ui.app_theme import theme_manager
 
 SUMMARY_ROLE = Qt.UserRole + 20
+SUMMARY_TOOLTIP_WIDTH = 520
 
 
 def summary_lines(product):
@@ -24,12 +26,24 @@ def summary_lines(product):
     return str(title), metadata, str(description or render(tr('暂无商品简介'))), parameters
 
 
-def set_product_summary(item, product):
+def summary_tooltip(product, note='', width=SUMMARY_TOOLTIP_WIDTH):
+    # A fixed-width table makes long CJK descriptions wrap instead of
+    # expanding the native tooltip to the full paragraph width.
+    title, metadata, description, parameters = summary_lines(product)
+    blocks = [f'<p style="margin:0 0 4px 0"><b>{escape(title).replace(chr(10), "<br>")}</b></p>']
+    for line in (metadata, description, parameters, note):
+        if line:
+            blocks.append(f'<p style="margin:0 0 4px 0">{escape(str(line)).replace(chr(10), "<br>")}</p>')
+    return ('<html><body><table width="' + str(int(width)) + '" cellspacing="0" cellpadding="0" '
+            'border="0"><tr><td>' + ''.join(blocks) + '</td></tr></table></body></html>')
+
+
+def set_product_summary(item, product, note=''):
     # Retain full data in a role and tooltip; only the painted preview is elided.
     item.setData(SUMMARY_ROLE, {key: product[key] for key in (
         'title', 'part', 'code', 'manufacturer', 'package', 'category', 'description', 'name',
         'parameters', 'purchase_status', 'group_name') if key in product})
-    item.setToolTip('\n'.join(line for line in summary_lines(product) if line))
+    item.setToolTip(summary_tooltip(product, note))
 
 
 class ProductSummaryDelegate(QStyledItemDelegate):

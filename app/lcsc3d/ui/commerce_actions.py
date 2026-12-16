@@ -1,5 +1,5 @@
 """Native shopping jobs and inline quantity actions."""
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QMenu
 
@@ -8,7 +8,7 @@ from lcsc3d.core.i18n import text as tr, message as msg, render
 from lcsc3d.services.store import StoreError, SessionExpired, normalize_items, check_cancelled, quantity, original_image
 from lcsc3d.services.order_details import read_order_details
 from lcsc3d.services.commerce import (add_cart_batch, read_cart_data, read_cart_list,
-                                      read_item_groups, update_quantity, remove_items, read_orders,
+                                      read_item_groups, remove_items, read_orders,
                                       CART_URL, ORDERS_URL, REJECTION_REASONS)
 from lcsc3d.ui.commerce import CartPanel, OrdersPanel
 from lcsc3d.ui.shell_ui import notify
@@ -40,16 +40,11 @@ class CommerceActions:
         self.cart_code = ''
         self.carts = []
         self.item_groups = []
-        self.quantity_updates = {}
-        self.quantity_timer = QTimer(self)
-        self.quantity_timer.setSingleShot(True)
-        self.quantity_timer.timeout.connect(self.save_cart_quantities)
         self.cart_panel = CartPanel()
         self.orders_panel = OrdersPanel()
         self.tabs.addTab(self.cart_panel, tr('购物车'))
         self.tabs.addTab(self.orders_panel, tr('我的订单'))
         self.cart_panel.refresh_requested.connect(self.load_cart)
-        self.cart_panel.quantity_changed.connect(self.cart_quantity_changed)
         self.cart_panel.open_cart_requested.connect(lambda: self.open_commerce_link(CART_URL, 'cart'))
         self.cart_panel.remove_requested.connect(self.remove_cart_selection)
         self.cart_panel.download_requested.connect(lambda rows: self.import_requested.emit(normalize_items(rows)) if self.import_enabled else None)
@@ -75,7 +70,7 @@ class CommerceActions:
             return
         self.clear_detail()
         if self.international:
-            self.cart_panel.hint.setText('International cart and orders are managed on LCSC.com.')
+            self.status.setText('International cart and orders are managed on LCSC.com.')
             self.orders_panel.hint.setText('International cart and orders are managed on LCSC.com.')
             return
         if not self.client.account:
@@ -93,9 +88,8 @@ class CommerceActions:
         return True
 
     def reset_commerce(self):
-        if not hasattr(self, 'quantity_timer'):
+        if not hasattr(self, 'cart_loading'):
             return
-        self.quantity_timer.stop(); self.quantity_updates.clear()
         for channel in ('cart-read', 'cart-write', 'cart-thumbnails', 'orders-read', 'order-detail', 'order-thumbnails'):
             self.jobs.cancel(channel)
         self.cart_loading = self.cart_mutating = self.orders_loading = False
@@ -105,14 +99,9 @@ class CommerceActions:
     def load_cart(self, cart_code=None):
         if self.cart_loading or self.cart_mutating or not self.require_commerce_account():
             return
-        if self.quantity_updates:
-            log_event('INFO', 'cart.pending_quantities_flushed', count=len(self.quantity_updates))
-            self.save_cart_quantities()
-            return
         self.cart_loading = True
-        self.quantity_timer.stop(); self.quantity_updates.clear()
         self.cart_panel.set_busy(True)
-        self.cart_panel.hint.setText(tr('正在读取购物车…'))
+        self.status.setText(tr('正在读取购物车…'))
         client = self.client
         requested = cart_code if isinstance(cart_code, str) and cart_code else self.cart_code
         cached_carts = list(self.carts) if self.carts else None
@@ -142,6 +131,7 @@ class CommerceActions:
             panel.all_rows = list(rows['rows'])
             panel.show_groups(self.item_groups, rows.get('groups_enabled', True))
             panel.show_rows(rows['rows'])
+            self.status.setText(msg('已读取购物车 {0} 项。', len(panel.all_rows)))
         else:
             self.cart_panel.show_rows(rows)
         self.start_thumbnails(self.cart_panel.table)
@@ -151,7 +141,7 @@ class CommerceActions:
         self.cart_panel.stale = True
         self.cart_panel.uncertain = True
         self.cart_panel.set_busy(False)
-        self.cart_panel.hint.setText(str(error))
+        self.status.setText(str(error))
         if isinstance(error, SessionExpired):
             self.clear_session()
             self.status.setText(str(error))
@@ -167,35 +157,10 @@ class CommerceActions:
         self.cart_panel._checked_keys = set()
         self.load_cart(cart_code)
 
-    def cart_quantity_changed(self, row, amount):
-        if amount == row['quantity']:
-            self.quantity_updates.pop(row['key'], None)
-        else:
-            self.quantity_updates[row['key']] = (dict(row), amount)
-        self.cart_panel.stale = self.cart_panel.uncertain or bool(self.quantity_updates)
-        self.cart_panel.update_summary()
-        self.quantity_timer.start(300)
-
-    def save_cart_quantities(self):
-        if not self.quantity_updates or self.cart_mutating or self.closing:
-            return
-        self.quantity_timer.stop()
-        rows = list(self.quantity_updates.values()); self.quantity_updates.clear()
-        self.cart_mutating = True; self.cart_panel.set_busy(True)
-        self.cart_panel.hint.setText(tr('正在保存数量…'))
-        client, code = self.client, self.cart_code
-        def save(stop, progress):
-            for row, amount in rows:
-                update_quantity(client, row, amount, cancelled=stop, cart_code=code)
-            return read_cart_bundle(client, stop, cart_code=code)
-
-        self.jobs.start('cart-write', save, self.cart_loaded, self.cart_write_failed)
-
     def cart_write_failed(self, error):
         self.cart_read_failed(error)
         message = tr('操作未确认，请刷新购物车核对后再试；不会自动重复提交。')
         self.status.setText(message + ' ' + str(error))
-        self.cart_panel.hint.setText(self.status.text())
 
     def remove_cart_selection(self):
         rows = [dict(row) for row in self.cart_panel.selected_rows()]
@@ -360,10 +325,11 @@ class CommerceActions:
     def add_cart_products(self, products):
         if not products or self.cart_busy or not self.require_commerce_account():
             return
-        # Interpret any active editor before taking a snapshot for this write.
-        for table in (self.search_table, self.favorite_table):
-            for index in range(table.rowCount()):
-                table.cellWidget(index, table.quantity_column).interpretText()
+        # Interpret any active search quantity editor before taking a snapshot for this write.
+        for index in range(self.search_table.rowCount()):
+            spin = self.search_table.cellWidget(index, self.search_table.quantity_column)
+            if spin is not None:
+                spin.interpretText()
         products = list({p['part']: dict(p) for p in products}.values())
         for product in products:
             if self.purchase_rule_sources.get(product['part']):
@@ -407,6 +373,8 @@ class CommerceActions:
                     table.item(index, 1).setData(Qt.UserRole, product)
                     if part in self.search_selected:
                         self.search_selected[part] = product
+                    if table is self.favorite_table:
+                        self.update_commerce_cells(table, index, product)
                 if part in added_parts:
                     table.item(index, 0).setCheckState(Qt.Unchecked)
                 if part in stopped_parts:
@@ -415,6 +383,8 @@ class CommerceActions:
                     table.item(index, 1).setData(Qt.UserRole, product)
                     if part in self.search_selected:
                         self.search_selected[part] = product
+                    if table is self.favorite_table:
+                        self.update_commerce_cells(table, index, product)
                     self.show_purchase_availability(table, index, product)
             table.blockSignals(False)
             table.sync_selection_from_checks()

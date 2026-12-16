@@ -157,9 +157,26 @@ class ExperienceUiTests(unittest.TestCase):
             self.assertGreater(table.rowHeight(0), before)
             self.assertGreaterEqual(table.rowHeight(0), table.fontMetrics().lineSpacing() * 5 + 28)
             if table is panel.table:
-                control = table.cellWidget(0, 5)
-                self.assertLess(control.height(), table.rowHeight(0) // 2)
+                self.assertIsNone(table.cellWidget(0, table.stock_column))
             self.assertFalse(table.grab().isNull())
+
+    def test_product_summary_tooltip_is_fixed_width_and_grows_with_long_descriptions(self):
+        from PySide6.QtWidgets import QLabel
+        from lcsc3d.ui.product_summary import summary_tooltip, SUMMARY_TOOLTIP_WIDTH
+        short = summary_tooltip(dict(title='RP2040', description='短简介'))
+        long = summary_tooltip(dict(title='<RP2040>', description='很长的商品简介' * 300))
+        self.assertIn('width="' + str(SUMMARY_TOOLTIP_WIDTH) + '"', short)
+        self.assertIn('&lt;RP2040&gt;', long)
+        sizes = []
+        for html in (short, long):
+            label = QLabel()
+            label.setTextFormat(Qt.RichText)
+            label.setWordWrap(True)
+            label.setText(html)
+            sizes.append((label.sizeHint().width(), label.sizeHint().height()))
+            label.deleteLater()
+        self.assertEqual([width for width, _ in sizes], [SUMMARY_TOOLTIP_WIDTH, SUMMARY_TOOLTIP_WIDTH])
+        self.assertGreater(sizes[1][1], sizes[0][1] * 4)
 
     def test_missing_description_and_stopped_status_translate_without_changing_product_text(self):
         set_language('en_US')

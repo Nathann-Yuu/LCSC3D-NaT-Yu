@@ -21,6 +21,8 @@ from lcsc3d.services.commerce import (add_to_cart, add_cart_batch, CartItemRejec
 from lcsc3d.selftests.favorites_selftest import OfflineStore, fixture_store_record, fixture_identity
 from lcsc3d.ui.commerce import QuantityInput, PriceTierBox
 from lcsc3d.ui.favorites import FavoritesDialog
+from lcsc3d.ui.app_theme import theme_manager
+from lcsc3d.core.app_settings import Preferences
 from qt_wait import wait_until
 
 
@@ -165,12 +167,14 @@ class CartApiTests(unittest.TestCase):
 
     def test_cart_groups_ratio_prices_and_overseas_are_preserved(self):
         row = dict(shopCarMapKey='0~123~RMB~CN', productCode='C2040', productModel='RP2040',
-                   productNumber='2', convesionRatio='10', productConsultPrice='0.125', lineMoney='2.50', checked=True)
+                   productNumber='2', convesionRatio='10', productConsultPrice='0.125', lineMoney='2.50', checked=True,
+                   stockNumber='120')
         cart = {'rmbCnShoppingCart': {'currentlyProductList': [row]}, 'shoppingCartOverseaVO': {
             'digikeyProductList': [{**row, 'shopCarMapKey': '1~345', 'productCode': 'P1', 'isChecked': True}]}}
         rows = cart_items({'code': 200, 'result': {'shoppingCartVO': {'cartItemGroups': [cart]}, 'isCartItemGroup': True}})
         self.assertEqual(len(rows), 2)
         self.assertEqual((rows[0]['quantity'], rows[0]['price'], rows[0]['total']), (20, '0.125', '2.50'))
+        self.assertEqual(rows[0]['stock'], 120)
         self.assertEqual(rows[1]['region'], 'overseas')
         self.assertEqual((rows[0]['minimum'], rows[0]['quantity_step']), (10, 10))
         unavailable = {**row, 'errStatus': 'cannot_buy'}
@@ -327,6 +331,8 @@ class CommerceUiTests(unittest.TestCase):
         self.addCleanup(self.folder.cleanup)
         env = patch.dict(os.environ, LOCALAPPDATA=self.folder.name)
         env.start(); self.addCleanup(env.stop); self.addCleanup(logs.close_logging)
+        theme_manager().applied = False
+        theme_manager().apply(Preferences())
         self.service = OfflineStore(); self.addCleanup(self.service.close)
         self.client = self.service.client()
         self.client.session.request('https://www.szlcsc.com/cas/login')
@@ -365,18 +371,41 @@ class CommerceUiTests(unittest.TestCase):
         self.assertIsNone(table.cellWidget(0, 5))
         self.assertEqual(table.item(0, 5).text(), '—')
 
-    def test_refresh_flushes_pending_quantity_before_reloading_cart(self):
+    def test_cart_quantity_column_shows_read_only_stock(self):
         self.dialog.add_cart_products([dict(part='C2040', purchase_quantity=5)])
         self.wait(lambda: not self.dialog.cart_busy)
         self.dialog.tabs.setCurrentIndex(2)
         self.wait(lambda: self.dialog.cart_panel.loaded)
         panel = self.dialog.cart_panel
-        panel.table.cellWidget(0, 5).setValue(25)
-        panel.refresh.click()  # Before the 300 ms save debounce expires.
+        self.assertIsNone(panel.table.cellWidget(0, panel.table.stock_column))
+        self.assertEqual(panel.table.item(0, panel.table.stock_column).text(), '4,321')
+        self.assertEqual(panel.table.item(0, panel.table.quantity_column if hasattr(panel.table, 'quantity_column') else 6).text(), '4,321')
+        self.assertEqual(panel.table.horizontalHeaderItem(panel.table.stock_column).text(), '库存')
+        self.assertEqual(panel.table.horizontalHeaderItem(1).text(), '商品编号')
+        self.assertEqual(panel.table.item(0, 1).text(), 'C2040')
+        self.assertEqual(int(panel.table.item(0, 1).textAlignment()) & int(Qt.AlignHorizontal_Mask), int(Qt.AlignHCenter))
+        refresh_before = len([r for r in self.service.requests if r[1] == '/cart/display'])
+        panel.refresh.click()
         self.wait(lambda: not self.dialog.cart_loading and not self.dialog.cart_mutating)
-        self.assertEqual(panel.rows[0]['quantity'], 25)
-        self.assertEqual(len(self.service.cart_updates), 1)
-        self.assertFalse(self.dialog.quantity_updates)
+        self.assertGreater(len([r for r in self.service.requests if r[1] == '/cart/display']), refresh_before)
+        self.assertFalse(self.service.cart_updates)
+
+    def test_favorite_detail_refreshes_stock_price_and_status(self):
+        product = dict(part='C1', title='One', product_id='1')
+        self.dialog.items['C1'] = product
+        table = self.dialog.favorite_table
+        self.dialog.append_row(table, product)
+        self.assertEqual(table.item(0, table.stock_column).text(), '—')
+        self.assertEqual(table.item(0, table.price_column).text(), '—')
+        self.assertEqual(table.item(0, table.status_column).text(), '—')
+        self.dialog.tabs.setCurrentIndex(1)
+        table.selectRow(0)
+        self.dialog.detail_loaded(dict(product, stock=77, purchase_status='available',
+                                       price_tiers=[{'quantity': 1, 'end': None, 'price': '0.25'}]))
+        self.assertEqual(table.item(0, table.stock_column).text(), '77')
+        self.assertEqual(table.item(0, table.price_column).text(), '¥0.25')
+        self.assertEqual(table.item(0, table.status_column).text(), '在售')
+        self.assertIsNone(table.cellWidget(0, table.stock_column))
 
     def test_favorite_filter_restores_details_of_the_current_visible_row(self):
         product = dict(part='C1', title='One', details_complete=True)
@@ -427,7 +456,7 @@ class CommerceUiTests(unittest.TestCase):
 
         search = self.dialog.search_table
         favorite = self.dialog.favorite_table
-        for table in (search, favorite):
+        for table in (search,):
             self.assertTrue(centered(table, 0, table.step_column))
             self.assertEqual(table.cellWidget(0, table.quantity_column).alignment(), Qt.AlignCenter)
             self.assertTrue(centered_header(table, table.quantity_column))
@@ -435,18 +464,35 @@ class CommerceUiTests(unittest.TestCase):
         self.assertTrue(centered(search, 0, 6))
         self.assertTrue(centered_header(search, 6))
         self.assertTrue(centered_header(search, 5))
+        self.assertFalse(hasattr(favorite, 'quantity_column'))
+        self.assertFalse(hasattr(favorite, 'step_column'))
+        self.assertEqual(favorite.cellWidget(0, favorite.stock_column), None)
+        self.assertEqual(favorite.item(0, favorite.stock_column).text(), '123')
+        self.assertEqual(favorite.horizontalHeaderItem(1).text(), '商品编号')
+        self.assertEqual(favorite.horizontalHeaderItem(favorite.stock_column).text(), '库存')
+        for column in (1, 5, 6, 7):
+            self.assertTrue(centered_header(favorite, column))
+            self.assertTrue(centered(favorite, 0, column))
+        headers = [favorite.horizontalHeaderItem(c).text() for c in range(favorite.columnCount())]
+        self.assertNotIn('递增量', headers)
+        self.assertNotIn('小计', headers)
 
         rows = [dict(key='1', part='C1', title='One', package='', image='', status='现货',
                      checked=False, price='1.25', total='2.50', quantity=2, minimum=1,
-                     quantity_step=1, currency='¥')]
+                     quantity_step=1, stock=456, currency='¥')]
         panel = self.dialog.cart_panel
         panel.show_rows(rows)
         table = panel.table
-        for column in (4, 5, 6, 7, 8):
+        for column in (1, 5, 6, 7):
             self.assertTrue(centered_header(table, column))
-        for column in (4, 6, 7, 8):
             self.assertTrue(centered(table, 0, column))
-        self.assertEqual(table.cellWidget(0, 5).alignment(), Qt.AlignCenter)
+        self.assertIsNone(table.cellWidget(0, table.stock_column))
+        self.assertEqual(table.item(0, table.stock_column).text(), '456')
+        self.assertEqual(table.horizontalHeaderItem(1).text(), '商品编号')
+        self.assertEqual(table.horizontalHeaderItem(table.stock_column).text(), '库存')
+        cart_headers = [table.horizontalHeaderItem(c).text() for c in range(table.columnCount())]
+        self.assertNotIn('小计', cart_headers)
+        self.assertNotIn('递增量', cart_headers)
 
         fav_bar = self.dialog.product_actions
         cart_bar = panel.action_bar
@@ -486,12 +532,16 @@ class CommerceUiTests(unittest.TestCase):
         self.wait(lambda: self.dialog.cart_panel.loaded)
         panel = self.dialog.cart_panel
         for removed in ('new_cart_button', 'rename_cart_button', 'new_group_button',
-                        'move_group_button', 'manage_group_button', 'prompt_bar'):
+                        'move_group_button', 'manage_group_button', 'prompt_bar', 'hint'):
             self.assertFalse(hasattr(panel, removed), removed)
         self.app.processEvents()
-        self.assertEqual(panel.cart_label.geometry().x(), panel.group_label.geometry().x())
-        self.assertEqual(panel.cart_combo.geometry().x(), panel.group_combo.geometry().x())
         self.assertEqual(panel.cart_combo.width(), panel.group_combo.width())
+        self.assertLessEqual(panel.cart_combo.width(), 200)
+        self.assertEqual(panel.cart_combo.geometry().y(), panel.group_combo.geometry().y())
+        self.assertEqual(panel.cart_label.geometry().y(), panel.cart_combo.geometry().y())
+        self.assertGreater(panel.group_label.geometry().x(), panel.cart_combo.geometry().right())
+        self.assertGreater(panel.refresh.geometry().x(), panel.group_combo.geometry().right())
+        self.assertGreaterEqual(panel.refresh.geometry().y(), 0)
         self.assertEqual(panel.cart_combo.count(), 2)
         self.assertEqual(panel.group_combo.count(), 3)
         index = panel.cart_combo.findData('cart-2')
@@ -556,19 +606,21 @@ class CommerceUiTests(unittest.TestCase):
     def test_cart_bulk_selection_updates_total_once_and_keeps_quantities(self):
         from lcsc3d.ui.commerce import CartPanel
         rows = [dict(key=str(i), part=f'C{i + 1}', title='Part', package='', image='', status='',
-                     checked=False, price='1.25', total='2.50', quantity=2, minimum=1, currency='¥')
+                     checked=False, price='1.25', total='2.50', quantity=2, minimum=1,
+                     currency='¥', stock=321)
                 for i in range(200)]
         panel = CartPanel(self.dialog)
         panel.show_rows(rows)
         with patch.object(panel, 'update_summary', wraps=panel.update_summary) as summary:
             panel.toggle_selection()
             self.assertEqual(len(panel.selected_rows()), 200)
-            self.assertIn('500.00', panel.summary.text())
+            self.assertNotIn('500.00', panel.summary.text())
             self.assertEqual(summary.call_count, 1)
             panel.toggle_selection()
             self.assertEqual(panel.selected_rows(), [])
             self.assertEqual(summary.call_count, 2)
-        self.assertTrue(all(panel.table.cellWidget(i, 5).value() == 2 for i in range(200)))
+        self.assertTrue(all(panel.table.cellWidget(i, 6) is None for i in range(200)))
+        self.assertTrue(all(panel.table.item(i, 6).text() == '321' for i in range(200)))
 
     def test_batch_favorite_expiration_clears_session_and_stops_remaining_writes(self):
         products = [dict(part=f'C{i}', title=str(i), product_id=str(i)) for i in range(1, 4)]
@@ -584,7 +636,7 @@ class CommerceUiTests(unittest.TestCase):
         self.assertIn('重新登录', self.dialog.status.source_text())
 
     def test_search_increment_typed_quantity_and_price_tiers_stay_in_sync(self):
-        rows = [dict(part='C1', title='One', min_quantity=5, quantity_step=5, details_complete=True,
+        rows = [dict(part='C1', title='One', min_quantity=5, quantity_step=5, stock=999, details_complete=True,
                      price_tiers=[{'quantity': 5, 'end': 45, 'price': '1.2345'},
                                   {'quantity': 50, 'end': None, 'price': '0.99'}])]
         table = self.dialog.search_table
@@ -604,8 +656,12 @@ class CommerceUiTests(unittest.TestCase):
         self.assertEqual(spin.value(), 50)
         self.dialog.append_row(self.dialog.favorite_table, rows[0])
         favorite = self.dialog.favorite_table
-        favorite.cellWidget(0, favorite.quantity_column).setValue(15)
-        self.assertEqual(spin.value(), 15)
+        self.assertFalse(hasattr(favorite, 'quantity_column'))
+        self.assertIsNone(favorite.cellWidget(0, favorite.stock_column))
+        self.assertEqual(favorite.item(0, favorite.stock_column).text(), '999')
+        self.assertEqual(favorite.item(0, favorite.price_column).text(), '¥1.2345')
+        spin.setValue(15)
+        self.assertEqual(self.dialog.purchase_quantities['C1'], 15)
         self.assertEqual(price.currentData(), 5)
         self.dialog.make_product_menu(rows, table).actions()[2].trigger()
         self.wait(lambda: not self.dialog.cart_busy)
@@ -617,14 +673,14 @@ class CommerceUiTests(unittest.TestCase):
         self.dialog.tabs.setCurrentIndex(2)
         self.wait(lambda: self.dialog.cart_panel.loaded)
         panel = self.dialog.cart_panel
-        self.assertEqual(panel.table.item(0, 8).text(), '5')
-        spin = panel.table.cellWidget(0, 5)
-        self.assertEqual(spin.singleStep(), 5)
-        spin.lineEdit().setText('12'); spin.interpretText()
-        self.wait(lambda: bool(self.service.cart_updates) and not self.dialog.cart_mutating)
-        self.assertEqual(self.service.cart_updates[0]['productNumber'], ['3'])
-        self.assertEqual(panel.rows[0]['quantity'], 15)
-        self.assertEqual(panel.table.cellWidget(0, 5).value(), 15)
+        self.assertEqual(panel.table.item(0, panel.table.stock_column).text(), '4,321')
+        self.assertIsNone(panel.table.cellWidget(0, panel.table.stock_column))
+        self.assertIsNone(panel.table.cellWidget(0, panel.table.price_column))
+        self.assertIsNone(panel.table.cellWidget(0, panel.table.status_column))
+        self.assertEqual(panel.table.item(0, panel.table.price_column).text(), '¥0.5')
+        self.assertEqual(panel.table.item(0, panel.table.status_column).text(), '现货')
+        self.assertEqual(int(panel.table.item(0, 1).textAlignment()) & int(Qt.AlignHorizontal_Mask), int(Qt.AlignHCenter))
+        self.assertFalse(self.service.cart_updates)
 
     def test_quantity_upper_bound_is_a_valid_multiple_and_price_can_be_unknown(self):
         spin = QuantityInput(1, 100, step=50)
@@ -667,7 +723,10 @@ class CommerceUiTests(unittest.TestCase):
         self.assertEqual(table.cellWidget(0, table.quantity_column).value(), 30)
         self.dialog.append_row(self.dialog.favorite_table, rows[0])
         favorite = self.dialog.favorite_table
-        favorite.cellWidget(0, favorite.quantity_column).setValue(50)
+        self.assertIsNone(favorite.cellWidget(0, favorite.stock_column))
+        self.assertEqual(self.dialog.purchase_quantities['C1'], 30)
+        table.cellWidget(0, table.quantity_column).setValue(50)
+        self.assertEqual(self.dialog.purchase_quantities['C1'], 50)
         self.assertEqual(table.cellWidget(0, table.quantity_column).value(), 50)
         self.assertEqual(self.dialog.context_products(table, 0)[0]['part'], 'C1')
 
@@ -740,13 +799,14 @@ class CommerceUiTests(unittest.TestCase):
         table = self.dialog.favorite_table
         self.dialog.append_row(table, product)
         table.item(0, 0).setCheckState(Qt.Checked)
-        self.assertEqual(table.item(0, table.step_column).text(), '—')
+        self.assertFalse(hasattr(table, 'step_column'))
+        self.assertIsNone(table.cellWidget(0, table.stock_column))
+        self.assertEqual(self.dialog.purchase_quantities[part], 1)
         self.dialog.add_cart_products(self.dialog.selected_items())
         self.wait(lambda: not self.dialog.cart_busy)
         self.assertFalse(self.service.cart_adds)
         self.assertIn('起订量 20，递增量 20', self.dialog.status.text())
-        self.assertEqual(table.item(0, table.step_column).text(), '20')
-        self.assertEqual(table.cellWidget(0, table.quantity_column).value(), 20)
+        self.assertEqual(self.dialog.purchase_quantities[part], 20)
         before = len([r for r in self.service.requests if r[1].endswith('.html')])
         self.dialog.add_cart_products(self.dialog.selected_items())
         self.wait(lambda: not self.dialog.cart_busy)
@@ -755,18 +815,18 @@ class CommerceUiTests(unittest.TestCase):
         self.dialog.set_purchase_rules({'part': part})
         self.assertEqual(self.dialog.purchase_rules[part], (20, 20))
 
-    def test_native_cart_updates_quantity_then_opens_browser_without_checkout(self):
+    def test_native_cart_shows_stock_read_only_then_opens_browser_without_checkout(self):
         self.dialog.add_cart_products([dict(part='C2040', purchase_quantity=5)])
         self.wait(lambda: not self.dialog.cart_busy)
         self.dialog.tabs.setCurrentIndex(2)
         self.wait(lambda: self.dialog.cart_panel.loaded)
         panel = self.dialog.cart_panel
-        spin = panel.table.cellWidget(0, 5)
-        spin.setValue(12); spin.setValue(25)
+        self.assertIsNone(panel.table.cellWidget(0, panel.table.stock_column))
+        self.assertEqual(panel.table.item(0, panel.table.stock_column).text(), '4,321')
+        self.assertEqual(panel.rows[0]['quantity'], 5)
+        panel.table.clearSelection()
+        self.app.processEvents()
         self.assertFalse(panel.remove.isEnabled())
-        self.wait(lambda: bool(self.service.cart_updates) and not self.dialog.cart_mutating)
-        self.assertEqual(len(self.service.cart_updates), 1)
-        self.assertEqual(panel.rows[0]['quantity'], 25)
         self.dialog.set_import_enabled(False)
         panel.show_rows(panel.rows)
         self.assertFalse(panel.download.isEnabled())

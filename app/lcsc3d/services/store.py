@@ -158,6 +158,14 @@ def original_image(url):
     return url
 
 
+def stock_quantity(raw):
+    for key in ('validStockNumber', 'stockNumber', 'totalStockNumber', 'productStockNumber', 'stock'):
+        stock = quantity(raw.get(key))
+        if stock is not None:
+            return stock
+    return None
+
+
 def commercial_data(raw):
     """Use mainland unit-price tiers, independently of package and SMT stock."""
     data = {}
@@ -172,11 +180,9 @@ def commercial_data(raw):
     unit = text(raw.get('productUnit'), 20)
     if unit:
         data['unit'] = unit
-    for key in ('validStockNumber', 'stockNumber'):
-        stock = quantity(raw.get(key))
-        if stock is not None:
-            data['stock'] = stock
-            break
+    stock = stock_quantity(raw)
+    if stock is not None:
+        data['stock'] = stock
     if 'productPriceList' not in raw:
         return data
     rows = raw.get('productPriceList')

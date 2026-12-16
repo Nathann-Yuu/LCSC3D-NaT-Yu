@@ -9,7 +9,7 @@ from urllib.parse import unquote, urlencode
 from lcsc3d.core.app_logging import log_event, traced, safe_part, record_error
 from lcsc3d.core.errors import Cancelled
 from lcsc3d.services.store import (PART, StoreError, SessionExpired, check_cancelled, quantity, decimal_number,
-                                  text, public_url, MAX_PARTS, product_introduction)
+                                  text, public_url, MAX_PARTS, product_introduction, stock_quantity)
 
 CART_URL = 'https://cart.szlcsc.com/cart/display.html'
 ORDERS_URL = 'https://member.szlcsc.com/member/order/list.html'
@@ -195,6 +195,7 @@ def cart_items(payload):
                         unit=text(raw.get('productUnit'), 20) or '个',
                         minimum=(quantity(raw.get('minBuyNumber')) or 1) * (quantity(ratio) or 1),
                         quantity_step=(quantity(ratio) or 1) if region in ('cn', 'overseas') else 1,
+                        stock=stock_quantity(raw),
                         available=raw.get('errStatus') not in CART_ERRORS,
                         status=CART_ERRORS.get(raw.get('errStatus')) or ('待订货' if kind == 'isNeedProductList' else '现货'),
                         image=public_url(raw.get('breviaryImageUrl'))))

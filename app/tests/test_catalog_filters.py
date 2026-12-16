@@ -388,7 +388,10 @@ class FilterUiTests(unittest.TestCase):
         for part in ('C1', 'C2', 'C3'):
             d.append_row(table, dict(part=part, title=part, min_quantity=5, quantity_step=5))
         table.removeRow(0); d.set_purchase_quantity('C3', 15)
-        self.assertEqual(table.cellWidget(1, table.quantity_column).value(), 15)
+        favorite_index = table.part_indexes['C3']
+        self.assertTrue(favorite_index.isValid() and favorite_index.row() == 1)
+        self.assertEqual(d.purchase_quantities['C3'], 15)
+        self.assertIsNone(table.cellWidget(1, table.stock_column))
         self.assertNotIn('C1', table.part_indexes)
         self.assertEqual(table.horizontalHeader().sectionResizeMode(2), QHeaderView.Interactive)
         table.setColumnWidth(2, 310); d.resize(1200, 760); self.app.processEvents()

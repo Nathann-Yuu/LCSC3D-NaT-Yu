@@ -117,6 +117,7 @@ def start(window, folder):
                 spin.setValue(5)
                 report['quantity_increments_and_price_tiers'] = True
                 table.selectRow(0)
+                table.item(1, 0).setCheckState(Qt.Checked)
                 assert dialog.datasheet_button.isEnabled()
                 menu = dialog.make_product_menu(dialog.context_products(table, 0), table)
                 menu.actions()[0].trigger()
@@ -143,27 +144,25 @@ def start(window, folder):
                 if any(panel.table.item(row, panel.table.thumbnail_column).icon().isNull() for row in range(panel.table.rowCount())):
                     return
                 assert panel.table.rowCount() == 2
-                assert panel.table.cellWidget(0, 5).height() < panel.table.rowHeight(0) // 2
-                report['cart_row_controls_centered'] = True
+                assert panel.table.horizontalHeaderItem(1).text() == '商品编号'
+                assert panel.table.horizontalHeaderItem(panel.table.stock_column).text() == '库存'
+                assert panel.table.cellWidget(0, panel.table.stock_column) is None
+                assert panel.table.cellWidget(0, panel.table.price_column) is None
+                assert panel.table.item(0, panel.table.stock_column).text() == '4,321'
+                assert not hasattr(panel, 'hint')
+                report['cart_stock_read_only'] = True
                 report['cart_product_photos'] = True
-                assert panel.table.item(0, 8).text() == '5'
-                assert panel.table.cellWidget(0, 5).singleStep() == 5
                 for toast in list(window.notifications.toasts):
                     toast.close()
                 window.grab().save(str(root / 'native-cart.png'))
-                panel.table.cellWidget(0, 5).setValue(50)
+                panel.table.clearSelection()
                 assert not panel.remove.isEnabled()
-                state['mode'] = 'quantity'
-            elif mode == 'quantity' and service.cart_updates and not dialog.cart_mutating:
-                panel = dialog.cart_panel
-                assert panel.rows[0]['quantity'] == 50
-                assert len(service.cart_updates) == 1
-                report['native_cart_quantity_saved'] = True
                 before = len(service.requests)
                 panel.open_cart.click()
                 assert len(service.requests) == before
                 state['mode'] = 'checkout'
             elif mode == 'checkout' and not dialog.cart_mutating:
+                assert not service.cart_updates
                 assert opened == [CART_URL]
                 assert not service.checkout_requests
                 report['external_cart_without_checkout'] = True
@@ -217,8 +216,9 @@ def start(window, folder):
                 assert '失败 2 项' in dialog.status.text()
                 assert not any(row['productCode'][0] == 'C5832372' for row in service.cart_adds)
                 table = dialog.favorite_table
-                assert table.cellWidget(1, table.quantity_column).value() == 20
-                assert table.item(1, table.step_column).text() == '20'
+                assert table.cellWidget(1, table.stock_column) is None
+                assert not hasattr(table, 'step_column')
+                assert dialog.purchase_quantities['C5832372'] == 20
                 report['favorite_rules_checked_before_write'] = True
                 for toast in list(window.notifications.toasts):
                     toast.close()
@@ -243,7 +243,7 @@ def start(window, folder):
                 state['mode'] = 'finish'
             elif mode == 'finish' and not dialog.has_jobs():
                 events = (get_log_directory() / 'LCSC3D.log').read_text('utf-8')
-                assert all(event in events for event in ('cart.add_confirmed', 'cart.quantity.finished', 'orders.loaded',
+                assert all(event in events for event in ('cart.add_confirmed', 'orders.loaded',
                     'orders.detail_loaded', 'orders.download_import', 'image.thumbnails.finished',
                     'commerce.external_open', 'cart.response_rejected', 'cart.batch_item', 'cart.batch_completed', 'cart.batch_presented'))
                 assert package_logs()['path'].is_file()

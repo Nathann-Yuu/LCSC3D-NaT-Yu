@@ -1,18 +1,31 @@
 """Native shopping tables. No web view or intermediate quantity page."""
-from decimal import Decimal
-
 from PySide6.QtCore import Qt, Signal, QSize, QTimer, QSignalBlocker
-from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QSizePolicy,
+from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QSizePolicy,
                                QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
 
 from lcsc3d.core.i18n import text as tr, message as msg
 from lcsc3d.services.commerce import MAX_CART_QUANTITY
+from lcsc3d.services.store import decimal_number
 from lcsc3d.ui.localized_widgets import (QComboBox, QLabel, QLineEdit, QPushButton,
                                           QTableWidget, QTableWidgetItem)
 from lcsc3d.ui.ui_components import IconButton, action_bar, surface
 from lcsc3d.ui.table_utils import FlexibleTable, native_table, table_cell
 from lcsc3d.ui.pagination import PaginationBar
 from lcsc3d.ui.product_summary import ProductSummaryDelegate, set_product_summary
+
+
+def stock_text(stock):
+    return msg('{0:,}', stock) if type(stock) is int else '—'
+
+
+def unit_price_text(price, symbol='¥'):
+    number = decimal_number(price)
+    if number is None:
+        return '—'
+    value = format(number, 'f')
+    if '.' in value:
+        value = value.rstrip('0').rstrip('.')
+    return symbol + value
 
 
 class QuantityInput(QSpinBox):
@@ -94,7 +107,6 @@ class PriceTierBox(QComboBox):
 
 class CartPanel(QWidget):
     refresh_requested = Signal()
-    quantity_changed = Signal(object, int)
     open_cart_requested = Signal()
     remove_requested = Signal()
     download_requested = Signal(object)
@@ -121,69 +133,64 @@ class CartPanel(QWidget):
 
         toolbar = QFrame()
         toolbar.setObjectName('storeToolbar')
-        toolbar_layout = QVBoxLayout(toolbar)
+        toolbar_layout = QHBoxLayout(toolbar)
         toolbar_layout.setContentsMargins(12, 8, 12, 8)
         toolbar_layout.setSpacing(8)
-        selectors = QGridLayout()
-        selectors.setContentsMargins(0, 0, 0, 0)
-        selectors.setHorizontalSpacing(8)
-        selectors.setVerticalSpacing(8)
         self.cart_label = QLabel(tr('购物车'))
         self.cart_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        toolbar_layout.addWidget(self.cart_label)
         self.cart_combo = QComboBox()
         self.cart_combo.setObjectName('storeSelector')
-        self.cart_combo.setFixedWidth(280)
+        self.cart_combo.setFixedWidth(180)
         self.cart_combo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.cart_combo.setToolTip(str(tr('切换立创商城的购物车')))
         self.cart_combo.activated.connect(self._cart_activated)
-        selectors.addWidget(self.cart_label, 0, 0)
-        selectors.addWidget(self.cart_combo, 0, 1)
-        selectors.setColumnStretch(2, 1)
-        self.refresh = QPushButton(tr('刷新购物车'))
-        self.refresh.setObjectName('compactButton')
-        self.refresh.clicked.connect(self.refresh_requested)
-        selectors.addWidget(self.refresh, 0, 3, Qt.AlignRight)
+        toolbar_layout.addWidget(self.cart_combo)
         self.group_label = QLabel(tr('分组'))
         self.group_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        toolbar_layout.addWidget(self.group_label)
         self.group_combo = QComboBox()
         self.group_combo.setObjectName('storeSelector')
-        self.group_combo.setFixedWidth(280)
+        self.group_combo.setFixedWidth(180)
         self.group_combo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.group_combo.setToolTip(str(tr('按分组筛选购物车商品')))
         self.group_combo.currentIndexChanged.connect(self._group_filter_changed)
-        selectors.addWidget(self.group_label, 1, 0)
-        selectors.addWidget(self.group_combo, 1, 1)
+        toolbar_layout.addWidget(self.group_combo)
+        toolbar_layout.addStretch(1)
         self.selection_hint = QLabel(tr('Ctrl / Shift 可多选'))
         self.selection_hint.setObjectName('selectionHint')
         self.selection_hint.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        selectors.addWidget(self.selection_hint, 1, 3)
-        toolbar_layout.addLayout(selectors)
-
-        self.hint = QLabel(tr('登录后读取购物车，可直接修改数量。'))
-        self.hint.setObjectName('storeMeta'); self.hint.setWordWrap(True)
-        toolbar_layout.addWidget(self.hint)
+        toolbar_layout.addWidget(self.selection_hint)
+        self.refresh = QPushButton(tr('刷新购物车'))
+        self.refresh.setObjectName('compactButton')
+        self.refresh.clicked.connect(self.refresh_requested)
+        toolbar_layout.addWidget(self.refresh)
         layout.addWidget(toolbar)
 
         card, body = surface()
         body.setContentsMargins(0, 0, 0, 0)
-        self.table = native_table(['', 'C 编号', '商品 / 简介', '封装', '单价', '数量', '小计', '状态', '递增量', '图片'], 2, checkable=True)
+        self.table = native_table(['', '商品编号', '商品 / 简介', '厂商', '封装', '单价', '库存', '状态', '图片'], 2, checkable=True)
         self.table.summary_delegate = ProductSummaryDelegate(self.table)
         self.table.hideColumn(3)
-        self.table.thumbnail_column = 9
+        self.table.hideColumn(4)
+        self.table.price_column = 5
+        self.table.stock_column = 6
+        self.table.status_column = 7
+        self.table.thumbnail_column = 8
         self.table.thumbnail_channel = 'cart-thumbnails'
         self.table.thumbnail_visible_only = True
         self.table.setIconSize(QSize(48, 48))
-        self.table.setColumnWidth(9, 76)
+        self.table.setColumnWidth(8, 76)
         self.table.verticalScrollBar().valueChanged.connect(lambda _: self.thumbnails_requested.emit())
-        for column, width in ((0, 34), (1, 110), (3, 120), (4, 110), (5, 136), (6, 105), (7, 86), (8, 78)):
+        for column, width in ((0, 34), (1, 115), (3, 100), (4, 115), (5, 110), (6, 105), (7, 86)):
             self.table.setColumnWidth(column, width)
-        visual_order = [0, 9, 1, 2, 4, 5, 6, 8, 7, 3]
+        visual_order = [0, 8, 1, 2, 5, 6, 7, 3, 4]
         header = self.table.horizontalHeader()
         for position, logical in enumerate(visual_order):
             current = header.visualIndex(logical)
             if current != position:
                 header.moveSection(current, position)
-        for column in (4, 5, 6, 7, 8):
+        for column in (1, 5, 6, 7):
             header_item = self.table.horizontalHeaderItem(column)
             if header_item is not None:
                 header_item.setTextAlignment(Qt.AlignCenter)
@@ -347,6 +354,7 @@ class CartPanel(QWidget):
                 photo.setToolTip(str(tr('正在加载图片…') if row.get('image') else tr('暂无商品图片')))
                 for column, key in ((1, 'part'), (2, 'title'), (3, 'package')):
                     table_cell(self.table, index, column, row.get(key, ''))
+                self.table.item(index, 1).setTextAlignment(Qt.AlignCenter)
                 table_cell(self.table, index, 7, row.get('status', ''), center=True)
                 if row.get('group_name'):
                     summary = dict(row)
@@ -354,27 +362,15 @@ class CartPanel(QWidget):
                     set_product_summary(self.table.item(index, 2), summary)
                 else:
                     set_product_summary(self.table.item(index, 2), row)
-                for column, key in ((4, 'price'), (6, 'total')):
-                    amount = format(Decimal(row[key]), '.2f' if key == 'total' else '.6f') if row.get(key) else ''
-                    if key == 'price' and amount:
-                        amount = amount.rstrip('0').rstrip('.')
-                    table_cell(self.table, index, column, row.get('currency', '¥') + amount if amount else '—', center=True)
-                step = row.get('quantity_step', 1)
-                table_cell(self.table, index, 8, step, center=True)
-                spin = QuantityInput(row['quantity'], row.get('minimum', 1), step=step, preserve_initial=True)
-                spin.ensurePolished()
-                spin.valueChanged.connect(lambda amount, data=row: self.quantity_changed.emit(data, amount))
-                self.table.setCellWidget(index, 5, spin)
+                table_cell(self.table, index, 5,
+                           unit_price_text(row.get('price'), row.get('currency', '¥')), center=True)
+                stock = table_cell(self.table, index, 6, stock_text(row.get('stock')), center=True)
+                unit = row.get('unit') or str(tr('个'))
+                stock.setToolTip(str(tr('商城现货库存，单位：')) + unit)
         finally:
             self.table.blockSignals(False)
         self.table.sync_selection_from_checks()
         self.loaded = True; self.stale = self.uncertain = False
-        if rows:
-            self.hint.setText(msg('共 {0} 项 · 修改数量自动保存，可跳转到浏览器购物车。', len(self.all_rows)))
-        elif self.all_rows:
-            self.hint.setText(tr('当前分组暂无商品。'))
-        else:
-            self.hint.setText(tr('购物车为空，去搜索商品并添加。'))
         self.set_busy(False)
 
     def toggle_selection(self):
@@ -394,13 +390,7 @@ class CartPanel(QWidget):
 
     def update_summary(self):
         selected = self.selected_rows()
-        totals = {}
-        for row in selected:
-            if row.get('total'):
-                totals[row.get('currency', '¥')] = totals.get(row.get('currency', '¥'), Decimal(0)) + Decimal(row['total'])
-        amounts = ' + '.join(symbol + format(amount, '.2f') for symbol, amount in totals.items())
-        self.summary.setText(msg('已选 {0} 项', len(selected)) + (' · ' + amounts if amounts else '')
-                            + ' · ' + tr('Ctrl / Shift 多选'))
+        self.summary.setText(msg('已选 {0} 项', len(selected)) + ' · ' + tr('Ctrl / Shift 多选'))
         busy = self.busy
         self.remove.setEnabled(bool(selected) and not busy and not self.stale)
         self.download.setEnabled(bool(selected) and not busy and self.import_enabled)
@@ -415,7 +405,6 @@ class CartPanel(QWidget):
         self.cart_combo.blockSignals(False)
         self.show_groups([], True)
         self.table.setRowCount(0)
-        self.hint.setText(tr('登录后读取购物车，可直接修改数量。'))
         self.set_busy(False)
 
     def showEvent(self, event):

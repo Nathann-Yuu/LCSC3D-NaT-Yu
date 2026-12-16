@@ -45,7 +45,7 @@ def fixture_favorites(rows, page=1, total=4, size=2):
     return {'code': 200, 'result': {'page': {'currPage': page, 'pageRow': size, 'totalRow': total,
             'totalPage': (total + size - 1)//size if size else 0,
             'dataList': [{'productCode': part, 'productModel': title, 'productId': fixture_identity(part),
-                          'brandName': 'Offline fixture', 'standard': 'LQFN-56',
+                          'brandName': 'Offline fixture', 'standard': 'LQFN-56', 'stockNumber': 4321,
                           'breviaryImageUrl': f'https://alimg.szlcsc.com/upload/public/product/breviary/{part}/0.png'}
                          for part, title in rows]}}}
 
@@ -202,6 +202,7 @@ class OfflineStore:
                             row = dict(productCode=part, productModel='Fixture ' + part, shopCarMapKey='0~' + part + '~RMB~CN',
                                        shopCarId=str(len(rows) + 1),
                                        productNumber=0, convesionRatio=owner.cart_steps.get(part, 1), productConsultPrice='0.50',
+                                       stockNumber=4321,
                                        breviaryImageUrl=f'https://alimg.szlcsc.com/upload/public/product/breviary/{part}/0.png',
                                        checked=True, encapsulationModel='SOT-23', productUnit='个', minBuyNumber=1)
                             rows.append(row)
@@ -945,6 +946,7 @@ def start(window, destination):
                 report['queue_delete_preserves_files'] = True
                 report['queue_after_delete'] = window.ids[:]
                 window.grab().save(str(destination / '删除已勾选器件-离线验证.png'))
+                dialog.tabs.setCurrentIndex(0)
                 dialog.resize(1180, 700)
                 dialog.show_detail({'part': 'C499531', 'title': 'SIC461ED-T1-GE3',
                     'description': ('本地离线长介绍，验证窄窗口自动换行与滚动显示。' * 40) + '介绍结束标记',

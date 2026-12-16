@@ -25,7 +25,7 @@ from lcsc3d.ui.store_images import ImageGallery, ProductImage, HoverImagePreview
 from lcsc3d.services.store_diagnostics import record_request_error
 from lcsc3d.core.app_logging import (log_event, new_context, log_context, contextual, record_error, traced, safe_part)
 from lcsc3d.ui.commerce_actions import CommerceActions
-from lcsc3d.ui.commerce import QuantityInput, PriceTierBox
+from lcsc3d.ui.commerce import QuantityInput, PriceTierBox, stock_text, unit_price_text
 from lcsc3d.services.commerce import purchase_rules_known
 from lcsc3d.ui.table_utils import CheckSelectionTable
 from lcsc3d.ui.catalog_actions import CatalogActions
@@ -358,7 +358,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.search_results = QWidget()
         results_layout = QVBoxLayout(self.search_results); results_layout.setContentsMargins(0, 0, 0, 0); results_layout.setSpacing(6)
         self.search_content.addWidget(self.search_results); search_layout.addWidget(self.search_content, 1)
-        self.search_table = self.make_table(commercial=True)
+        self.search_table = self.make_table(search=True)
         search_card, search_body = surface(); search_body.setContentsMargins(0, 0, 0, 0)
         search_body.addWidget(self.search_table)
         results_layout.addWidget(search_card, 1)
@@ -632,29 +632,36 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
             table.setColumnWidth(table.thumbnail_column, max(edge + 16, table.fontMetrics().horizontalAdvance(ui_text('图片')) + 16))
             row_height = max(row_height, edge + 12)
             table.verticalHeader().setDefaultSectionSize(row_height)
-            for column, width in ((0, 34), (1, 95), (3, 90), (4, 100), (5, 165), (6, 80)):
+            widths = (((0, 34), (1, 110), (3, 90), (4, 100), (5, 165), (6, 80), (7, 130), (8, 85))
+                      if table is self.search_table else
+                      ((0, 34), (1, 115), (3, 100), (4, 115), (5, 110), (6, 105), (7, 86)))
+            for column, width in widths:
                 if column < table.thumbnail_column:
-                    if table is self.favorite_table and column in (3, 4):
-                        width = 140 if column == 3 else 135
                     title = table.horizontalHeaderItem(column).text()
                     table.setColumnWidth(column, max(round(width * scale), table.fontMetrics().horizontalAdvance(title) + 28))
             table.column_timer.start(0)
-            table.setColumnWidth(table.quantity_column, max(130, round(125 * scale)))
 
-    def make_table(self, commercial=False):
-        labels = ['', ui_text('C 编号'), ui_text('商品 / 简介'), ui_text('厂商'), ui_text('封装')]
-        if commercial:
-            labels += [ui_text('单价 / 梯度'), ui_text('库存')]
-        labels += [ui_text('数量'), ui_text('递增量'), ui_text('图片')]
+    def make_table(self, search=False):
+        if search:
+            labels = ['', ui_text('商品编号'), ui_text('商品 / 简介'), ui_text('厂商'), ui_text('封装'),
+                      ui_text('单价 / 梯度'), ui_text('库存'), ui_text('数量'), ui_text('递增量'), ui_text('图片')]
+        else:
+            labels = ['', ui_text('商品编号'), ui_text('商品 / 简介'), ui_text('厂商'), ui_text('封装'),
+                      ui_text('单价'), ui_text('库存'), ui_text('状态'), ui_text('图片')]
         table = ProductTable(0, len(labels))
-        table.quantity_column = table.columnCount() - 3
-        table.step_column = table.columnCount() - 2
         table.setHorizontalHeaderLabels(labels)
         table.summary_delegate = ProductSummaryDelegate(table)
         # Brand and package now appear together below the model, leaving room
         # for its introduction without duplicating wide metadata columns.
         table.hideColumn(3)
         table.hideColumn(4)
+        table.price_column = 5
+        table.stock_column = 6
+        if search:
+            table.quantity_column = 7
+            table.step_column = 8
+        else:
+            table.status_column = 7
         table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         table.setWordWrap(False)
         table.setShowGrid(False)
@@ -662,28 +669,41 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         table.verticalHeader().hide()
         table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
         table.setColumnWidth(0, 34)
-        table.setColumnWidth(1, 95)
+        table.setColumnWidth(1, 110 if search else 115)
         table.setColumnWidth(3, 100)
         table.setColumnWidth(4, 115)
-        table.setObjectName('searchProducts' if commercial else 'favoriteProducts')
+        table.setObjectName('searchProducts' if search else 'favoriteProducts')
         table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
-        table.setColumnWidth(table.quantity_column, 130)
-        table.setColumnWidth(table.step_column, 85)
-        # Stable data/price columns; visually place photos after checkboxes.
-        table.horizontalHeader().moveSection(table.thumbnail_column, 1)
-        table.horizontalHeader().moveSection(table.horizontalHeader().visualIndex(table.quantity_column), 4)
-        table.horizontalHeader().moveSection(table.horizontalHeader().visualIndex(table.step_column), 5)
-        table.thumbnails_requested.connect(lambda: self.start_thumbnails(table))
-        if commercial:
+        header = table.horizontalHeader()
+        if search:
             table.setColumnWidth(5, 210)
-            table.setColumnWidth(6, 85)
-            table.horizontalHeader().moveSection(table.horizontalHeader().visualIndex(5), 6)
+            table.setColumnWidth(6, 80)
+            table.setColumnWidth(table.quantity_column, 130)
+            table.setColumnWidth(table.step_column, 85)
+            # Stable data/price columns; visually place photos after checkboxes.
+            header.moveSection(table.thumbnail_column, 1)
+            header.moveSection(header.visualIndex(table.quantity_column), 4)
+            header.moveSection(header.visualIndex(table.step_column), 5)
+            header.moveSection(header.visualIndex(5), 6)
+            numeric_columns = (table.quantity_column, table.step_column, 5, 6)
+            width_columns = (0, 1, 3, 4, 5, 6)
+        else:
+            table.setColumnWidth(5, 110)
+            table.setColumnWidth(6, 105)
+            table.setColumnWidth(7, 86)
+            visual_order = [0, 8, 1, 2, 5, 6, 7, 3, 4]
+            for position, logical in enumerate(visual_order):
+                current = header.visualIndex(logical)
+                if current != position:
+                    header.moveSection(current, position)
+            numeric_columns = (1, 5, 6, 7)
+            width_columns = (0, 1, 3, 4, 5, 6, 7)
+        table.thumbnails_requested.connect(lambda: self.start_thumbnails(table))
         if self.international:
-            for column in (0, 1, 3, 4) + ((5, 6) if commercial else ()):
+            for column in width_columns:
                 title = table.horizontalHeaderItem(column).text()
                 table.setColumnWidth(column, max(table.columnWidth(column), table.fontMetrics().horizontalAdvance(title) + 28))
-        numeric_columns = (table.quantity_column, table.step_column) + ((5, 6) if commercial else ())
         for column in numeric_columns:
             header_item = table.horizontalHeaderItem(column)
             if header_item is not None:
@@ -865,19 +885,22 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
             cell = QTableWidgetItem(product.get(key, ''))
             cell.setToolTip(product.get(key, ''))
             table.setItem(row, column, cell)
+        table.item(row, 1).setTextAlignment(Qt.AlignCenter)
         table.item(row, 1).setData(Qt.UserRole, product)
         table.part_indexes[product['part']] = QPersistentModelIndex(table.model().index(row, 1))
-        if table is self.search_table:
-            self.append_commerce(row, product)
+        self.update_commerce_cells(table, row, product)
         minimum, step = self.set_purchase_rules(product)
-        spin = QuantityInput(self.purchase_quantities.get(product['part'], minimum), minimum, step=step)
-        self.purchase_quantities[product['part']] = spin.value()
-        spin.valueChanged.connect(lambda amount, part=product['part']: self.set_purchase_quantity(part, amount))
-        table.setCellWidget(row, table.quantity_column, spin)
-        step_cell = QTableWidgetItem(str(step))
-        step_cell.setTextAlignment(Qt.AlignCenter)
-        table.setItem(row, table.step_column, step_cell)
-        self.set_purchase_quantity(product['part'], spin.value())
+        if table is self.search_table:
+            spin = QuantityInput(self.purchase_quantities.get(product['part'], minimum), minimum, step=step)
+            self.purchase_quantities[product['part']] = spin.value()
+            spin.valueChanged.connect(lambda amount, part=product['part']: self.set_purchase_quantity(part, amount))
+            table.setCellWidget(row, table.quantity_column, spin)
+            step_cell = QTableWidgetItem(str(step))
+            step_cell.setTextAlignment(Qt.AlignCenter)
+            table.setItem(row, table.step_column, step_cell)
+            self.set_purchase_quantity(product['part'], spin.value())
+        else:
+            self.set_purchase_quantity(product['part'], self.purchase_quantities.get(product['part'], minimum))
         self.set_thumbnail(table, row, product)
         self.show_purchase_availability(table, row, product)
         table.blockSignals(was_blocked)
@@ -886,9 +909,8 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         stopped = product.get('purchase_status') == 'unavailable'
         title = product.get('title', '')
         table.item(row, 2).setText((ui_text('已停售 · ') if stopped else '') + title)
-        set_product_summary(table.item(row, 2), product)
-        if stopped:
-            table.item(row, 2).setToolTip(table.item(row, 2).toolTip() + str(ui_text('\n商品已停售，无法加购；仍可下载资料或收藏。')))
+        set_product_summary(table.item(row, 2), product,
+                            note=str(ui_text('商品已停售，无法加购；仍可下载资料或收藏。')) if stopped else '')
 
     def set_purchase_rules(self, product):
         part = product['part']
@@ -908,24 +930,23 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         if self.purchase_quantities.get(part) != amount:
             log_event('DEBUG', 'store.purchase_quantity', part=safe_part(part), quantity=amount, increment=step)
         self.purchase_quantities[part] = amount
-        for table in (self.search_table, self.favorite_table):
-            index = table.part_indexes.get(part)
-            if index is not None and index.isValid():
-                row = index.row()
-                if table.item(row, 1).text() == part:
-                    spin = table.cellWidget(row, table.quantity_column)
-                    if spin:
-                        blocked = spin.blockSignals(True)
-                        spin.set_rules(minimum, step); spin.setValue(amount)
-                        spin.blockSignals(blocked)
-                    cell = table.item(row, table.step_column)
-                    if cell:
-                        cell.setText(str(step) if self.purchase_rule_sources.get(part) else '—')
-                        cell.setToolTip('' if self.purchase_rule_sources.get(part) else ui_text('购买规则待核实，加购前自动检查。'))
-                    if table is self.search_table:
-                        price = table.cellWidget(row, 5)
-                        if price:
-                            price.set_quantity(amount)
+        table = self.search_table
+        index = table.part_indexes.get(part)
+        if index is not None and index.isValid():
+            row = index.row()
+            if table.item(row, 1).text() == part:
+                spin = table.cellWidget(row, table.quantity_column)
+                if spin:
+                    blocked = spin.blockSignals(True)
+                    spin.set_rules(minimum, step); spin.setValue(amount)
+                    spin.blockSignals(blocked)
+                cell = table.item(row, table.step_column)
+                if cell:
+                    cell.setText(str(step) if self.purchase_rule_sources.get(part) else '—')
+                    cell.setToolTip('' if self.purchase_rule_sources.get(part) else ui_text('购买规则待核实，加购前自动检查。'))
+                price = table.cellWidget(row, 5)
+                if price:
+                    price.set_quantity(amount)
 
     def set_thumbnail(self, table, row, product):
         urls = product.get('thumbnails') or product.get('images') or [product.get('image', '')]
@@ -1032,23 +1053,38 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
             while len(self.thumbnail_cache) > 128:
                 self.thumbnail_cache.popitem(last=False)
 
-    def append_commerce(self, row, product):
-        stock = product.get('stock')
-        cell = QTableWidgetItem(ui_message('{0:,}', stock) if isinstance(stock, int) else '—')
-        cell.setTextAlignment(Qt.AlignCenter)
-        cell.setToolTip(ui_text('商城现货库存，单位：') + product.get('unit', ui_text('个')))
-        self.search_table.setItem(row, 6, cell)
-        tiers = product.get('price_tiers') or []
-        if not tiers:
-            self.search_table.removeCellWidget(row, 5)
-            cell = QTableWidgetItem('—')
+    def update_commerce_cells(self, table, row, product):
+        def centered(column, value, tooltip):
+            cell = table.item(row, column)
+            if cell is None:
+                cell = QTableWidgetItem()
+                table.setItem(row, column, cell)
+            cell.setText(str(value))
             cell.setTextAlignment(Qt.AlignCenter)
-            cell.setToolTip(ui_text('商城暂未提供可显示的价格。'))
-            self.search_table.setItem(row, 5, cell)
+            cell.setToolTip(str(tooltip))
+            return cell
+
+        stock = product.get('stock')
+        unit = product.get('unit') or ui_text('个')
+        centered(table.stock_column, stock_text(stock), ui_text('商城现货库存，单位：') + unit)
+        tiers = product.get('price_tiers') or []
+        if table is self.search_table:
+            if not tiers:
+                table.removeCellWidget(row, 5)
+                centered(table.price_column, '—', ui_text('商城暂未提供可显示的价格。'))
+                return
+            combo = PriceTierBox(product)
+            combo.set_quantity(self.purchase_quantities.get(product['part'], product.get('min_quantity', 1)))
+            table.setCellWidget(row, table.price_column, combo)
             return
-        combo = PriceTierBox(product)
-        combo.set_quantity(self.purchase_quantities.get(product['part'], product.get('min_quantity', 1)))
-        self.search_table.setCellWidget(row, 5, combo)
+        price = product.get('price')
+        if not price and tiers:
+            price = tiers[0].get('price')
+        tooltip = ui_text('商城商品单价；完整价格梯度见商品详情。') if price else ui_text('商城暂未提供可显示的价格。')
+        centered(table.price_column, unit_price_text(price, product.get('currency_symbol', '¥')), tooltip)
+        status = product.get('purchase_status')
+        status_text = ui_text('已停售') if status == 'unavailable' else ui_text('在售') if status == 'available' else '—'
+        centered(table.status_column, status_text, status_text)
 
     def checkbox_changed(self, table, item):
         if item.column() != 0:
@@ -1383,8 +1419,7 @@ class FavoritesDialog(CommerceActions, CatalogActions, QDialog):
         self.set_purchase_quantity(selected['part'], self.purchase_quantities.get(selected['part'], 1))
         self.table.blockSignals(True)
         self.table.item(row, 1).setData(Qt.UserRole, selected)
-        if self.table is self.search_table:
-            self.append_commerce(row, selected)
+        self.update_commerce_cells(self.table, row, selected)
         for column, key in ((2, 'title'), (3, 'manufacturer'), (4, 'package')):
             self.table.item(row, column).setText(product.get(key, ''))
             self.table.item(row, column).setToolTip(product.get(key, ''))

@@ -131,10 +131,14 @@ class MaterialUiTests(unittest.TestCase):
         store.tabs.setCurrentIndex(2)
         self.app.processEvents()
         self.assertEqual(cart.cart_combo.width(), cart.group_combo.width())
-        self.assertEqual(cart.cart_combo.geometry().x(), cart.group_combo.geometry().x())
-        self.assertEqual(cart.cart_label.geometry().x(), cart.group_label.geometry().x())
+        self.assertLessEqual(cart.cart_combo.width(), 200)
+        self.assertLessEqual(abs(cart.cart_combo.geometry().center().y() - cart.group_combo.geometry().center().y()), 2)
+        self.assertLessEqual(abs(cart.cart_combo.geometry().center().y() - cart.cart_label.geometry().center().y()), 2)
+        self.assertGreater(cart.group_label.geometry().left(), cart.cart_combo.geometry().right())
+        self.assertGreater(cart.refresh.geometry().left(), cart.group_combo.geometry().right())
         self.assertEqual(cart.cart_combo.height(), cart.group_combo.height())
         self.assertEqual(cart.cart_combo.height(), cart.refresh.height())
+        self.assertFalse(hasattr(cart, 'hint'))
         for removed in ('new_cart_button', 'rename_cart_button', 'new_group_button',
                         'move_group_button', 'manage_group_button'):
             self.assertFalse(hasattr(cart, removed))
