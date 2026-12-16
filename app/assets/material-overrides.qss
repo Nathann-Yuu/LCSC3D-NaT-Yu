@@ -259,11 +259,24 @@ QLabel#statusPill { color:%(accent_ink)s; background:%(hover)s; border-radius:8p
 QFileDialog#filePicker QFrame#fileToolbar, QFileDialog#filePicker QFrame#fileListing,
 QFileDialog#filePicker QFrame#fileSelection { background:%(surface)s; border:1px solid %(border)s; border-radius:10px; }
 QFileDialog#filePicker QFrame#fileLocations { background:%(field)s; border:1px solid %(border)s; border-radius:10px; }
-QFileDialog#filePicker QToolButton { background:%(surface)s; color:%(accent_ink)s; border:1px solid %(border)s; border-radius:6px; padding:0; margin:0; }
-QFileDialog#filePicker QToolButton:hover, QFileDialog#filePicker QToolButton:checked { background:%(hover)s; border:1px solid %(accent_ink)s; }
+QFileDialog#filePicker QComboBox { padding:4px 8px; }
+QFileDialog#filePicker QComboBox::drop-down { width:24px; border:0; }
+QFileDialog#filePicker QComboBox::down-arrow { margin-right:0; }
+QFileDialog#filePicker QToolButton { background:transparent; color:%(accent_ink)s; border:1px solid transparent; border-radius:7px; padding:0; margin:0; }
+QFileDialog#filePicker QToolButton:hover { background:%(hover)s; border:1px solid %(border)s; }
+QFileDialog#filePicker QToolButton:checked { background:%(hover)s; border:1px solid %(accent_ink)s; }
 QFileDialog#filePicker QToolButton:pressed { background:%(border)s; border:1px solid %(accent_ink)s; }
-QFileDialog#filePicker QToolButton:disabled { background:%(field)s; color:%(disabled)s; border:1px solid %(border)s; }
-QFileDialog#filePicker QToolButton:focus { border:2px solid %(accent_ink)s; }
+QFileDialog#filePicker QToolButton:disabled { background:transparent; color:%(disabled)s; border:1px solid transparent; }
+QFileDialog#filePicker QToolButton:focus { border:1px solid %(accent_ink)s; }
+QFileDialog#filePicker QDialogButtonBox QPushButton { min-width:54px; padding:4px 14px; border-radius:7px; }
+QFileDialog#filePicker QPushButton#primary { background:%(accent)s; color:%(on_accent)s; border:1px solid %(accent)s; font-weight:600; }
+QFileDialog#filePicker QPushButton#primary:hover { background:%(accent_hover)s; color:%(on_accent_hover)s; border-color:%(accent_hover)s; }
+QFileDialog#filePicker QPushButton#primary:pressed { background:%(accent_hover)s; color:%(on_accent_hover)s; border-color:%(accent_hover)s; }
+QFileDialog#filePicker QPushButton#primary:disabled { background:%(hover)s; color:%(disabled)s; border-color:%(border)s; }
+QFileDialog#filePicker QPushButton#fileCancelButton { background:%(surface)s; color:%(accent_ink)s; border:1px solid %(border)s; font-weight:500; }
+QFileDialog#filePicker QPushButton#fileCancelButton:hover { background:%(hover)s; border-color:%(accent_ink)s; }
+QFileDialog#filePicker QPushButton#fileCancelButton:pressed { background:%(border)s; }
+QFileDialog#filePicker QPushButton#fileCancelButton:focus { border:1px solid %(accent_ink)s; }
 QFileDialog#filePicker QSplitter#splitter::handle:horizontal { image:none; background:%(border)s; margin:10px 10px; border:0; border-radius:1px; }
 QFileDialog#filePicker QListView#sidebar, QFileDialog#filePicker QListView#listView,
 QFileDialog#filePicker QTreeView#treeView { background:transparent; color:%(text)s; border:0; padding:0; outline:0; }

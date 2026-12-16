@@ -229,6 +229,11 @@ class ExperienceUiTests(unittest.TestCase):
             self.assertEqual(first.rowViewportPosition(row), second.rowViewportPosition(row))
         self.assertEqual(first.height(), second.height())
         self.assertEqual(panel.rowCount(), 5)
+        for table in panel.tables:
+            self.assertEqual(table.horizontalHeader().defaultAlignment(), Qt.AlignCenter)
+            for row in range(table.rowCount()):
+                for column in range(table.columnCount()):
+                    self.assertEqual(table.item(row, column).textAlignment(), Qt.AlignCenter)
 
     def test_missing_description_and_stopped_status_translate_without_changing_product_text(self):
         self.addCleanup(set_language, 'zh_CN')

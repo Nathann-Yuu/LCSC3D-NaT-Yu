@@ -52,7 +52,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.7.3'
+VERSION = '2.7.4'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -1052,7 +1052,16 @@ class MainWindow(FramelessMainWindow):
             settings = read_settings(SETTINGS_PATH, LEGACY_SETTINGS_PATH)
         self.welcome_about_seen = (not self.settings_enabled) or settings.get('welcome_about_seen') is True
         destination = settings.get('destination')
-        self.path_input.setText(destination if isinstance(destination, str) and destination else default)
+        if isinstance(destination, str) and destination.strip():
+            destination = destination.strip()
+            try:
+                if Path(destination).expanduser().resolve() == (data_directory() / 'downloads').resolve():
+                    destination = default
+            except OSError:
+                pass
+            self.path_input.setText(destination)
+        else:
+            self.path_input.setText(default)
         self.step_box.setChecked(bool(settings.get('step', True)))
         self.obj_box.setChecked(bool(settings.get('obj')))
         self.pdf_box.setChecked(bool(settings.get('pdf')))

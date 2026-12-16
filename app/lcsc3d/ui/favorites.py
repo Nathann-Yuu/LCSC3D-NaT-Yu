@@ -214,7 +214,7 @@ class ParameterTable(QTableWidget):
         self.setShowGrid(False)
         self.verticalHeader().hide()
         header = self.horizontalHeader()
-        header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        header.setDefaultAlignment(Qt.AlignCenter)
         header.setMinimumSectionSize(52)
         header.setSectionResizeMode(0, QHeaderView.Interactive)
         header.setSectionResizeMode(1, QHeaderView.Stretch)
@@ -311,7 +311,7 @@ class ParameterPanel(QFrame):
                 key, value = rows[row] if row < len(rows) else ('', '')
                 for column, text in enumerate((key, value)):
                     item = QTableWidgetItem(text)
-                    item.setTextAlignment(Qt.AlignLeft | Qt.AlignTop)
+                    item.setTextAlignment(Qt.AlignCenter)
                     table.setItem(row, column, item)
             table.reflow.start(0)
 

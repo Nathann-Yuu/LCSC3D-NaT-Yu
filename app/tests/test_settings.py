@@ -723,9 +723,14 @@ class SettingsWindowTests(PreferencesTestCase):
         with patch.object(sys, 'frozen', True, create=True), patch.object(sys, 'executable', str(exe)):
             self.assertEqual(default_download_directory(), exe_directory / 'LCSC3D' / 'downloads')
             self.assertEqual(list(exe_directory.iterdir()), [exe])
-            with patch.object(main, 'SETTINGS_PATH', data_directory() / 'LCSC3D-settings.json'):
+            settings = data_directory() / 'LCSC3D-settings.json'
+            with patch.object(main, 'SETTINGS_PATH', settings):
+                write_settings(settings, {'destination': str(data_directory() / 'downloads')})
                 self.window._restore_settings()
                 self.assertEqual(self.window.path_input.text(), str(exe_directory / 'LCSC3D' / 'downloads'))
+                write_settings(settings, {'destination': str(self.folder / '自定义目录')})
+                self.window._restore_settings()
+                self.assertEqual(self.window.path_input.text(), str(self.folder / '自定义目录'))
 
     def test_normal_close_writes_only_to_app_data_and_keeps_exe_directory_clean(self):
         exe_directory = self.folder / '软件目录'

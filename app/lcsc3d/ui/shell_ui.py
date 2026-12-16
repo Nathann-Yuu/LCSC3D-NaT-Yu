@@ -610,7 +610,7 @@ class FilePage(PageMixin, W.QFileDialog):
         toolbar.setObjectName('fileToolbar')
         toolbar_box.setContentsMargins(14, 10, 14, 10)
         toolbar_layout.insertWidget(0, look_in)
-        toolbar_layout.setSpacing(8)
+        toolbar_layout.setSpacing(6)
         toolbar_box.addLayout(toolbar_layout)
 
         self.locations_panel, locations_layout = surface()
@@ -655,6 +655,17 @@ class FilePage(PageMixin, W.QFileDialog):
             grid.removeWidget(widget)
             fields.addWidget(widget, row, column, row_span, 1)
         fields.setColumnStretch(1, 1)
+        buttons = self.findChild(W.QDialogButtonBox, 'buttonBox')
+        buttons.setOrientation(Qt.Horizontal)
+        buttons.setCenterButtons(False)
+        for button in buttons.buttons():
+            button.setCursor(Qt.PointingHandCursor)
+            role = buttons.buttonRole(button)
+            if role == W.QDialogButtonBox.AcceptRole:
+                button.setObjectName('primary')
+            elif role == W.QDialogButtonBox.RejectRole:
+                button.setObjectName('fileCancelButton')
+        fields.setAlignment(buttons, Qt.AlignRight | Qt.AlignBottom)
         if self.fileMode() == W.QFileDialog.Directory:
             self.findChild(W.QLabel, 'fileTypeLabel').hide()
             self.findChild(W.QComboBox, 'fileTypeCombo').hide()
@@ -692,7 +703,7 @@ class FilePage(PageMixin, W.QFileDialog):
         from lcsc3d.ui.ui_components import icon
         from PySide6.QtGui import QIcon
         tokens = theme_manager().tokens
-        size = max(20, round(tokens.get('font_size', 13) * 1.5))
+        size = max(20, min(22, round(tokens.get('font_size', 13) * 1.5)))
         for name, symbol in (('backButton', 'back'), ('forwardButton', 'forward'),
                              ('toParentButton', 'parent-folder'), ('listModeButton', 'list-view'),
                              ('detailModeButton', 'detail-view')):
@@ -704,7 +715,7 @@ class FilePage(PageMixin, W.QFileDialog):
             button.setIconSize(QSize(size, size))
             # Qt's stock file-dialog buttons have a narrow fixed size. Material's
             # default 12px side borders used to consume their entire icon area.
-            button.setFixedSize(size + 18, size + 18)
+            button.setFixedSize(size + 10, size + 10)
         self.update_view_buttons()
 
     def update_view_buttons(self):

@@ -9,7 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import QEvent, Qt, QUrl
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QFileDialog, QComboBox, QLineEdit, QListView
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QFileDialog, QComboBox, QLineEdit, QListView
 from lcsc3d.core.app_logging import close_logging
 from lcsc3d.core.app_settings import Preferences
 from lcsc3d.ui.app_theme import theme_manager
@@ -91,6 +91,23 @@ class FilePickerTests(unittest.TestCase):
                     self.assertLess(ink, len(pixels) // 2, button.objectName())
                     fingerprints.add(tuple(pixels))
                 self.assertEqual(len(fingerprints), 5)
+
+    def test_toolbar_is_compact_and_footer_buttons_share_one_row(self):
+        page = self.picker()
+        self.window.apply_preferences(Preferences(theme_mode='light', font_size=13))
+        self.settle()
+        combo = page.findChild(QComboBox, 'lookInCombo')
+        for button in page.toolbar_buttons.values():
+            self.assertTrue(button.isVisible())
+            self.assertEqual(button.width(), button.height())
+            self.assertLessEqual(button.width(), combo.height() + 2, button.objectName())
+        buttons = page.findChild(QDialogButtonBox, 'buttonBox')
+        self.assertEqual(buttons.orientation(), Qt.Horizontal)
+        items = buttons.buttons()
+        self.assertEqual({button.objectName() for button in items}, {'primary', 'fileCancelButton'})
+        self.assertEqual({button.text() for button in items}, {'选择', '取消'})
+        centers = {button.mapTo(page, button.rect().center()).y() for button in items}
+        self.assertEqual(len(centers), 1, centers)
 
     def test_navigation_view_switching_and_directory_accept_keep_native_behavior(self):
         page = self.picker()
