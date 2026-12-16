@@ -68,7 +68,7 @@
 <p align="center">
   <img src="app/assets/branding/sponsor-qr.png" width="360" alt="支付宝与微信收款二维码">
   <br>
-  <sub>感谢你支持 LCSC3D 的开发与维护！ · 支付宝 / 微信</sub>
+  <sub>感谢你支持 LCSC3D 的开发与维护！ · 支付宝 / 微信<br>您也可以选择直接赞助和支持原作者，在此再次感谢原作者的付出：<a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
 </p>
 
 ## 快速开始

@@ -68,7 +68,7 @@ To communicate the product's positioning more directly on the taskbar, desktop s
 <p align="center">
   <img src="app/assets/branding/sponsor-qr.png" width="360" alt="Alipay and WeChat Pay QR codes">
   <br>
-  <sub>Thank you for supporting LCSC3D! · Alipay / WeChat Pay</sub>
+  <sub>Thank you for supporting LCSC3D! · Alipay / WeChat Pay<br>You may also sponsor and support the original author directly. Many thanks to the original author for their work: <a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
 </p>
 
 ## Quick start
