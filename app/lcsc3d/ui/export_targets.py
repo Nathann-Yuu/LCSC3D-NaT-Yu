@@ -49,8 +49,8 @@ class ExportTargetsDialog(QDialog):
         layout.setSpacing(16)
         self.content_scroll = scroll_page(content)
         outer.addWidget(self.content_scroll, 1)
-        hint = QLabel(ui_text('已有库可只选 .kicad_sym 或 .pretty，只追加对应格式。\n只指定 PCB 工程时，可分别设置 3D、符号库和封装库的导出目录及库名；同名库存在时继续追加。\n相同封装自动复用，同名不同封装加序号；可在设置的“备份”页管理自动备份和恢复。' if target == 'kicad' else
-                            '已有库可只选 SchLib 或 PcbLib，只追加对应格式。\n只指定 PCB 工程时，可分别设置 3D、SchLib 和 PcbLib 的导出目录及库名；同名库存在时继续追加。\n相同封装自动复用，同名不同封装加序号；可在设置的“备份”页管理自动备份和恢复。'))
+        hint = QLabel(ui_text('已有库可只选 .kicad_sym 或 .pretty，只追加对应格式。\n只指定 PCB 工程时，可分别设置 3D、符号库和封装库的导出目录及库名；同名库存在时继续追加。\n相同封装自动复用，同名不同封装加序号；修改已有库或工程前会保留原文件副本。' if target == 'kicad' else
+                            '已有库可只选 SchLib 或 PcbLib，只追加对应格式。\n只指定 PCB 工程时，可分别设置 3D、SchLib 和 PcbLib 的导出目录及库名；同名库存在时继续追加。\n相同封装自动复用，同名不同封装加序号；修改已有库或工程前会保留原文件副本。'))
         hint.setWordWrap(True)
         layout.addWidget(hint)
         files, files_layout = surface()

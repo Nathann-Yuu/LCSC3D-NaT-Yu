@@ -67,6 +67,10 @@ class OrderDetailPanel(QWidget):
         self.table.cellClicked.connect(self._cell_clicked)
         for column, width in ((0, 34), (1, 135), (3, 130), (4, 120), (5, 120), (6, 130), (7, 100)):
             self.table.setColumnWidth(column, width)
+        for column in (1, 4, 5, 6, 7):
+            header_item = self.table.horizontalHeaderItem(column)
+            if header_item is not None:
+                header_item.setTextAlignment(Qt.AlignCenter)
         self.table.itemChanged.connect(lambda item: self.update_actions() if item.column() == 0 else None)
         self.table.checks_changed.connect(self.update_actions)
         body.addWidget(self.table); layout.addWidget(card, 1)
@@ -101,7 +105,7 @@ class OrderDetailPanel(QWidget):
             title = '\n'.join(dict.fromkeys(value for value in (row['title'], row['name']) if value))
             for col, value in ((1, row['code']), (2, title), (3, row['package']),
                                (4, (row['quantity'] + ' ' + row['unit']).strip()), (7, row['kind'])):
-                cell = table_cell(self.table, index, col, value or '—', col == 4, tooltip=False)
+                cell = table_cell(self.table, index, col, value or '—', center=col in (1, 4, 7), tooltip=False)
                 if col == 1:
                     cell.setToolTip(str(tr('单击复制')))
             self.table.item(index, 1).setData(Qt.UserRole, row)
@@ -110,7 +114,7 @@ class OrderDetailPanel(QWidget):
                 value = row[key]
                 if value:
                     value = (format(Decimal(value), '.2f') if key == 'total' else value) + ('/' + row['unit'] if key == 'price' and row['unit'] else '')
-                table_cell(self.table, index, col, result['currency'] + value if value else '—', True, tooltip=False)
+                table_cell(self.table, index, col, result['currency'] + value if value else '—', center=True, tooltip=False)
             photo = QTableWidgetItem('…' if row.get('image') or row.get('part') else '—')
             photo.setTextAlignment(Qt.AlignCenter)
             photo.setData(Qt.UserRole, row.get('image') or ('lcsc-part:' + row['part'] if row.get('part') else ''))

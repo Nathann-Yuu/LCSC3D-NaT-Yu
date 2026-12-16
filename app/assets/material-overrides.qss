@@ -55,6 +55,12 @@ QComboBox QAbstractItemView { border:1px solid %(window_border)s; outline:0; }
 QMenu { border:1px solid %(window_border)s; padding:6px; }
 QMenu::item { padding:8px 20px; }
 QMenu::item:selected { background:%(accent)s; color:%(on_accent)s; border-radius:4px; }
+QMenu#trayMenu { background:%(surface)s; border:1px solid %(window_border)s; border-radius:10px; padding:6px; }
+QMenu#trayMenu::item { height:28px; min-width:112px; padding:0 16px 0 8px; margin:1px 0; border:0; border-radius:6px; color:%(text)s; background:transparent; }
+QMenu#trayMenu::item:selected { background:%(hover)s; color:%(accent_ink)s; }
+QMenu#trayMenu::item:disabled { color:%(disabled)s; }
+QMenu#trayMenu::separator { height:1px; background:%(border)s; margin:5px 8px; }
+QMenu#trayMenu::icon { padding-left:6px; }
 QGroupBox { background:%(surface)s; border:1px solid %(border)s; border-radius:8px; margin:0; padding-top:%(control_height)spx; font-weight:600; }
 QGroupBox::title { subcontrol-origin:margin; subcontrol-position:top left; left:16px; top:12px; margin:0; padding:0; height:%(control_height)spx; background:transparent; color:%(muted)s; text-transform:none; }
 QTabWidget::pane { background:transparent; border:0; border-radius:0; }

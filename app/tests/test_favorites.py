@@ -1018,6 +1018,15 @@ class NativeStoreWindowTests(unittest.TestCase):
         self.dialog.resize(1420, 820)
         self.wait_until(lambda: label.height() >= label.heightForWidth(label.width()))
         self.assertEqual(label.text(), description)
+        self.assertTrue(self.dialog.image_label.isVisible())
+        self.window.resize(1060, 760)
+        self.app.processEvents()
+        small = self.dialog.image_label.width()
+        self.window.resize(1700, 900)
+        self.wait_until(lambda: self.dialog.image_label.width() > small)
+        self.assertGreaterEqual(small, 168)
+        self.assertEqual(self.dialog.image_label.width(), self.dialog.image_label.height())
+        self.assertLessEqual(self.dialog.image_label.width(), 320)
 
     @classmethod
     def setUpClass(cls):

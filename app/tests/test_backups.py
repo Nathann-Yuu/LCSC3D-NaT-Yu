@@ -1,4 +1,4 @@
-"""Backup round trips, conflict protection, cleanup boundaries and settings UI."""
+"""Backup round trips, conflict protection and cleanup boundaries."""
 from dataclasses import replace
 import json
 import os
@@ -19,7 +19,6 @@ from lcsc3d.services.backups import (backup_directory, create_backup, list_backu
                      restore_backup, clear_backups)
 from lcsc3d.core.errors import DownloadError, Cancelled
 from lcsc3d.core import file_io
-from qt_wait import wait_until
 
 
 class BackupTests(unittest.TestCase):
@@ -238,149 +237,6 @@ class BackupTests(unittest.TestCase):
             self.assertEqual(clear_backups([row.id]), {'cleared': [row.id], 'failed': []})
         self.assertEqual(list_backups(), [])
         self.assertEqual(self.target.read_bytes(), self.changed)
-
-
-class BackupUiTests(unittest.TestCase):
-    def test_slow_backup_scan_leaves_ui_responsive_and_preserves_close_wait(self):
-        from PySide6.QtCore import QTimer
-        import threading
-        entered, release = threading.Event(), threading.Event()
-        def scan():
-            entered.set()
-            release.wait(3)
-            return []
-        with patch('lcsc3d.ui.backup_ui.list_backups', side_effect=scan):
-            self.panel.refresh()
-            try:
-                self.assertTrue(entered.wait(1))
-                ticks = []
-                QTimer.singleShot(0, lambda: ticks.append(True))
-                self.app.processEvents()
-                self.assertTrue(ticks)
-                self.assertFalse(self.window.close())
-            finally:
-                release.set()
-                self.wait()
-
-    @classmethod
-    def setUpClass(cls):
-        from PySide6.QtCore import Qt
-        from PySide6.QtWidgets import QApplication
-        if QApplication.instance() is None:
-            QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
-        cls.app = QApplication.instance() or QApplication([])
-
-    def setUp(self):
-        from lcsc3d.ui import main
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name).resolve()
-        env = patch.dict(os.environ, LOCALAPPDATA=str(self.root / 'profile'))
-        env.start()
-        self.addCleanup(env.stop)
-        self.addCleanup(close_logging)
-        for method in ('_setup_preview', 'request_component_info', 'show_preview'):
-            stub = patch.object(main.MainWindow, method)
-            stub.start()
-            self.addCleanup(stub.stop)
-        self.addCleanup(set_preferences, get_preferences())
-        self.window = main.MainWindow(settings_enabled=False)
-        self.window.show()
-        self.window.open_settings()
-        self.settings = self.window.settings_dialog
-        self.panel = self.settings.backup_panel
-        self.settings.section_buttons[3].click()
-        self.app.processEvents()
-        self.wait()
-        self.addCleanup(self.close_window)
-
-    def close_window(self):
-        from PySide6.QtCore import QEvent
-        self.wait()
-        self.window.close()
-        self.window.deleteLater()
-        self.app.sendPostedEvents(None, QEvent.DeferredDelete)
-
-    def wait(self):
-        wait_until(lambda: self.settings.worker is None,
-                   message=lambda: f'backup worker={self.settings.worker!r}, usage={self.panel.usage.text()!r}')
-        self.app.processEvents()
-        self.assertIsNone(self.settings.worker)
-
-    def test_switch_is_saved_and_cancel_keeps_preference(self):
-        self.panel.auto_box.setChecked(False)
-        self.settings.cancel_button.click()
-        self.assertTrue(self.window.preferences.auto_backup)
-        self.window.open_settings()
-        self.settings = self.window.settings_dialog
-        self.settings.backup_panel.auto_box.setChecked(False)
-        self.settings.save_button.click()
-        self.assertFalse(self.window.preferences.auto_backup)
-
-    def test_restore_and_clear_require_confirmation_and_refresh_space(self):
-        target = self.root / 'Example.PrjPcb'
-        old, new = b'[Design]\nOld=1', b'[Design]\nNew=2'
-        target.write_bytes(old)
-        commit_user_file(target, old, new)
-        self.panel.refresh()
-        self.wait()
-        self.assertIn('1 ', self.panel.usage.text())
-        self.panel.restore_button.click()
-        page = self.panel.restore_page
-        page.restore_button.click()
-        self.wait()
-        page.confirmation.action_buttons[0].click()
-        self.assertEqual(target.read_bytes(), new)
-        page.restore_button.click()
-        self.wait()
-        page.confirmation.action_buttons[1].click()
-        self.wait()
-        self.assertEqual(target.read_bytes(), old)
-        self.assertEqual(len(self.panel.rows), 2)
-        self.panel.clear_button.click()
-        self.panel.confirmation.action_buttons[0].click()
-        self.assertEqual(len(list_backups()), 2)
-        self.panel.clear_button.click()
-        self.panel.confirmation.action_buttons[1].click()
-        self.wait()
-        self.assertEqual(self.panel.rows, [])
-        self.assertIn('0 B', self.panel.usage.text())
-        self.assertEqual(target.read_bytes(), old)
-
-    def test_backup_actions_are_disabled_during_export(self):
-        target = self.root / 'Example.PrjPcb'
-        target.write_bytes(b'[Design]')
-        create_backup(target, b'[Design]')
-        self.panel.refresh()
-        self.wait()
-        self.window.set_running(True)
-        self.assertFalse(self.panel.restore_button.isEnabled())
-        self.assertFalse(self.panel.clear_button.isEnabled())
-        self.window.set_running(False)
-        self.assertTrue(self.panel.restore_button.isEnabled())
-
-    def test_size_column_stays_at_right_edge_and_cannot_be_dragged(self):
-        from PySide6.QtCore import Qt, QPoint
-        from PySide6.QtTest import QTest
-        from PySide6.QtWidgets import QHeaderView
-        table = self.panel.table
-        header = table.horizontalHeader()
-        self.assertEqual(header.sectionResizeMode(2), QHeaderView.Stretch)
-        self.assertEqual(header.sectionResizeMode(3), QHeaderView.ResizeToContents)
-        for width in (1060, 1380):
-            self.window.resize(width, 880)
-            QTest.qWait(50)
-            self.assertEqual(header.length(), table.viewport().width())
-            size_width = table.columnWidth(3)
-            edge = header.sectionViewportPosition(3) + size_width - 1
-            self.assertEqual(edge, table.viewport().width() - 1)
-            point = QPoint(edge, header.height() // 2)
-            QTest.mousePress(header.viewport(), Qt.LeftButton, pos=point)
-            QTest.mouseMove(header.viewport(), point - QPoint(24, 0), delay=30)
-            QTest.mouseRelease(header.viewport(), Qt.LeftButton, pos=point - QPoint(24, 0))
-            QTest.qWait(40)
-            self.assertEqual(table.columnWidth(3), size_width)
-            self.assertEqual(header.length(), table.viewport().width())
 
 
 if __name__ == '__main__':

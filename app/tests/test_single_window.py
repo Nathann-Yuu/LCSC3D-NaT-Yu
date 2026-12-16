@@ -84,7 +84,7 @@ class SingleWindowTests(unittest.TestCase):
         w.open_settings()
         self.assertIs(w.settings_dialog, settings)
         self.assertEqual(settings.font_size_spin.value(), 18)
-        self.assertEqual(w.preferences.font_size, 12)
+        self.assertEqual(w.preferences.font_size, 18)
         w.workspace_button.click()
         self.assertEqual(w.ids, ['C2040', 'C20197'])
         self.assertEqual(w.table.item(1, main.DOWNLOAD_COLUMN).checkState(), Qt.Unchecked)
@@ -108,12 +108,12 @@ class SingleWindowTests(unittest.TestCase):
         self.assertFalse(hasattr(w, 'help_button'))
         self.assertTrue(hasattr(settings, 'sponsor_button'))
         self.assertFalse(hasattr(settings, 'sponsorship_dialog'))
-        self.assertEqual(settings.sponsor_button.text(), '赞助支持')
-        settings.section_buttons[4].click()
-        help_groups = [group.title() for group in settings.pages.widget(4).findChildren(QGroupBox)]
+        self.assertEqual(settings.sponsor_button.text(), '帮作者喂点Token~')
+        settings.section_buttons[2].click()
+        help_groups = [group.title() for group in settings.pages.widget(2).findChildren(QGroupBox)]
         self.assertIn('快速上手', help_groups)
         self.assertIn('来源与许可', help_groups)
-        settings.section_buttons[5].click()
+        settings.section_buttons[3].click()
         self.assertTrue(settings.sponsor_button.isVisible())
         settings.sponsor_button.click()
         self.assertTrue(settings.sponsor_popup.isVisible())
@@ -287,7 +287,7 @@ class SingleWindowTests(unittest.TestCase):
         self.assertEqual(d.star_button.text(), '⭐点个Star⭐')
         self.assertEqual(d.feedback_button.text(), '问题反馈')
         self.assertTrue(hasattr(d, 'sponsor_popup'))
-        self.assertEqual(d.sponsor_button.text(), '赞助支持')
+        self.assertEqual(d.sponsor_button.text(), '帮作者喂点Token~')
         d.reject()
 
     def test_workspace_splitter_double_click_restores_default_ratio(self):

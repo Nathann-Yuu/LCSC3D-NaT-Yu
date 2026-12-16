@@ -42,7 +42,7 @@ from lcsc3d.ui.settings_ui import SettingsDialog
 from lcsc3d.ui.export_targets import ExportTargetsDialog, APPEND_TEXT_KEYS, KICAD_APPEND_TEXT_KEYS
 from lcsc3d.ui.product_preview import ProductPreview
 from lcsc3d.ui.pdf_preview import PdfPreview, PdfPreviewWorker
-from lcsc3d.ui.ui_components import IconButton, surface, ColumnSplitter
+from lcsc3d.ui.ui_components import IconButton, surface, ColumnSplitter, icon
 from lcsc3d.ui.shell_ui import PageHost, NotificationCenter, AccountPanel, CloseConfirmOverlay, choose_path, notify
 from lcsc3d.ui.window_chrome import FramelessMainWindow, TitleBar
 from lcsc3d.ui.branding import BrandLogo
@@ -389,6 +389,8 @@ class MainWindow(FramelessMainWindow):
         self.retired_stores = []
         self.account_menu = None
         self.close_overlay = None
+        self.welcome_about_seen = True
+        self._welcome_checked = False
         self.tray_icon = None
         self.tray_menu = None
         self.tray_show_action = None
@@ -1081,6 +1083,7 @@ class MainWindow(FramelessMainWindow):
         settings = {}
         if self.settings_enabled:
             settings = read_settings(SETTINGS_PATH, LEGACY_SETTINGS_PATH)
+        self.welcome_about_seen = (not self.settings_enabled) or settings.get('welcome_about_seen') is True
         destination = settings.get('destination')
         self.path_input.setText(destination if isinstance(destination, str) and destination else default)
         self.step_box.setChecked(bool(settings.get('step', True)))
@@ -1188,6 +1191,7 @@ class MainWindow(FramelessMainWindow):
                 'library_mode': self.library_mode('ad'),
                 'symbol_style': self.symbol_style_box.currentData(),
                 'navigation_collapsed': self.navigation_collapsed,
+                'welcome_about_seen': self.welcome_about_seen is True,
                 **self.export_targets,
                 **preferences.to_mapping()})
             return True
@@ -1292,12 +1296,14 @@ class MainWindow(FramelessMainWindow):
             self.web.page().runJavaScript('window.setAppearance && window.setAppearance(' + json.dumps(appearance) + ')')
 
     @traced('settings.open')
-    def open_settings(self):
+    def open_settings(self, initial_section=0):
         if self.settings_dialog is not None and not isValid(self.settings_dialog):
             self.settings_dialog = None
         if self.update_dialog is not None and not isValid(self.update_dialog):
             self.update_dialog = None
         if self.settings_dialog is not None and not self.settings_dialog._page_finished:
+            if initial_section:
+                self.settings_dialog.select_section(initial_section)
             self.settings_dialog.raise_()
             self.settings_dialog.activateWindow()
             return
@@ -1307,8 +1313,24 @@ class MainWindow(FramelessMainWindow):
                 self.update_dialog.deleteLater()
                 self.update_dialog = None
             self.settings_dialog.deleteLater()
-        self.settings_dialog = SettingsDialog(self.preferences, self.apply_preferences, self)
+        self.settings_dialog = SettingsDialog(self.preferences, self.apply_preferences, self, initial_section=initial_section)
         self.settings_dialog.show()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.settings_enabled and not self._welcome_checked:
+            self._welcome_checked = True
+            if not self.welcome_about_seen:
+                QTimer.singleShot(0, self.show_welcome_about)
+
+    def show_welcome_about(self):
+        if (not isValid(self) or not isValid(self.path_input) or self.close_when_finished
+                or self.welcome_about_seen):
+            return
+        self.welcome_about_seen = True
+        self.save_settings()
+        log_event('INFO', 'navigation.welcome_about_shown')
+        self.open_settings(initial_section=3)
 
     def input_changed(self):
         self.update_start_button()
@@ -1759,8 +1781,6 @@ class MainWindow(FramelessMainWindow):
     def set_running(self, running):
         self.batch_running = running
         self.symbol_style_box.setEnabled(not running)
-        if self.settings_dialog is not None:
-            self.settings_dialog.backup_panel.refresh_buttons()
         if self.favorites_dialog:
             self.favorites_dialog.set_import_enabled(not running)
         for widget in (self.input, self.clear_button, self.path_input, self.browse_button, self.queue_button, self.step_box, self.obj_box, self.pdf_box, self.schlib_box, self.pcblib_box):
@@ -2050,9 +2070,6 @@ class MainWindow(FramelessMainWindow):
             notify(self, ui_text('无法开始下载'), self.run_status.source_text(), severity='error')
 
     def _start_batch(self):
-        if self.settings_dialog is not None and self.settings_dialog.backup_panel.busy:
-            self.run_status.setText(ui_text('请等待备份操作完成后再开始导出。'))
-            return
         if self.batch_running or self.worker and self.worker.isRunning():
             return
         formats = self.selected_formats()
@@ -2118,9 +2135,6 @@ class MainWindow(FramelessMainWindow):
 
     def start_existing_library_import(self, values, dialog):
         if self.batch_running or self.worker and self.worker.isRunning():
-            return
-        if self.settings_dialog is not None and self.settings_dialog.backup_panel.busy:
-            dialog.status.setText(ui_text('请等待备份操作完成后再开始导出。'))
             return
         try:
             options = Options(data_directory() / 'downloads', (), append_mode=True, export_target=dialog.target, **values)
@@ -2828,7 +2842,7 @@ class MainWindow(FramelessMainWindow):
             if icon.isNull():
                 icon = QIcon(str(ROOT / 'assets' / 'app.ico'))
             self.tray_icon = QSystemTrayIcon(icon, self)
-            self.tray_icon.setToolTip(APP_NAME + ui_text(' · 右键显示菜单'))
+            self.tray_icon.setToolTip(APP_NAME + ui_text(' · 双击恢复，右键菜单'))
             self.tray_menu = QMenu(self)
             self.tray_menu.setObjectName('trayMenu')
             self.tray_show_action = self.tray_menu.addAction(ui_text('显示主窗口'))
@@ -2841,9 +2855,22 @@ class MainWindow(FramelessMainWindow):
             self.tray_menu.addSeparator()
             self.tray_quit_action = self.tray_menu.addAction(ui_text('退出程序'))
             self.tray_quit_action.triggered.connect(self.quit_from_tray)
+            self.tray_menu.aboutToShow.connect(self.refresh_tray_menu)
+            self.refresh_tray_menu()
             self.tray_icon.setContextMenu(self.tray_menu)
             self.tray_icon.activated.connect(self._tray_activated)
         return True
+
+    def refresh_tray_menu(self):
+        if self.tray_menu is None:
+            return
+        tokens = theme_manager().tokens
+        self.tray_show_action.setText(render(ui_text('显示主窗口')))
+        self.tray_show_action.setIcon(icon('window', tokens['accent_ink'], 16))
+        self.tray_settings_action.setText(render(ui_text('打开设置')))
+        self.tray_settings_action.setIcon(icon('settings', tokens['text'], 16))
+        self.tray_quit_action.setText(render(ui_text('退出程序')))
+        self.tray_quit_action.setIcon(icon('power', tokens['error'], 16))
 
     def remember_close_action(self, action):
         if action not in ('tray', 'exit') or self.preferences.close_action == action:
@@ -2864,7 +2891,7 @@ class MainWindow(FramelessMainWindow):
         self.tray_icon.show()
         if not self._tray_message_shown and QSystemTrayIcon.supportsMessages():
             self._tray_message_shown = True
-            self.tray_icon.showMessage(APP_NAME, ui_text('程序已最小化到系统托盘，单击或双击图标恢复窗口，右键可显示菜单。'),
+            self.tray_icon.showMessage(APP_NAME, ui_text('程序已最小化到系统托盘，双击图标恢复窗口，右键可显示菜单。'),
                                        QSystemTrayIcon.Information, 3000)
 
     def show_from_tray(self):
@@ -2885,6 +2912,7 @@ class MainWindow(FramelessMainWindow):
     def show_tray_menu(self):
         if self.tray_menu is None or self.tray_menu.isVisible():
             return
+        self.refresh_tray_menu()
         self.tray_menu.popup(QCursor.pos())
         log_event('DEBUG', 'window.tray_menu_opened')
 
@@ -2898,7 +2926,7 @@ class MainWindow(FramelessMainWindow):
     def _tray_activated(self, reason):
         if reason == QSystemTrayIcon.Context:
             QTimer.singleShot(0, self.show_tray_menu)
-        elif reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
+        elif reason == QSystemTrayIcon.DoubleClick:
             self.show_from_tray()
 
     def quit_from_tray(self):

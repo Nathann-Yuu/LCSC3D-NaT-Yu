@@ -1,5 +1,6 @@
 """Saved settings control real request routing and log output independently."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from dataclasses import replace
 import io
 import json
 import logging
@@ -308,6 +309,7 @@ class SettingsWindowTests(PreferencesTestCase):
         self.addCleanup(path.stop)
         self.window = main.MainWindow(settings_enabled=False)
         self.window.settings_enabled = True
+        self.window.welcome_about_seen = True
         self.window.show()
         self.app.processEvents()
 
@@ -322,6 +324,12 @@ class SettingsWindowTests(PreferencesTestCase):
         self.app.processEvents()
         self.assertTrue(dialog.isVisible())
         self.assertEqual(dialog.windowTitle(), '设置')
+        self.assertEqual([button.text() for button in dialog.section_buttons],
+                         ['外观与网络', '日志与诊断', '帮助', '关于与支持'])
+        self.assertFalse(hasattr(dialog, 'save_button'))
+        self.assertFalse(hasattr(dialog, 'cancel_button'))
+        self.assertTrue(dialog.pages.widget(0).isAncestorOf(dialog.store_proxy_combo))
+        self.assertTrue(dialog.pages.widget(0).isAncestorOf(dialog.update_proxy_combo))
         self.assertEqual([dialog.store_proxy_combo.itemText(i) for i in range(2)],
                          ['使用系统代理', '不使用系统代理'])
         self.assertEqual(dialog.store_proxy_combo.currentData(), 'system')
@@ -330,6 +338,29 @@ class SettingsWindowTests(PreferencesTestCase):
         self.window.open_settings()
         self.assertIs(self.window.settings_dialog, dialog)
 
+    def test_first_launch_opens_about_and_support_once(self):
+        self.window.settings_dialog = None
+        self.window.welcome_about_seen = False
+        self.window._welcome_checked = False
+        self.window.hide()
+        self.window.show()
+        wait_until(lambda: self.window.settings_dialog is not None and self.window.settings_dialog.isVisible(),
+                   message=lambda: f'settings_dialog={self.window.settings_dialog!r}')
+        self.app.processEvents()
+        dialog = self.window.settings_dialog
+        self.assertEqual(dialog.pages.currentIndex(), 3)
+        self.assertEqual(dialog.page_title.text(), '关于与支持')
+        self.assertTrue(dialog.section_buttons[3].isChecked())
+        saved = json.loads(self.settings_path.read_text(encoding='utf-8'))
+        self.assertIs(saved['welcome_about_seen'], True)
+        self.assertIn('navigation.welcome_about_shown', [row['event'] for row in self.log_entries()])
+        dialog.close()
+        self.app.processEvents()
+        self.window.hide()
+        self.window.show()
+        self.app.processEvents()
+        self.assertFalse(dialog.isVisible())
+
     def test_saved_preferences_are_live_and_restore_with_existing_download_settings(self):
         self.window.path_input.setText(str(self.folder / '元件目录'))
         self.window.obj_box.setChecked(True)
@@ -337,8 +368,7 @@ class SettingsWindowTests(PreferencesTestCase):
         dialog = self.window.settings_dialog
         dialog.store_proxy_combo.setCurrentIndex(1)
         dialog.log_level_combo.setCurrentIndex(dialog.log_level_combo.findData('WARNING'))
-        dialog.save_button.click()
-        self.assertFalse(dialog.isVisible())
+        self.assertTrue(dialog.isVisible())
         expected = Preferences(store_proxy='direct', update_proxy='system', log_level='WARNING')
         self.assertEqual(get_preferences(), expected)
         self.assertEqual(app_logging.LOGGER.level, logging.WARNING)
@@ -346,6 +376,8 @@ class SettingsWindowTests(PreferencesTestCase):
         self.assertTrue(saved['obj'])
         self.assertEqual(saved['destination'], str(self.folder / '元件目录'))
         self.assertEqual(Preferences.from_mapping(saved), expected)
+        dialog.close()
+        self.assertEqual(get_preferences(), expected)
         set_preferences(Preferences())
         self.window._restore_settings()
         self.assertEqual(get_preferences(), expected)
@@ -362,8 +394,7 @@ class SettingsWindowTests(PreferencesTestCase):
         self.assertEqual([dialog.close_action_combo.itemData(i) for i in range(dialog.close_action_combo.count())],
                          ['ask', 'tray', 'exit'])
         dialog.close_action_combo.setCurrentIndex(dialog.close_action_combo.findData('tray'))
-        dialog.save_button.click()
-        self.assertFalse(dialog.isVisible())
+        self.assertTrue(dialog.isVisible())
         self.assertEqual(get_preferences().close_action, 'tray')
         saved = json.loads(self.settings_path.read_text(encoding='utf-8'))
         self.assertEqual(saved['close_action'], 'tray')
@@ -374,19 +405,25 @@ class SettingsWindowTests(PreferencesTestCase):
         reopened = self.window.settings_dialog
         self.assertEqual(reopened.close_action_combo.currentData(), 'tray')
         reopened.close_action_combo.setCurrentIndex(reopened.close_action_combo.findData('ask'))
-        reopened.save_button.click()
         self.assertEqual(get_preferences().close_action, 'ask')
 
-    def test_cancelling_does_not_change_proxy_or_log_level(self):
+    def test_changes_apply_immediately_and_survive_closing_settings(self):
         self.window.settings_button.click()
         dialog = self.window.settings_dialog
         dialog.store_proxy_combo.setCurrentIndex(1)
         dialog.update_proxy_combo.setCurrentIndex(1)
-        dialog.log_level_combo.setCurrentIndex(4)
-        dialog.cancel_button.click()
-        self.assertEqual(get_preferences(), Preferences())
-        self.assertEqual(app_logging.LOGGER.level, logging.DEBUG)
-        self.assertFalse(self.settings_path.exists())
+        dialog.log_level_combo.setCurrentIndex(dialog.log_level_combo.findData('ERROR'))
+        expected = Preferences(store_proxy='direct', update_proxy='direct', log_level='ERROR')
+        self.assertEqual(get_preferences(), expected)
+        self.assertEqual(app_logging.LOGGER.level, logging.ERROR)
+        saved = json.loads(self.settings_path.read_text(encoding='utf-8'))
+        self.assertEqual(Preferences.from_mapping(saved), expected)
+        dialog.close()
+        self.app.processEvents()
+        self.assertEqual(get_preferences(), expected)
+        self.assertEqual(self.window.preferences, expected)
+        self.window._restore_settings()
+        self.assertEqual(self.window.preferences, expected)
 
     def test_merge_preferences_persist_independently_and_lock_while_downloading(self):
         window = self.window
@@ -418,12 +455,11 @@ class SettingsWindowTests(PreferencesTestCase):
         self.assertFalse(window.merge_schlib_box.isEnabled())
         self.assertFalse(window.schlib_name_input.isEnabled())
 
-    def test_save_error_leaves_the_dialog_open_and_runtime_preferences_unchanged(self):
+    def test_save_error_leaves_settings_open_and_runtime_preferences_unchanged(self):
         self.window.settings_button.click()
         dialog = self.window.settings_dialog
-        dialog.store_proxy_combo.setCurrentIndex(1)
         with patch('lcsc3d.ui.main.write_settings', side_effect=PermissionError()):
-            dialog.save_button.click()
+            dialog.store_proxy_combo.setCurrentIndex(1)
         self.assertTrue(dialog.isVisible())
         self.assertIn('无法保存设置', dialog.status.text())
         self.assertEqual(get_preferences(), Preferences())
@@ -436,21 +472,20 @@ class SettingsWindowTests(PreferencesTestCase):
         before = dict(theme_manager().tokens)
         self.window.open_settings()
         dialog = self.window.settings_dialog
-        dialog.language_combo.setCurrentIndex(dialog.language_combo.findData('en_US'))
-        dialog.theme_mode_combo.setCurrentIndex(dialog.theme_mode_combo.findData('dark'))
-        dialog.accent_combo.setCurrentIndex(dialog.accent_combo.findData('#7c3aed'))
-        dialog.text_color_combo.setCurrentIndex(dialog.text_color_combo.findData('#ffffff'))
-        dialog.font_combo.setCurrentText('Segoe UI')
-        dialog.font_size_spin.setValue(24)
         with patch('lcsc3d.ui.main.write_settings', side_effect=PermissionError()):
-            dialog.save_button.click()
+            dialog.language_combo.setCurrentIndex(dialog.language_combo.findData('en_US'))
+            dialog.theme_mode_combo.setCurrentIndex(dialog.theme_mode_combo.findData('dark'))
+            dialog.accent_combo.setCurrentIndex(dialog.accent_combo.findData('#7c3aed'))
+            dialog.text_color_combo.setCurrentIndex(dialog.text_color_combo.findData('#ffffff'))
+            dialog.font_combo.setCurrentText('Segoe UI')
+            dialog.font_size_spin.setValue(24)
         self.assertTrue(dialog.isVisible())
         self.assertEqual(self.window.settings_button.text(), '设置')
         self.assertEqual(theme_manager().tokens, before)
         self.assertEqual(self.window.input.toPlainText(), 'C2040\nC20197')
         self.assertEqual(self.window.path_input.text(), 'F:/用户选择/模型')
 
-    def test_text_color_and_font_save_restore_and_reset_without_affecting_other_preferences(self):
+    def test_text_color_and_font_apply_live_restore_and_reset_without_affecting_other_preferences(self):
         from PySide6.QtGui import QColor
         from lcsc3d.ui.app_theme import theme_manager, effective_font_family
         from lcsc3d.core.app_settings import DEFAULT_FONT_FAMILY
@@ -472,9 +507,6 @@ class SettingsWindowTests(PreferencesTestCase):
         from PySide6.QtGui import QFont
         self.assertTrue(dialog.color_preview.font().styleStrategy() & QFont.PreferAntialias)
         self.assertEqual(dialog.color_preview.font().hintingPreference(), QFont.PreferNoHinting)
-        self.assertEqual(self.window.settings_button.font().pixelSize(), 12)
-        self.assertEqual(get_preferences(), Preferences())
-        dialog.save_button.click()
         saved = json.loads(self.settings_path.read_text(encoding='utf-8'))
         self.assertEqual(saved['accent_text_color'], '#fff1d6')
         self.assertEqual(saved['font_family'], family)
@@ -491,16 +523,14 @@ class SettingsWindowTests(PreferencesTestCase):
         dialog.text_color_combo.setCurrentIndex(dialog.text_color_combo.findData('auto'))
         dialog.reset_font_button.click()
         dialog.reset_size_button.click()
-        dialog.save_button.click()
         self.assertEqual(get_preferences().accent_text_color, 'auto')
         self.assertEqual(get_preferences().font_family, DEFAULT_FONT_FAMILY)
         self.assertEqual(self.window.settings_button.font().family(), effective_font_family(DEFAULT_FONT_FAMILY))
         self.assertEqual(get_preferences().font_size, 12)
 
-    def test_cancelled_text_picker_and_settings_do_not_change_live_font_or_color(self):
+    def test_rejected_text_picker_keeps_color_and_live_changes_persist_on_close(self):
         from PySide6.QtGui import QColor
         from lcsc3d.ui.app_theme import theme_manager
-        before = dict(theme_manager().tokens)
         self.window.open_settings()
         dialog = self.window.settings_dialog
         self.assertEqual(dialog.text_color_button.text(), '选择颜色…')
@@ -509,15 +539,22 @@ class SettingsWindowTests(PreferencesTestCase):
         self.assertFalse(dialog.color_page.isWindow())
         self.assertIs(dialog.color_page.parentWidget(), dialog)
         self.assertIs(dialog.color_page.window(), dialog)
+        dialog.color_page.setCurrentColor(QColor('#123456'))
         dialog.color_page.reject()
         self.assertEqual(dialog.text_color_combo.currentData(), 'auto')
+        self.assertEqual(get_preferences(), Preferences())
+        self.assertFalse(self.settings_path.exists())
         dialog.text_color_combo.setCurrentIndex(dialog.text_color_combo.findData('#ffffff'))
         dialog.font_combo.setCurrentText('Segoe UI')
         dialog.font_size_spin.setValue(24)
-        dialog.cancel_button.click()
-        self.assertEqual(get_preferences(), Preferences())
-        self.assertEqual(theme_manager().tokens, before)
-        self.assertFalse(self.settings_path.exists())
+        self.assertEqual(get_preferences().accent_text_color, '#ffffff')
+        self.assertEqual(get_preferences().font_family, 'Segoe UI')
+        self.assertEqual(get_preferences().font_size, 24)
+        self.assertEqual(theme_manager().tokens['on_accent'], '#ffffff')
+        dialog.close()
+        self.app.processEvents()
+        self.assertEqual(get_preferences().font_size, 24)
+        self.assertTrue(self.settings_path.exists())
 
     def test_font_popup_is_compact_scrollable_and_escape_preserves_selection(self):
         from PySide6.QtTest import QTest
@@ -550,7 +587,7 @@ class SettingsWindowTests(PreferencesTestCase):
         self.assertFalse(popup.isVisible())
         self.assertTrue(dialog.isVisible())
         self.assertEqual(combo.currentText(), family)
-        self.assertEqual(get_preferences(), Preferences())
+        self.assertEqual(get_preferences().font_family, family)
 
     def test_larger_font_reflows_existing_lists_and_preserves_checks(self):
         from dataclasses import replace
@@ -590,7 +627,6 @@ class SettingsWindowTests(PreferencesTestCase):
         self.assertEqual(self.window.table.item(1, main.DOWNLOAD_COLUMN).checkState(), Qt.Unchecked)
 
     def test_english_import_notices_use_operation_result_including_duplicate_and_invalid_input(self):
-        from dataclasses import replace
         from lcsc3d.core.i18n import set_language
         self.addCleanup(set_language, 'zh_CN')
         self.window.apply_preferences(replace(self.window.preferences, language='en_US'))
@@ -651,7 +687,7 @@ class SettingsWindowTests(PreferencesTestCase):
         self.assertIsNone(dialog.worker)
         self.assertIn('打包失败', dialog.status.text())
         self.assertTrue(dialog.package_log_button.isEnabled())
-        self.assertTrue(dialog.save_button.isEnabled())
+        self.assertTrue(dialog.store_proxy_combo.isEnabled())
 
     def test_closing_during_packaging_waits_for_the_worker(self):
         self.window.settings_button.click()

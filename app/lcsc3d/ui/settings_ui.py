@@ -17,7 +17,6 @@ from shiboken6 import isValid
 from lcsc3d.core.app_logging import (get_log_directory, log_event, record_error, logging_health,
                          contextual, new_context)
 from lcsc3d.services.log_support import package_logs, clear_logs
-from lcsc3d.ui.backup_ui import BackupPanel
 from lcsc3d.ui.branding import BrandLogo
 from lcsc3d.ui.anchored import AnchoredPanel
 from lcsc3d.core.assets import RESOURCE_ROOT
@@ -43,7 +42,7 @@ HELP_SECTIONS = (
              '预览区可切换 3D 模型、符号、封装、商品图片和数据手册：拖动旋转、滚轮缩放、右键平移；数据手册支持翻页、缩放、系统打开与保存。')),
     (ui_text('更新与诊断'),
      ui_text('启动时会后台检查新版本，也可在「关于与支持」中手动检查；便携 EXE 支持下载、SHA-256 校验并重启更新。<br>'
-             '「网络」可分别设置立创商城与检查更新的代理；「日志与诊断」可调整日志等级、打开日志目录、打包或清除日志。')),
+             '「外观与网络」可设置主题、界面字体、关闭窗口行为与代理；「日志与诊断」可调整日志等级、打开日志目录、打包或清除日志。')),
     (ui_text('来源与许可'),
      ui_text('模型来源：<a href="https://lceda.cn/">JLCEDA</a> / <a href="https://easyeda.com/">EasyEDA 官方库</a>；资源下载与本地 3D 预览由本项目实现。<br>'
              '软件基于 <a href="https://github.com/Travelerrrrrr/LCSC3D">Travelerrrrrr/LCSC3D</a>，遵循 AGPL-3.0-or-later；'
@@ -180,10 +179,8 @@ class SettingsHeader(QFrame):
 
 class SettingsDialog(QDialog):
     PAGE_META = (
-        ('外观', '主题、配色与界面字体'),
-        ('网络', '立创商城与更新检查的代理方式'),
+        ('外观与网络', '主题、配色、界面字体与代理方式'),
         ('日志与诊断', '日志等级与诊断文件'),
-        ('备份', '自动备份与恢复'),
         ('帮助', '快速上手与功能说明'),
         ('关于与支持', '版本、更新与项目反馈'),
     )
@@ -194,11 +191,14 @@ class SettingsDialog(QDialog):
         self._page_host = None
         self._page_finished = False
 
-    def __init__(self, preferences, save, parent):
+    def __init__(self, preferences, save, parent, initial_section=0):
         super().__init__(parent)
         self.save = save
         self.worker = None
         self._positioned = False
+        self._applying = False
+        self._save_error = False
+        self._preferences = Preferences.from_mapping(preferences.to_mapping())
         self.setWindowTitle(ui_text('设置'))
         self.setWindowModality(Qt.WindowModal)
         self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
@@ -246,9 +246,10 @@ class SettingsDialog(QDialog):
         self.section_buttons = []
         self.section_group = QButtonGroup(self)
         page_layouts = []
-        for index, (title, symbol) in enumerate(((ui_text('外观'), 'workspace'), (ui_text('网络'), 'store'),
-                                                 (ui_text('日志与诊断'), 'settings'), (ui_text('备份'), 'folder'),
-                                                 (ui_text('帮助'), 'help'), (ui_text('关于与支持'), 'info'))):
+        for index, (title, symbol) in enumerate(((ui_text('外观与网络'), 'workspace'),
+                                                 (ui_text('日志与诊断'), 'settings'),
+                                                 (ui_text('帮助'), 'help'),
+                                                 (ui_text('关于与支持'), 'info'))):
             button = IconButton(title, symbol, role='navButton')
             button.setCheckable(True)
             button.setChecked(index == 0)
@@ -294,22 +295,6 @@ class SettingsDialog(QDialog):
         self.status.setWordWrap(True)
         self.status.hide()
         content_layout.addWidget(self.status)
-        self.footer = QFrame()
-        self.footer.setObjectName('settingsFooter')
-        footer_layout = QHBoxLayout(self.footer)
-        footer_layout.setContentsMargins(0, 12, 0, 0)
-        footer_layout.setSpacing(10)
-        footer_layout.addStretch(1)
-        self.cancel_button = QPushButton(ui_text('取消'))
-        self.cancel_button.setAutoDefault(False)
-        self.cancel_button.clicked.connect(self.reject)
-        footer_layout.addWidget(self.cancel_button)
-        self.save_button = QPushButton(ui_text('保存'))
-        self.save_button.setObjectName('primary')
-        self.save_button.setDefault(True)
-        self.save_button.clicked.connect(self.save_preferences)
-        footer_layout.addWidget(self.save_button)
-        content_layout.addWidget(self.footer)
         body.addWidget(self.content_panel, 1)
         inner.addLayout(body, 1)
 
@@ -425,7 +410,7 @@ class SettingsDialog(QDialog):
         self.font_combo.currentTextChanged.connect(self.update_color_preview)
         self.font_size_spin.valueChanged.connect(self.update_color_preview)
         self.update_color_preview()
-        theme_hint = QLabel(ui_text('保存后立即生效。English 使用 LCSC 国际商城。'))
+        theme_hint = QLabel(ui_text('修改后立即生效。English 使用 LCSC 国际商城。'))
         theme_hint.setObjectName('muted')
         theme_hint.setWordWrap(True)
         preview_row = QHBoxLayout()
@@ -452,11 +437,11 @@ class SettingsDialog(QDialog):
         self.update_proxy_combo = self.proxy_combo(preferences.update_proxy)
         proxy_grid.addWidget(field(ui_text('立创商城'), self.store_proxy_combo), 0, 0)
         proxy_grid.addWidget(field(ui_text('检查更新'), self.update_proxy_combo), 0, 1)
-        hint = QLabel(ui_text('两项独立生效，保存后用于后续请求。'))
+        hint = QLabel(ui_text('两项独立生效，修改后用于后续请求。'))
         hint.setObjectName('muted')
         hint.setWordWrap(True)
         proxy_grid.addWidget(hint, 1, 0, 1, 2)
-        page_layouts[1].addWidget(proxy_group)
+        page_layouts[0].addWidget(proxy_group)
 
         log_group = QGroupBox(ui_text('日志'))
         log_grid = QGridLayout(log_group)
@@ -483,7 +468,7 @@ class SettingsDialog(QDialog):
             log_buttons.addWidget(button)
         log_buttons.addStretch(1)
         log_grid.addLayout(log_buttons, 1, 0, 1, 2)
-        page_layouts[2].addWidget(log_group)
+        page_layouts[1].addWidget(log_group)
 
         for title, content in HELP_SECTIONS:
             help_group = QGroupBox(title)
@@ -496,7 +481,7 @@ class SettingsDialog(QDialog):
             help_text.setOpenExternalLinks(True)
             help_text.setTextInteractionFlags(Qt.TextBrowserInteraction)
             help_layout.addWidget(help_text)
-            page_layouts[4].addWidget(help_group)
+            page_layouts[2].addWidget(help_group)
 
         update_group = QGroupBox(ui_text('软件更新'))
         update_layout = QHBoxLayout(update_group)
@@ -518,7 +503,7 @@ class SettingsDialog(QDialog):
         self.update_button.setToolTip(ui_text('使用已保存的更新代理设置检查新版本'))
         self.update_button.clicked.connect(parent.check_updates)
         update_layout.addWidget(self.update_button, 0, Qt.AlignVCenter)
-        page_layouts[5].addWidget(update_group)
+        page_layouts[3].addWidget(update_group)
 
         support_group = QGroupBox(ui_text('项目与支持'))
         support_layout = QHBoxLayout(support_group)
@@ -530,7 +515,7 @@ class SettingsDialog(QDialog):
         self.feedback_button = QPushButton(ui_text('问题反馈'))
         self.feedback_button.setToolTip(ui_text('在浏览器中打开问题反馈页面'))
         self.feedback_button.clicked.connect(self.open_issues)
-        self.sponsor_button = QPushButton(ui_text('赞助支持'))
+        self.sponsor_button = QPushButton(ui_text('帮作者喂点Token~'))
         self.sponsor_button.setToolTip(ui_text('悬浮或点击查看收款二维码'))
         self.sponsor_button.clicked.connect(self.toggle_sponsor_qr)
         self.sponsor_button.installEventFilter(self)
@@ -538,25 +523,38 @@ class SettingsDialog(QDialog):
             button.setAutoDefault(False)
             support_layout.addWidget(button)
         support_layout.addStretch(1)
-        page_layouts[5].addWidget(support_group)
+        page_layouts[3].addWidget(support_group)
         self.sponsor_popup = SponsorQrPopup(self.sponsor_button)
         credit = QLabel(APP_NAME + ' · AGPL-3.0 · Based on <a href="' + UPSTREAM_URL + '">Travelerrrrrr/LCSC3D</a>'
                         '<br>UI: <a href="https://github.com/UN-GCPDS/qt-material">UN-GCPDS / qt-material</a> · BSD-2-Clause')
         credit.setObjectName('muted')
         credit.setOpenExternalLinks(True)
         credit.setWordWrap(True)
-        page_layouts[5].addWidget(credit)
+        page_layouts[3].addWidget(credit)
 
-        self.backup_panel = BackupPanel(preferences, self)
-        page_layouts[3].addWidget(self.backup_panel)
         for page_layout in page_layouts:
             page_layout.addStretch(1)
 
         if logging_health():
             self.status.setText(ui_text('日志目前无法写入，请检查应用数据目录的权限或磁盘空间。'))
             self.status.show()
+        self._connect_live_preferences()
         self.pages.currentChanged.connect(self._page_changed)
         self._page_changed(0)
+        self.select_section(initial_section)
+
+    def select_section(self, index):
+        index = max(0, min(index, len(self.section_buttons) - 1))
+        self.section_buttons[index].setChecked(True)
+        self.pages.setCurrentIndex(index)
+
+    def _connect_live_preferences(self):
+        for signal in (self.language_combo.currentIndexChanged, self.theme_mode_combo.currentIndexChanged,
+                       self.accent_combo.currentIndexChanged, self.text_color_combo.currentIndexChanged,
+                       self.font_combo.currentIndexChanged, self.font_size_spin.valueChanged,
+                       self.close_action_combo.currentIndexChanged, self.store_proxy_combo.currentIndexChanged,
+                       self.update_proxy_combo.currentIndexChanged, self.log_level_combo.currentIndexChanged):
+            signal.connect(self.apply_live_preferences)
 
     def _page_changed(self, index):
         if hasattr(self, 'page_title'):
@@ -584,7 +582,7 @@ class SettingsDialog(QDialog):
         self.sponsor_popup.show_popup(pinned=True, trigger='click' if not self.sponsor_popup.isVisible() else 'pin')
 
     def _fit_window(self):
-        if not hasattr(self, 'footer'):
+        if not hasattr(self, 'content_panel'):
             return
         screen = self.screen() or QApplication.primaryScreen()
         limit = max(420, screen.availableGeometry().height() - 80)
@@ -653,7 +651,7 @@ class SettingsDialog(QDialog):
         self.color_preview.setStyleSheet(ui_message('background:{0};color:{1};font-size:{2}px;padding:7px;border-radius:6px;font-family:"{3}";',
                                                     value, text_color, self.font_size_spin.value(), family))
 
-        if hasattr(self, 'footer'):
+        if self._positioned:
             self._fit_window()
 
     def open_repository(self):
@@ -681,23 +679,39 @@ class SettingsDialog(QDialog):
         combo.setCurrentIndex(combo.findData(value))
         return combo
 
-    def save_preferences(self):
-        preferences = Preferences(store_proxy=self.store_proxy_combo.currentData(),
-                                  update_proxy=self.update_proxy_combo.currentData(),
-                                  log_level=self.log_level_combo.currentData(),
-                                  language=self.language_combo.currentData(),
-                                  theme_mode=self.theme_mode_combo.currentData(),
-                                  accent_color=self.accent_combo.currentData(),
-                                  accent_text_color=self.text_color_combo.currentData(),
-                                  font_family=self.font_combo.currentData() or DEFAULT_FONT_FAMILY,
-                                  font_size=self.font_size_spin.value(),
-                                  auto_backup=self.backup_panel.auto_box.isChecked(),
-                                  close_action=self.close_action_combo.currentData())
-        if self.save(preferences):
-            self.accept()
-        else:
-            self.status.setText(ui_text('无法保存设置，请检查本机应用数据目录的写入权限后重试。'))
-            self.status.show()
+    def current_preferences(self):
+        return Preferences(store_proxy=self.store_proxy_combo.currentData(),
+                           update_proxy=self.update_proxy_combo.currentData(),
+                           log_level=self.log_level_combo.currentData(),
+                           language=self.language_combo.currentData(),
+                           theme_mode=self.theme_mode_combo.currentData(),
+                           accent_color=self.accent_combo.currentData(),
+                           accent_text_color=self.text_color_combo.currentData(),
+                           font_family=self.font_combo.currentData() or DEFAULT_FONT_FAMILY,
+                           font_size=self.font_size_spin.value(),
+                           auto_backup=self._preferences.auto_backup,
+                           close_action=self.close_action_combo.currentData())
+
+    def apply_live_preferences(self, *_):
+        if self._applying:
+            return
+        preferences = self.current_preferences()
+        if preferences == self._preferences:
+            return
+        self._applying = True
+        try:
+            saved = bool(self.save(preferences))
+        finally:
+            self._applying = False
+        if saved:
+            self._preferences = preferences
+            if self._save_error:
+                self._save_error = False
+                self.status.hide()
+            return
+        self._save_error = True
+        self.status.setText(ui_text('无法保存设置，请检查本机应用数据目录的写入权限后重试。'))
+        self.status.show()
 
     def open_log_directory(self):
         try:
@@ -724,13 +738,12 @@ class SettingsDialog(QDialog):
 
     def set_log_busy(self, busy):
         for widget in (self.package_log_button, self.clear_log_button, self.open_log_button,
-                       self.save_button, self.cancel_button, self.store_proxy_combo,
-                       self.update_proxy_combo, self.log_level_combo, self.language_combo,
-                       self.theme_mode_combo, self.accent_combo, self.color_button,
+                       self.store_proxy_combo, self.update_proxy_combo, self.log_level_combo,
+                       self.language_combo, self.theme_mode_combo, self.accent_combo, self.color_button,
                        self.text_color_combo, self.text_color_button, self.font_combo, self.reset_font_button,
-                       self.font_size_spin, self.reset_size_button, self.smaller_font_button, self.larger_font_button):
+                       self.font_size_spin, self.reset_size_button, self.smaller_font_button,
+                       self.larger_font_button, self.close_action_combo, self.sponsor_button):
             widget.setEnabled(not busy)
-        self.backup_panel.refresh_buttons()
 
     def finish_log_package(self):
         worker, self.worker = self.worker, None
@@ -790,6 +803,7 @@ class SettingsDialog(QDialog):
 
     def done(self, result):
         if self.worker is None:
+            self._page_finished = True
             super().done(result)
 
     def closeEvent(self, event):

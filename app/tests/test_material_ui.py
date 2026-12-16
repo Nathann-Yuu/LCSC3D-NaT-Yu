@@ -149,29 +149,32 @@ class MaterialUiTests(unittest.TestCase):
         self.assertEqual(page.level.sizeHint().height(), page.search.sizeHint().height())
         self.assertEqual(page.clear_button.sizeHint().height(), page.search.sizeHint().height())
 
-    def test_settings_categories_preserve_unsaved_edits_and_cancel(self):
+    def test_settings_categories_merge_appearance_network_and_apply_live(self):
         w = self.window
         w.settings_button.click()
         d = w.settings_dialog
         self.assertEqual([button.text() for button in d.section_buttons],
-                         ['外观', '网络', '日志与诊断', '备份', '帮助', '关于与支持'])
+                         ['外观与网络', '日志与诊断', '帮助', '关于与支持'])
+        self.assertFalse(hasattr(d, 'backup_panel'))
         d.font_size_spin.setValue(18)
         d.theme_mode_combo.setCurrentIndex(d.theme_mode_combo.findData('dark'))
-        d.section_buttons[1].click()
+        self.assertEqual(w.preferences.font_size, 18)
+        self.assertEqual(w.preferences.theme_mode, 'dark')
+        d.section_buttons[0].click()
+        self.assertTrue(d.font_combo.isVisible())
         self.assertTrue(d.store_proxy_combo.isVisible())
-        d.section_buttons[2].click()
+        self.assertTrue(d.update_proxy_combo.isVisible())
+        d.section_buttons[1].click()
         self.assertTrue(d.package_log_button.isVisible())
+        d.section_buttons[2].click()
+        self.assertTrue(d.pages.widget(2).isVisible())
         d.section_buttons[3].click()
-        self.assertTrue(d.backup_panel.isVisible())
-        d.section_buttons[4].click()
-        self.assertTrue(d.pages.widget(4).isVisible())
-        d.section_buttons[5].click()
         self.assertTrue(d.update_button.isVisible())
         d.section_buttons[0].click()
         self.assertEqual(d.font_size_spin.value(), 18)
-        self.assertTrue(d.font_combo.isVisible())
-        d.cancel_button.click()
-        self.assertEqual(w.preferences, Preferences())
+        d.close()
+        self.assertEqual(w.preferences.font_size, 18)
+        self.assertEqual(w.preferences.theme_mode, 'dark')
 
     def test_result_column_follows_the_table_right_edge_after_window_and_splitter_resize(self):
         w = self.window

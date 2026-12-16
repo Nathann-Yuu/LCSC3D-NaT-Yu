@@ -102,6 +102,15 @@ class OrderUiTests(unittest.TestCase):
 
     def test_order_opens_inside_same_region_and_only_explicit_details_opens_browser(self):
         panel = self.orders()
+        def centered(table, row, column):
+            item = table.item(row, column)
+            return int(item.textAlignment()) & int(Qt.AlignHorizontal_Mask) == int(Qt.AlignHCenter)
+        def centered_header(table, column):
+            item = table.horizontalHeaderItem(column)
+            return int(item.textAlignment()) & int(Qt.AlignHorizontal_Mask) == int(Qt.AlignHCenter)
+        for column in (0, 1, 3, 4, 5):
+            self.assertTrue(centered(panel.table, 0, column), column)
+            self.assertTrue(centered_header(panel.table, column), column)
         imported = []; self.dialog.import_requested.connect(imported.append)
         panel.keyword.setText('keep-filter')
         panel.table.setCurrentCell(0, 0)
@@ -112,6 +121,10 @@ class OrderUiTests(unittest.TestCase):
             self.assertEqual(panel.detail.parentWidget(), panel.content)
             self.assertFalse(panel.detail.isWindow())
             self.assertEqual(panel.detail.table.rowCount(), 2)
+            for column in (1, 4, 5, 6, 7):
+                self.assertTrue(centered(panel.detail.table, 0, column), column)
+                self.assertTrue(centered_header(panel.detail.table, column), column)
+            self.assertFalse(centered(panel.detail.table, 0, 2))
             self.assertIn('¥12.50', panel.detail.summary.text())
             self.assertEqual(panel.detail.table.item(0, 4).text(), '5 个')
             self.assertEqual(panel.detail.table.item(0, 6).text(), '¥7.50')

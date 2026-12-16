@@ -212,6 +212,9 @@ class WindowChromeTests(unittest.TestCase):
         self.assertIsNone(w.close_overlay)
         self.assertFalse(w.isVisible())
         self.assertIsNotNone(w.tray_icon)
+        w._tray_activated(main.QSystemTrayIcon.Trigger)
+        self.settle()
+        self.assertFalse(w.isVisible())
         w._tray_activated(main.QSystemTrayIcon.DoubleClick)
         self.settle()
         self.assertTrue(w.isVisible())
@@ -228,8 +231,13 @@ class WindowChromeTests(unittest.TestCase):
             self.assertFalse(w.isVisible())
             menu = w.tray_menu
             self.assertIsNotNone(menu)
+            self.assertEqual(menu.objectName(), 'trayMenu')
             labels = [action.text() for action in menu.actions() if not action.isSeparator()]
             self.assertEqual(labels, ['显示主窗口', '打开设置', '退出程序'])
+            self.assertTrue(all(not action.icon().isNull() for action in menu.actions() if not action.isSeparator()))
+            w._tray_activated(main.QSystemTrayIcon.Trigger)
+            self.settle()
+            self.assertFalse(w.isVisible())
             w._tray_activated(main.QSystemTrayIcon.Context)
             QTest.qWait(20)
             self.settle()

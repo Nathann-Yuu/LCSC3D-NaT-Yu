@@ -483,6 +483,10 @@ class OrdersPanel(QWidget):
         self.table.horizontalHeader().setToolTip('')
         for col, width in ((0, 190), (1, 175), (3, 120), (4, 115), (5, 110)):
             self.table.setColumnWidth(col, width)
+        for column in (0, 1, 3, 4, 5):
+            header_item = self.table.horizontalHeaderItem(column)
+            if header_item is not None:
+                header_item.setTextAlignment(Qt.AlignCenter)
         self.table.cellClicked.connect(self.open_row)
         self.table.cellActivated.connect(self.open_row)
         body.addWidget(self.table)
@@ -516,7 +520,7 @@ class OrdersPanel(QWidget):
         for index, row in enumerate(result['items']):
             for col, key in enumerate(('code', 'date', 'summary', 'total', 'status', 'payment')):
                 value = row['currency'] + row[key] if key == 'total' and row[key] else row[key] or '—'
-                table_cell(self.table, index, col, value, key == 'total', tooltip=(key == 'summary'))
+                table_cell(self.table, index, col, value, center=key != 'summary', tooltip=(key == 'summary'))
             self.table.item(index, 0).setData(Qt.UserRole, row)
         self.page, self.pages = result['page'], result['pages']
         self.loaded = True

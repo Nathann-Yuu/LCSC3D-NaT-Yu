@@ -29,11 +29,11 @@ Material UI 使用 `qt-material==2.17`，公共控件在 `app/lcsc3d/ui/ui_compo
 
 一体化标题栏位于 `app/lcsc3d/ui/window_chrome.py`。Windows 保留原生移动、缩放与系统菜单，仅替换标题栏绘制；原生命中测试使用物理坐标，Qt 控件使用逻辑坐标。修改窗口行为后运行 `test_window_chrome.py`，核对边角命中、按钮与拖动区分离、最大化工作区、还原尺寸、关闭事件与通知避让，并实测鼠标拖动和双击。`--self-test-material` 在实际 EXE 中验证最大化、最小化与还原后句柄和尺寸不变。
 
-`LCSC3D.exe --self-test-material <隔离目录>` 离线捕获明暗工作台、最小窗口/24px 英文界面、五个设置分类、微信扫码/账号密码/手机验证码三个空白登录页面、追加和帮助窗口，并验证官方符号/封装预览。提前把 `C2040_svgs.json` 和 `C20197_svgs.json` 放入该目录的 `fixtures/`，设置隔离的 `LOCALAPPDATA`。它不恢复会话、不发起账号请求、不访问商城网络，输出 `material-verification.json` 和 PNG。
+`LCSC3D.exe --self-test-material <隔离目录>` 离线捕获明暗工作台、最小窗口/24px 英文界面、四个设置分页、微信扫码/账号密码/手机验证码三个空白登录页面、追加和帮助窗口，并验证官方符号/封装预览。提前把 `C2040_svgs.json` 和 `C20197_svgs.json` 放入该目录的 `fixtures/`，设置隔离的 `LOCALAPPDATA`。它不恢复会话、不发起账号请求、不访问商城网络，输出 `material-verification.json` 和 PNG。
 
 新 Logo 原始素材位于 `app/assets/branding/`，`scripts/make_assets.py` 只将给定的 PNG/ICO 同步到应用入口，不重绘 Logo。侧栏和关于页使用 SVG；新用户默认浅色、品牌蓝 `#087AF5`，已保存的主题保留。
 
-备份逻辑位于 `app/lcsc3d/services/backups.py`，管理页位于 `app/lcsc3d/ui/backup_ui.py`；`auto_backup` 作为偏好设置保存。修改已有库/工程继续经 `commit_user_file` 校验原内容并按开关创建副本。恢复总是保留被覆盖内容，且执行前再次核对确认时的内容；清理只删除确认列表中的受管理备份。运行 `test_backups.py` 及库集成、设置、日志回归。`--self-test-backups <隔离目录>` 需要 `fixtures/C2040.json` 和全新的隔离 `LOCALAPPDATA`，在源码或真实 EXE 中验证新旧备份、两种库与工程恢复、持久化开关、损坏拒绝、确认/取消、清理与后续备份，并生成明暗及大字号截图。自测目录仅使用测试文件，不可指向用户真实备份。
+备份逻辑位于 `app/lcsc3d/services/backups.py`，设置窗口不再提供备份管理页；`auto_backup` 作为偏好设置保存。修改已有库/工程继续经 `commit_user_file` 校验原内容并按开关创建副本。恢复总是保留被覆盖内容，且执行前再次核对恢复计划中的目标内容；清理只删除明确列出的受管理备份。运行 `test_backups.py` 及库集成、设置、日志回归。`--self-test-backups <隔离目录>` 需要 `fixtures/C2040.json` 和全新的隔离 `LOCALAPPDATA`，在源码或真实 EXE 中验证新旧备份索引、两种库与工程恢复、损坏备份与过期目标拒绝、清理边界、自动备份开关及后续备份；自测目录仅使用测试文件，不可指向用户真实备份。
 
 `app/.venv/Scripts/python.exe scripts/verify_bundle.py --exe outputs/LCSC3D.exe --source-zip outputs/LCSC3D.zip` 逐一比较成品中的应用模块、界面资源、许可证和源码 ZIP，核对 Qt Material 模板和 SVG 已打包；不运行 EXE、不访问用户设置。
 
@@ -59,13 +59,13 @@ python scripts/finalize_delivery.py --test-count 965
 
 全套成品验收可使用 `python scripts/verify_release.py --exe outputs/LCSC3D.exe --verify-dir work/<本次验收目录>`。指定全新的验收目录可保留先前证据；传入固定交付入口时不会将 EXE 复制到自身。`python scripts/measure_ui_performance.py --output work/ui-performance.json` 用合成的 500 行购物车测量批量勾选和商品简介绘制，不访问真实账号。
 
-不发布 GitHub 也可以测试完整更新窗口：运行 `python scripts/local_update_test.py`，在自动打开的隔离副本中点击“设置 → 检查更新”→“下载并重启”。追加 `--auto` 自动点击并核对结果；`--scenario bad-checksum` 和 `--scenario no-update` 分别测试校验失败与没有新版。仅启动本机服务，不读取真实会话，不覆盖原始 EXE。完整入口、文件位置和自选候选包见 [本地更新测试](docs/本地更新测试.md)。该脚本只依赖标准库；测试服务仅绑定数字回环地址，不能扩大到局域网或外部更新源。
+不发布 GitHub 也可以测试完整更新窗口：运行 `python scripts/local_update_test.py`，在自动打开的隔离副本中点击“设置 → 关于与支持 → 检查更新”→“下载并重启”。追加 `--auto` 自动点击并核对结果；`--scenario bad-checksum` 和 `--scenario no-update` 分别测试校验失败与没有新版。仅启动本机服务，不读取真实会话，不覆盖原始 EXE。完整入口、文件位置和自选候选包见 [本地更新测试](docs/本地更新测试.md)。该脚本只依赖标准库；测试服务仅绑定数字回环地址，不能扩大到局域网或外部更新源。
 
 完整源码包为 `outputs/LCSC3D.zip`，包含应用、构建脚本、文档和许可证。`finalize_delivery.py` 核对成品、更新记录后重新打包源码，逐文件核对 ZIP，比较 EXE 内模块与工作区并生成 SHA-256。上例的测试数量需与实际测试结果一致。可用 `--output-dir`、`--portable-dir`、`--update-report` 和 `--store-dir` 指向独立发行准备目录；本地设置和离线商城记录可分别通过 `--settings-dir` 和 `--store-offline-dir` 提供，`--verification-date` 指定验证日期。即使使用版本子目录，也必须在任务结束前将验证后的最新 EXE、源码 ZIP、使用说明和校验和同步到 `outputs/` 根目录。每次有改动的任务完成后本地提交 Git，详见 [AGENTS.md](AGENTS.md)。
 
-`LCSC3D.exe --capture-docs <目录>` 从实际程序抓取完整的一体化窗口，包括工作台、四类设置、符号、封装、商城搜索、完整详情、商品原图、空白登录表单及 English 深色设置和国际商城。通知动画结束后再截图。此模式只访问公开商品资料，不读取用户保存会话，不发送短信或账号登录请求，不保存个人设置；须设置隔离的 `LOCALAPPDATA`，完成后输出截图和验证报告。
+`LCSC3D.exe --capture-docs <目录>` 从实际程序抓取完整的一体化窗口，包括工作台、四个设置分页、符号、封装、商城搜索、完整详情、商品原图、空白登录表单及 English 深色设置和国际商城。通知动画结束后再截图。此模式只访问公开商品资料，不读取用户保存会话，不发送短信或账号登录请求，不保存个人设置；须设置隔离的 `LOCALAPPDATA`，完成后输出截图和验证报告。
 
-`LCSC3D.exe --self-test-settings <目录>` 在隔离目录验证实际 EXE 的设置入口、两个默认系统代理选项、Debug 默认等级、独立保存与恢复、取消保留及日志等级过滤，并实际打包 ZIP、核对诊断内容、取消/确认清除和验证清除后继续记录，输出主窗口和设置截图。须提供隔离的 `LOCALAPPDATA`，它不访问用户保存会话或写入程序旁的正式配置。代理是否真正生效另由本地 HTTP 代理服务回归验证，不只检查下拉框文本。
+`LCSC3D.exe --self-test-settings <目录>` 在隔离目录验证实际 EXE 的设置入口、四个分页、默认系统代理选项、Debug 默认等级、选择即生效并持久化、首次启动打开「关于与支持」、日志等级过滤，并实际打包 ZIP、核对诊断内容、取消/确认清除和验证清除后继续记录，输出主窗口和设置截图。须提供隔离的 `LOCALAPPDATA`，它不访问用户保存会话或写入程序旁的正式配置。代理是否真正生效另由本地 HTTP 代理服务回归验证，不只检查下拉框文本。
 
 收藏导入 Demo 可在独立目录构建，避免覆盖正式版：
 

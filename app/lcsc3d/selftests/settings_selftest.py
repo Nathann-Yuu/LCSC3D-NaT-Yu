@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import sys
 import time
+import traceback
 import zipfile
 from dataclasses import replace
 
@@ -114,11 +115,9 @@ def start(window, destination):
             store.append_row(store.favorite_table, {'part': part, 'title': title, 'manufacturer': 'Sample', 'package': 'Sample'})
             store.append_row(store.search_table, {'part': part, 'title': title, 'manufacturer': 'Sample', 'package': 'Sample'})
         for table in (store.favorite_table, store.search_table):
-            table.item(1, 0).setCheckState(Qt.Checked)
-            # Block selection callbacks so the synthetic row does not request product details.
-            table.blockSignals(True)
-            table.selectRow(0)
-            table.blockSignals(False)
+            # Row selection is the checkbox source of truth; selection_changed is
+            # stubbed above so selecting a synthetic row makes no detail request.
+            table.selectRow(1)
         store.show()
         try:
             for size, mode in ((24, 'dark'), (10, 'light'), (18, 'dark')):
@@ -128,7 +127,9 @@ def start(window, destination):
                 table = store.favorite_table
                 assert table.font().pixelSize() == size
                 assert table.rowHeight(0) >= table.fontMetrics().height() + 10
-                assert table.item(1, 0).checkState() == Qt.Checked
+                assert table.item(1, 0).checkState() == Qt.Checked, (
+                        size, mode, table is store.favorite_table, table.item(1, 0).checkState(),
+                        table.item(1, 0).flags(), get_preferences())
                 if size == 18:
                     assert store.grab().save(str(destination / 'store-checkboxes-dark.png'))
                     for row in (0, 1, 2):
@@ -145,8 +146,8 @@ def start(window, destination):
                     assert window.grab().save(str(destination / 'main-font-size-dark.png'))
                     dialog.reset_size_button.click()
                     assert dialog.font_size_spin.value() == 12
-                    dialog.save_button.click()
                     assert get_preferences().font_size == 12
+                    dialog.close()
             report['font_size_range_and_reset_verified'] = True
             report['checkboxes_dark_mode_verified'] = True
             assert theme_manager().tokens['font_size'] == 12
@@ -205,7 +206,7 @@ def start(window, destination):
             assert b'verify_package' in Path(app_logging._crash_stream.name).read_bytes()
             report['crash_capture_after_clear_verified'] = True
         except Exception as exc:
-            finish(type(exc).__name__ + ': ' + str(exc))
+            finish(type(exc).__name__ + ': ' + str(exc) + '\n' + traceback.format_exc())
             return
         finish()
 
@@ -220,12 +221,12 @@ def start(window, destination):
             verify_font_popup(dialog, 'light')
             assert dialog.grab().save(str(destination / '设置.png'))
             assert window.grab().save(str(destination / '主窗口.png'))
-            dialog.section_buttons[4].click()
-            assert dialog.pages.widget(4).isVisible()
-            dialog.section_buttons[5].click()
+            dialog.section_buttons[2].click()
+            assert dialog.pages.widget(2).isVisible()
+            dialog.section_buttons[3].click()
             assert dialog.star_button.isVisible() and dialog.feedback_button.isVisible()
             assert dialog.sponsor_button.isVisible() and not hasattr(dialog, 'sponsorship_dialog')
-            assert dialog.sponsor_button.text() == '赞助支持'
+            assert dialog.sponsor_button.text() == '帮作者喂点Token~'
             dialog.sponsor_button.click()
             assert dialog.sponsor_popup.isVisible() and dialog.sponsor_popup.pinned
             assert dialog.sponsor_popup.parentWidget() is dialog
@@ -238,10 +239,11 @@ def start(window, destination):
             assert report['opened_issues'] == 'https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues'
             assert dialog.isVisible()
             assert dialog.store_proxy_combo.currentData() == 'direct'
-            assert get_preferences() == Preferences()
+            assert get_preferences().store_proxy == 'direct'
             dialog.store_proxy_combo.setCurrentIndex(0)
+            assert get_preferences().store_proxy == 'system'
             report['support_buttons_verified'] = True
-            report['support_preserves_unsaved_preferences'] = True
+            report['settings_apply_immediately'] = True
             from lcsc3d.ui.app_theme import theme_manager
             manager = theme_manager()
             dialog.section_buttons[0].click()
@@ -253,6 +255,7 @@ def start(window, destination):
             popup.setCurrentColor(QColor('#334455'))
             popup.accept()
             assert dialog.accent_combo.currentData() == '#334455'
+            assert get_preferences().accent_color == '#334455'
             report['custom_color_picker_verified'] = True
             dialog.text_color_button.click()
             popup = dialog.color_page
@@ -260,20 +263,13 @@ def start(window, destination):
             popup.setCurrentColor(QColor('#fff1d6'))
             popup.accept()
             assert dialog.text_color_combo.currentData() == '#fff1d6'
+            assert get_preferences().accent_text_color == '#fff1d6'
             dialog.font_combo.setCurrentText('Segoe UI')
             dialog.font_size_spin.setValue(18)
             assert dialog.color_preview.font().family() == dialog.font_combo.currentText()
             assert dialog.color_preview.font().pixelSize() == 18
-            assert window.settings_button.font().pixelSize() == 12
+            assert window.settings_button.font().pixelSize() == 18
             report['custom_text_color_picker_verified'] = True
-            dialog.language_combo.setCurrentIndex(dialog.language_combo.findData('en_US'))
-            dialog.theme_mode_combo.setCurrentIndex(dialog.theme_mode_combo.findData('dark'))
-            dialog.accent_combo.setCurrentIndex(dialog.accent_combo.findData('#7c3aed'))
-            dialog.cancel_button.click()
-            assert get_preferences() == Preferences()
-            assert manager.tokens['on_accent'] == '#000000'
-            window.settings_button.click()
-            dialog = window.settings_dialog
             dialog.language_combo.setCurrentIndex(dialog.language_combo.findData('en_US'))
             dialog.theme_mode_combo.setCurrentIndex(dialog.theme_mode_combo.findData('dark'))
             dialog.accent_combo.setCurrentIndex(dialog.accent_combo.findData('#7c3aed'))
@@ -281,7 +277,6 @@ def start(window, destination):
             dialog.font_combo.setCurrentText('Segoe UI')
             dialog.font_size_spin.setValue(18)
             chosen_font = dialog.font_combo.currentText()
-            dialog.save_button.click()
             assert manager.dark and manager.tokens['accent'] == '#7c3aed'
             assert manager.tokens['on_accent'] == manager.tokens['on_accent_hover'] == '#ffffff'
             assert window.start_button.palette().color(QPalette.ButtonText).name() == '#ffffff'
@@ -300,7 +295,7 @@ def start(window, destination):
             assert window.settings_button.font().family() == chosen_font
             assert window.settings_button.font().pixelSize() == 18
             report['font_and_text_color_persisted'] = True
-            report['font_size_persisted_and_cancelled'] = True
+            report['font_size_persisted_live'] = True
             window.current_preview = 'C2040'
             window.open_store()
             assert report['opened_storefront'] == 'https://www.lcsc.com/product-detail/C2040.html'
@@ -317,21 +312,21 @@ def start(window, destination):
             verify_font_popup(dialog, 'dark')
             assert dialog.grab().save(str(destination / 'settings-English-dark.png'))
             assert window.grab().save(str(destination / 'main-English-dark.png'))
-            dialog.cancel_button.click()
+            dialog.close()
             window.apply_preferences(replace(saved_theme, theme_mode='light', accent_color='#2563eb'))
             assert not manager.dark and manager.tokens['accent'] == '#2563eb'
             assert manager.tokens['on_accent'] == '#ffffff'
             window.settings_button.click()
             QApplication.processEvents()
             assert window.settings_dialog.grab().save(str(destination / 'settings-English-light.png'))
-            window.settings_dialog.cancel_button.click()
+            window.settings_dialog.close()
             window.apply_preferences(replace(saved_theme, language='zh_CN', theme_mode='light', accent_color='#168878'))
             assert manager.tokens['on_accent'] == '#ffffff'
             window.settings_button.click()
             QApplication.processEvents()
             assert window.settings_dialog.grab().save(str(destination / 'settings-text-font.png'))
             assert window.grab().save(str(destination / 'main-text-font.png'))
-            window.settings_dialog.cancel_button.click()
+            window.settings_dialog.close()
             window.apply_preferences(replace(saved_theme, theme_mode='system'))
             manager.system_changed(Qt.ColorScheme.Dark)
             assert manager.dark
@@ -346,7 +341,7 @@ def start(window, destination):
             report['qt_dialog_translations_loaded'] = True
             assert window.path_input.text() == original_path_text
             report['theme_language_roundtrip'] = report['system_theme_changes'] = True
-            report['international_store_routing'] = report['theme_saved_and_cancelled'] = True
+            report['international_store_routing'] = report['theme_applied_live'] = True
             window.settings_button.click()
             dialog = window.settings_dialog
             report['default_system_proxies'] = report['default_debug'] = True
@@ -362,9 +357,10 @@ def start(window, destination):
             window.lib_append_box.setChecked(True)
             dialog.store_proxy_combo.setCurrentIndex(1)
             dialog.log_level_combo.setCurrentIndex(dialog.log_level_combo.findData('ERROR'))
-            dialog.save_button.click()
             expected = Preferences(store_proxy='direct', update_proxy='system', log_level='ERROR')
             assert get_preferences() == expected
+            assert dialog.isVisible()
+            dialog.close()
             assert not dialog.isVisible()
             saved = json.loads(main.SETTINGS_PATH.read_text(encoding='utf-8'))
             assert Preferences.from_mapping(saved) == expected
@@ -400,9 +396,13 @@ def start(window, destination):
             assert dialog.log_level_combo.currentData() == 'ERROR'
             dialog.update_proxy_combo.setCurrentIndex(1)
             dialog.log_level_combo.setCurrentIndex(0)
-            dialog.cancel_button.click()
+            live = Preferences(store_proxy='direct', update_proxy='direct', log_level='DEBUG')
+            assert get_preferences() == live
+            dialog.update_proxy_combo.setCurrentIndex(0)
+            dialog.log_level_combo.setCurrentIndex(dialog.log_level_combo.findData('ERROR'))
             assert get_preferences() == expected
-            report['cancel_preserves_preferences'] = True
+            dialog.close()
+            report['live_preferences_updated'] = True
             from lcsc3d.core.app_paths import data_directory
             local_settings = data_directory() / 'LCSC3D-settings.json'
             main.SETTINGS_PATH = local_settings
@@ -422,12 +422,12 @@ def start(window, destination):
                 (get_log_directory() / name).write_text('synthetic diagnostic\n', encoding='utf-8')
             window.settings_button.click()
             dialog = window.settings_dialog
-            dialog.section_buttons[2].click()
+            dialog.section_buttons[1].click()
             assert dialog.package_log_button.isVisible() and dialog.clear_log_button.isVisible()
             dialog.package_log_button.click()
             assert not dialog.clear_log_button.isEnabled()
             QTimer.singleShot(25, lambda: verify_package(time.monotonic() + 15))
         except Exception as exc:
-            finish(type(exc).__name__ + ': ' + str(exc))
+            finish(type(exc).__name__ + ': ' + str(exc) + '\n' + traceback.format_exc())
 
     QTimer.singleShot(200, check)

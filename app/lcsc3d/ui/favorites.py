@@ -533,7 +533,7 @@ class FavoritesDialog(CommerceActions, QDialog):
         self.image_label.setFixedSize(168, 168)
         self.image_label.setAlignment(Qt.AlignCenter)
         self.image_label.setObjectName('productImage')
-        image_layout.addWidget(self.image_label)
+        image_layout.addWidget(self.image_label, 0, Qt.AlignHCenter)
         self.gallery_button = QPushButton(ui_text('查看商品原图'))
         self.gallery_button.setObjectName('compactButton')
         self.gallery_button.clicked.connect(self.open_gallery)
@@ -623,6 +623,7 @@ class FavoritesDialog(CommerceActions, QDialog):
         self.detail_hint = plain_label(ui_text('资料来自立创商城。'), 'muted')
         detail.addWidget(self.detail_hint)
         splitter.addWidget(inspector)
+        self.inspector.installEventFilter(self)
         splitter.setSizes([1000, 560])
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
@@ -668,6 +669,17 @@ class FavoritesDialog(CommerceActions, QDialog):
 
         # A download can begin before the deferred storefront is first opened.
         self.set_import_enabled(self.import_enabled)
+
+    def eventFilter(self, watched, event):
+        if watched is self.inspector and event.type() == QEvent.Resize:
+            self.update_detail_image_size()
+        return super().eventFilter(watched, event)
+
+    def update_detail_image_size(self):
+        width = max(0, self.inspector.width() - 48)
+        size = max(168, min(320, round(width * 0.42)))
+        if self.image_label.width() != size or self.image_label.height() != size:
+            self.image_label.setFixedSize(size, size)
 
     def setup_hover_preview(self):
         if self.hover_controllers:

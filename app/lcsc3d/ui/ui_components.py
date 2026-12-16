@@ -114,6 +114,8 @@ ICON_PATHS = {
     'settings': '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>',
     'help': '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4m0 3v.5"/>',
     'info': '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-9v.5"/>',
+    'window': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>',
+    'power': '<path d="M12 3v9"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/>',
     'user': '<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
     'folder': '<path d="M3 6h6l2 2h10v12H3V6Zm0 4h18"/>',
     'download': '<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',
