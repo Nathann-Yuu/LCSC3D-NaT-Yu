@@ -160,23 +160,39 @@ class ExperienceUiTests(unittest.TestCase):
                 self.assertIsNone(table.cellWidget(0, table.stock_column))
             self.assertFalse(table.grab().isNull())
 
-    def test_product_summary_tooltip_is_fixed_width_and_grows_with_long_descriptions(self):
-        from PySide6.QtWidgets import QLabel
-        from lcsc3d.ui.product_summary import summary_tooltip, SUMMARY_TOOLTIP_WIDTH
-        short = summary_tooltip(dict(title='RP2040', description='短简介'))
-        long = summary_tooltip(dict(title='<RP2040>', description='很长的商品简介' * 300))
-        self.assertIn('width="' + str(SUMMARY_TOOLTIP_WIDTH) + '"', short)
-        self.assertIn('&lt;RP2040&gt;', long)
-        sizes = []
-        for html in (short, long):
-            label = QLabel()
-            label.setTextFormat(Qt.RichText)
-            label.setWordWrap(True)
-            label.setText(html)
-            sizes.append((label.sizeHint().width(), label.sizeHint().height()))
-            label.deleteLater()
-        self.assertEqual([width for width, _ in sizes], [SUMMARY_TOOLTIP_WIDTH, SUMMARY_TOOLTIP_WIDTH])
-        self.assertGreater(sizes[1][1], sizes[0][1] * 4)
+    def test_product_summary_popup_uses_adaptive_width_up_to_maximum_and_grows_in_height(self):
+        from lcsc3d.ui.product_summary import ProductSummaryPopup, SUMMARY_TOOLTIP_WIDTH
+        popup = ProductSummaryPopup()
+        short = popup.set_product(dict(title='RP2040', description='短简介'))
+        long = popup.set_product(dict(title='<RP2040>', description='很长的商品简介' * 300))
+        self.assertLess(short.width(), long.width())
+        self.assertEqual(long.width(), SUMMARY_TOOLTIP_WIDTH)
+        self.assertGreater(long.height(), short.height() * 4)
+        self.assertEqual(popup.title.text(), '<RP2040>')
+        self.assertTrue(popup.title.font().bold())
+        self.assertIn('border-radius', popup.styleSheet())
+        self.assertEqual(popup.title.textFormat(), Qt.PlainText)
+        popup.deleteLater()
+
+    def test_product_summary_hover_uses_styled_popup_instead_of_native_tooltip(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtGui import QHelpEvent
+        from lcsc3d.ui.commerce import native_table, table_cell
+        from lcsc3d.ui.product_summary import ProductSummaryDelegate
+        table = self.show(native_table(['', '商品编号', '商品 / 简介'], 2))
+        table.setRowCount(1)
+        item = table_cell(table, 0, 2, 'Part')
+        set_product_summary(item, dict(title='RP2040', description='本地测试简介', part='C2040'))
+        delegate = ProductSummaryDelegate(table)
+        option = QStyleOptionViewItem()
+        option.widget = table
+        event = QHelpEvent(QEvent.ToolTip, QPoint(5, 5), QPoint(80, 80))
+        self.assertTrue(delegate.helpEvent(event, table, option, table.model().index(0, 2)))
+        self.assertTrue(delegate.popup.isVisible())
+        self.assertEqual(delegate.popup.windowType(), Qt.ToolTip)
+        self.assertLessEqual(delegate.popup.card.width(), 520)
+        delegate.hide_popup()
+        self.assertFalse(delegate.popup.isVisible())
 
     def test_missing_description_and_stopped_status_translate_without_changing_product_text(self):
         set_language('en_US')
