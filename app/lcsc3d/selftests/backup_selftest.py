@@ -65,7 +65,7 @@ def start(window, destination):
     def settings_page():
         window.open_settings()
         settings = window.settings_dialog
-        settings.section_buttons[5].click()
+        settings.section_buttons[3].click()
         settle()
         wait(settings)
         return settings, settings.backup_panel

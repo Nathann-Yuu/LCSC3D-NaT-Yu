@@ -153,6 +153,8 @@ class MaterialUiTests(unittest.TestCase):
         w = self.window
         w.settings_button.click()
         d = w.settings_dialog
+        self.assertEqual([button.text() for button in d.section_buttons],
+                         ['外观', '网络', '日志与诊断', '备份', '帮助', '关于与支持'])
         d.font_size_spin.setValue(18)
         d.theme_mode_combo.setCurrentIndex(d.theme_mode_combo.findData('dark'))
         d.section_buttons[1].click()
@@ -160,8 +162,10 @@ class MaterialUiTests(unittest.TestCase):
         d.section_buttons[2].click()
         self.assertTrue(d.package_log_button.isVisible())
         d.section_buttons[3].click()
-        self.assertTrue(d.pages.widget(3).isVisible())
+        self.assertTrue(d.backup_panel.isVisible())
         d.section_buttons[4].click()
+        self.assertTrue(d.pages.widget(4).isVisible())
+        d.section_buttons[5].click()
         self.assertTrue(d.update_button.isVisible())
         d.section_buttons[0].click()
         self.assertEqual(d.font_size_spin.value(), 18)

@@ -218,6 +218,46 @@ class WindowChromeTests(unittest.TestCase):
         if w.tray_icon is not None:
             w.tray_icon.hide()
 
+    def test_tray_context_menu_supports_show_settings_and_quit(self):
+        w = self.window
+        with patch.object(main.QSystemTrayIcon, 'isSystemTrayAvailable', return_value=True), \
+                patch.object(main.QSystemTrayIcon, 'supportsMessages', return_value=False):
+            w.tray_icon = None
+            w.minimize_to_tray()
+            self.settle()
+            self.assertFalse(w.isVisible())
+            menu = w.tray_menu
+            self.assertIsNotNone(menu)
+            labels = [action.text() for action in menu.actions() if not action.isSeparator()]
+            self.assertEqual(labels, ['显示主窗口', '打开设置', '退出程序'])
+            w._tray_activated(main.QSystemTrayIcon.Context)
+            QTest.qWait(20)
+            self.settle()
+            self.assertTrue(menu.isVisible())
+            w.tray_settings_action.trigger()
+            self.settle()
+            self.assertFalse(menu.isVisible())
+            self.assertTrue(w.isVisible())
+            self.assertIsNotNone(w.settings_dialog)
+            self.assertTrue(w.settings_dialog.isVisible())
+            w.settings_dialog.reject()
+            self.settle()
+            w.minimize_to_tray()
+            self.settle()
+            self.assertFalse(w.isVisible())
+            w.tray_show_action.trigger()
+            self.settle()
+            self.assertTrue(w.isVisible())
+            w.minimize_to_tray()
+            self.settle()
+            with patch.object(w, 'request_close') as request:
+                w.tray_quit_action.trigger()
+                self.settle()
+                request.assert_called_once_with(from_tray=True)
+                self.assertTrue(w.isVisible())
+        if w.tray_icon is not None:
+            w.tray_icon.hide()
+
     def test_controls_remain_visible_on_pages_large_fonts_and_both_themes(self):
         w = self.window
         for mode, language, size in (('light', 'zh_CN', 13), ('dark', 'en_US', 24)):

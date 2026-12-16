@@ -14,7 +14,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal, QEvent
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QCursor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QMenu, QProgressBar, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget, QAbstractItemView)
 from lcsc3d.ui.localized_widgets import (QCheckBox, QComboBox, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem)
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
@@ -392,6 +392,7 @@ class MainWindow(FramelessMainWindow):
         self.tray_icon = None
         self.tray_menu = None
         self.tray_show_action = None
+        self.tray_settings_action = None
         self.tray_quit_action = None
         self._tray_message_shown = False
         self._setup_ui()
@@ -2827,11 +2828,18 @@ class MainWindow(FramelessMainWindow):
             if icon.isNull():
                 icon = QIcon(str(ROOT / 'assets' / 'app.ico'))
             self.tray_icon = QSystemTrayIcon(icon, self)
-            self.tray_icon.setToolTip(APP_NAME)
+            self.tray_icon.setToolTip(APP_NAME + ui_text(' · 右键显示菜单'))
             self.tray_menu = QMenu(self)
+            self.tray_menu.setObjectName('trayMenu')
             self.tray_show_action = self.tray_menu.addAction(ui_text('显示主窗口'))
+            show_font = self.tray_show_action.font()
+            show_font.setBold(True)
+            self.tray_show_action.setFont(show_font)
             self.tray_show_action.triggered.connect(self.show_from_tray)
-            self.tray_quit_action = self.tray_menu.addAction(ui_text('退出'))
+            self.tray_settings_action = self.tray_menu.addAction(ui_text('打开设置'))
+            self.tray_settings_action.triggered.connect(self.open_settings_from_tray)
+            self.tray_menu.addSeparator()
+            self.tray_quit_action = self.tray_menu.addAction(ui_text('退出程序'))
             self.tray_quit_action.triggered.connect(self.quit_from_tray)
             self.tray_icon.setContextMenu(self.tray_menu)
             self.tray_icon.activated.connect(self._tray_activated)
@@ -2856,10 +2864,12 @@ class MainWindow(FramelessMainWindow):
         self.tray_icon.show()
         if not self._tray_message_shown and QSystemTrayIcon.supportsMessages():
             self._tray_message_shown = True
-            self.tray_icon.showMessage(APP_NAME, ui_text('程序已最小化到系统托盘，双击图标可恢复窗口。'),
+            self.tray_icon.showMessage(APP_NAME, ui_text('程序已最小化到系统托盘，单击或双击图标恢复窗口，右键可显示菜单。'),
                                        QSystemTrayIcon.Information, 3000)
 
     def show_from_tray(self):
+        if self.tray_menu is not None and self.tray_menu.isVisible():
+            self.tray_menu.hide()
         if self.tray_icon is not None:
             self.tray_icon.hide()
         was_hidden = not self.isVisible()
@@ -2872,8 +2882,23 @@ class MainWindow(FramelessMainWindow):
         if was_hidden:
             log_event('INFO', 'window.restored_from_tray')
 
+    def show_tray_menu(self):
+        if self.tray_menu is None or self.tray_menu.isVisible():
+            return
+        self.tray_menu.popup(QCursor.pos())
+        log_event('DEBUG', 'window.tray_menu_opened')
+
+    def open_settings_from_tray(self):
+        was_hidden = not self.isVisible()
+        self.show_from_tray()
+        self.open_settings()
+        if was_hidden:
+            log_event('INFO', 'window.tray_settings_opened')
+
     def _tray_activated(self, reason):
-        if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
+        if reason == QSystemTrayIcon.Context:
+            QTimer.singleShot(0, self.show_tray_menu)
+        elif reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
             self.show_from_tray()
 
     def quit_from_tray(self):

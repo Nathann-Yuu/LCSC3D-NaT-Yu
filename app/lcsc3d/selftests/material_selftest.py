@@ -175,13 +175,13 @@ def start(window, folder):
             settings.show()
             settle()
             assert settings.isWindow() and settings.parentWidget() is window
-            for index, name in enumerate(('appearance', 'network', 'diagnostics', 'help', 'about', 'backups')):
+            for index, name in enumerate(('appearance', 'network', 'diagnostics', 'backups', 'help', 'about')):
                 settings.section_buttons[index].click()
                 capture(settings, 'settings-' + name, extra=(settings,))
             assert settings.star_button.text() == '⭐点个Star⭐'
             assert settings.feedback_button.text() == '问题反馈'
             assert settings.sponsor_button.text() == '赞助支持'
-            settings.section_buttons[4].click()
+            settings.section_buttons[5].click()
             settings.sponsor_button.click()
             assert settings.sponsor_popup.isVisible() and settings.sponsor_popup.pinned
             capture(settings, 'settings-sponsor', extra=(settings,))
@@ -215,7 +215,7 @@ def start(window, folder):
             assert settings.color_page.parentWidget() is settings and not settings.color_page.isWindow()
             capture(settings, 'color-picker', extra=(settings,))
             settings.color_page.reject()
-            settings.section_buttons[4].click()
+            settings.section_buttons[5].click()
             settings.reject()
             picker_root = destination / 'picker-files'
             for name in ('Models', 'Symbols', 'Footprints'):

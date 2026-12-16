@@ -183,9 +183,9 @@ class SettingsDialog(QDialog):
         ('外观', '主题、配色与界面字体'),
         ('网络', '立创商城与更新检查的代理方式'),
         ('日志与诊断', '日志等级与诊断文件'),
+        ('备份', '自动备份与恢复'),
         ('帮助', '快速上手与功能说明'),
         ('关于与支持', '版本、更新与项目反馈'),
-        ('备份', '自动备份与恢复'),
     )
 
     def initialize_page(self, owner):
@@ -247,9 +247,8 @@ class SettingsDialog(QDialog):
         self.section_group = QButtonGroup(self)
         page_layouts = []
         for index, (title, symbol) in enumerate(((ui_text('外观'), 'workspace'), (ui_text('网络'), 'store'),
-                                                 (ui_text('日志与诊断'), 'settings'), (ui_text('帮助'), 'help'),
-                                                 (ui_text('关于与支持'), 'info'),
-                                                 (ui_text('备份'), 'folder'))):
+                                                 (ui_text('日志与诊断'), 'settings'), (ui_text('备份'), 'folder'),
+                                                 (ui_text('帮助'), 'help'), (ui_text('关于与支持'), 'info'))):
             button = IconButton(title, symbol, role='navButton')
             button.setCheckable(True)
             button.setChecked(index == 0)
@@ -497,7 +496,7 @@ class SettingsDialog(QDialog):
             help_text.setOpenExternalLinks(True)
             help_text.setTextInteractionFlags(Qt.TextBrowserInteraction)
             help_layout.addWidget(help_text)
-            page_layouts[3].addWidget(help_group)
+            page_layouts[4].addWidget(help_group)
 
         update_group = QGroupBox(ui_text('软件更新'))
         update_layout = QHBoxLayout(update_group)
@@ -519,7 +518,7 @@ class SettingsDialog(QDialog):
         self.update_button.setToolTip(ui_text('使用已保存的更新代理设置检查新版本'))
         self.update_button.clicked.connect(parent.check_updates)
         update_layout.addWidget(self.update_button, 0, Qt.AlignVCenter)
-        page_layouts[4].addWidget(update_group)
+        page_layouts[5].addWidget(update_group)
 
         support_group = QGroupBox(ui_text('项目与支持'))
         support_layout = QHBoxLayout(support_group)
@@ -539,17 +538,17 @@ class SettingsDialog(QDialog):
             button.setAutoDefault(False)
             support_layout.addWidget(button)
         support_layout.addStretch(1)
-        page_layouts[4].addWidget(support_group)
+        page_layouts[5].addWidget(support_group)
         self.sponsor_popup = SponsorQrPopup(self.sponsor_button)
         credit = QLabel(APP_NAME + ' · AGPL-3.0 · Based on <a href="' + UPSTREAM_URL + '">Travelerrrrrr/LCSC3D</a>'
                         '<br>UI: <a href="https://github.com/UN-GCPDS/qt-material">UN-GCPDS / qt-material</a> · BSD-2-Clause')
         credit.setObjectName('muted')
         credit.setOpenExternalLinks(True)
         credit.setWordWrap(True)
-        page_layouts[4].addWidget(credit)
+        page_layouts[5].addWidget(credit)
 
         self.backup_panel = BackupPanel(preferences, self)
-        page_layouts[5].addWidget(self.backup_panel)
+        page_layouts[3].addWidget(self.backup_panel)
         for page_layout in page_layouts:
             page_layout.addStretch(1)
 

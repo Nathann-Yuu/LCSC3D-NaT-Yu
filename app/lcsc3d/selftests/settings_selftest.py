@@ -220,9 +220,9 @@ def start(window, destination):
             verify_font_popup(dialog, 'light')
             assert dialog.grab().save(str(destination / '设置.png'))
             assert window.grab().save(str(destination / '主窗口.png'))
-            dialog.section_buttons[3].click()
-            assert dialog.pages.widget(3).isVisible()
             dialog.section_buttons[4].click()
+            assert dialog.pages.widget(4).isVisible()
+            dialog.section_buttons[5].click()
             assert dialog.star_button.isVisible() and dialog.feedback_button.isVisible()
             assert dialog.sponsor_button.isVisible() and not hasattr(dialog, 'sponsorship_dialog')
             assert dialog.sponsor_button.text() == '赞助支持'
