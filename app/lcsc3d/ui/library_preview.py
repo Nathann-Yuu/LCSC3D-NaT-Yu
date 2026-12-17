@@ -89,9 +89,12 @@ def build_library_preview(data: dict, part: str = '') -> LibraryPreview:
 
 class SvgPreviewPage(WebViewPage):
     rendered = Signal(int, str, str)
+    scanDismissed = Signal()
 
     def javaScriptConsoleMessage(self, level, message, line, source):
-        if message.startswith('LCSC3D_SVG_STATE:'):
+        if message == 'LCSC3D_SCAN_DISMISSED:footprint':
+            self.scanDismissed.emit()
+        elif message.startswith('LCSC3D_SVG_STATE:'):
             try:
                 state = json.loads(message[len('LCSC3D_SVG_STATE:'):])
                 if state.get('status') == 'error':
@@ -109,6 +112,7 @@ class SvgPreviewPage(WebViewPage):
 class VectorPreviewView(WebViewWidget):
     """A local browser canvas that preserves the official SVG's CSS."""
     state = Signal(str, str)
+    scanDismissed = Signal()
 
     def __init__(self, background, parent=None, profile=None):
         super().__init__(parent)
@@ -127,6 +131,7 @@ class VectorPreviewView(WebViewWidget):
         self.setPage(page)
         page.setBackgroundColor(QColor(background))
         page.rendered.connect(self.on_rendered)
+        page.scanDismissed.connect(self.on_scan_dismissed)
         page.renderProcessTerminated.connect(self.on_render_process_terminated)
         self.loadFinished.connect(self.on_shell_loaded)
         self.setContextMenuPolicy(Qt.NoContextMenu)
@@ -150,6 +155,12 @@ class VectorPreviewView(WebViewWidget):
             self.set_state(status, message)
             if status == 'ready':
                 self._flush_scan()
+
+    def on_scan_dismissed(self):
+        self.scan_request = None
+        self.scan_result = None
+        self.scan_shown = False
+        self.scanDismissed.emit()
 
     def _run_scan_js(self, name, config):
         if not self.shell_ready:

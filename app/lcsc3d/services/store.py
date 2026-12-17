@@ -44,6 +44,8 @@ FAVORITES_URL = 'https://member.szlcsc.com/member/favorite.html'
 FAVORITES_API = 'https://member.szlcsc.com/member/favorite/v3'
 SEARCH_URL = 'https://pro.lceda.cn/api/szlcsc/eda/product/list'
 STORE_SEARCH_URL = 'https://so.szlcsc.com/query/product'
+CAD_COMPONENT_ENDPOINTS = ('https://lceda.cn/api/products/{part}/components',
+                           'https://easyeda.com/api/products/{part}/components')
 FAVORITE_STATE_URL = 'https://member.szlcsc.com/select/product/favorite/v2'
 FAVORITE_TOGGLE_URL = 'https://member.szlcsc.com/async/favorite/add/dynamic'
 FAVORITE_CANCEL_URL = 'https://member.szlcsc.com/async/favorite/cancel'
@@ -1170,25 +1172,77 @@ class StoreClient:
             raise detail_error
         return None
 
+    def _cad_component_data(self, part, cancelled=None):
+        for template in CAD_COMPONENT_ENDPOINTS:
+            check_cancelled(cancelled)
+            try:
+                raw, _ = self.session.request(template.format(part=part), cancelled=cancelled,
+                                              limit=8 * 1024 * 1024)
+                payload = json.loads(raw.decode('utf-8') if isinstance(raw, (bytes, bytearray)) else raw)
+            except Cancelled:
+                raise
+            except Exception as exc:
+                record_error(exc, 'catalog.datasheet_identity_failed', level='WARNING')
+                continue
+            if isinstance(payload, dict) and payload.get('success') and isinstance(payload.get('result'), dict):
+                return payload['result']
+        return None
+
+    def _cad_product_identity(self, part, cancelled=None):
+        """Official EDA component data carries the LCSC item id without storefront search."""
+        try:
+            data = self._cad_component_data(part, cancelled)
+        except Cancelled:
+            raise
+        except Exception as exc:
+            record_error(exc, 'catalog.datasheet_identity_failed', level='WARNING')
+            return ''
+        if not isinstance(data, dict):
+            return ''
+        for key in ('szlcsc', 'lcsc'):
+            commerce = data.get(key)
+            identity = product_id(commerce.get('id')) if isinstance(commerce, dict) else ''
+            if identity:
+                return identity
+        return ''
+
     @traced('catalog.pdf_detail', lambda self, part, *a, **kw: {'part': safe_part(part)}, level='INFO')
     def datasheet_product(self, part, cancelled=None):
         """Only the domestic storefront's authoritative datasheet category.
 
         A failed search/detail request is not evidence that a datasheet is absent.
-        Do not fall back to the EDA catalog, overseas search or manufacturer search.
+        Resolve the item id through the official EDA API first so storefront
+        search re-authentication or rate limits cannot block datasheets; fall
+        back to storefront search only when the EDA item id is unavailable. Do
+        not fall back to the EDA catalog, overseas search or manufacturer search
+        for the PDF itself.
         """
         if not PART.fullmatch(part):
             raise StoreError('请使用有效的立创 C 编号。')
-        found = next((row for row in self.search_page(part, cancelled=cancelled)['items']
-                      if row['part'] == part), None)
-        identity = product_id(found.get('product_id')) if found else ''
+        identity = self._cad_product_identity(part, cancelled)
+        source = 'eda' if identity else 'none'
+        found = None
+        search_error = None
         if not identity:
+            try:
+                found = next((row for row in self.search_page(part, cancelled=cancelled)['items']
+                              if row['part'] == part), None)
+            except StoreError as exc:
+                search_error = exc
+            identity = product_id(found.get('product_id')) if found else ''
+            if identity:
+                source = 'search'
+        log_event('DEBUG', 'catalog.datasheet_identity', part=safe_part(part),
+                  source=source, resolved=bool(identity))
+        if not identity:
+            if search_error is not None:
+                raise search_error
             raise StoreError('立创商城未找到对应器件，无法确认数据手册。')
         body, _ = self.session.request(f'https://item.szlcsc.com/{identity}.html', cancelled=cancelled)
         product = product_page(body, part)
         # Search metadata can fill an absent name/brand without supplying another source's PDF.
         for field in ('title', 'manufacturer'):
-            product[field] = product.get(field) or found.get(field, '')
+            product[field] = product.get(field) or (found.get(field, '') if found else '')
         return product
 
     @traced('favorites.check')

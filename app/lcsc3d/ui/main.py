@@ -56,7 +56,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.11.0'
+VERSION = '2.12.0'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -212,9 +212,12 @@ class ComponentInfoWorker(QThread):
 
 class PreviewPage(WebViewPage):
     state = Signal(int, str, str)
+    scanDismissed = Signal()
 
     def javaScriptConsoleMessage(self, level, message, line, source):
-        if message.startswith('LCSC3D_GRAPHICS:'):
+        if message == 'LCSC3D_SCAN_DISMISSED:3d':
+            self.scanDismissed.emit()
+        elif message.startswith('LCSC3D_GRAPHICS:'):
             try:
                 data = json.loads(message.removeprefix('LCSC3D_GRAPHICS:'))
                 with log_context(getattr(self, 'diagnostic_context', {})):
@@ -484,10 +487,18 @@ class MainWindow(FramelessMainWindow):
         self.footprint_pending = None
         self.footprint_scan_armed = ''
         self.footprint_scan_shown_for = ''
+        self.footprint_scan_dismissed_for = ''
+        self.footprint_scan_manual = False
         self.footprint_displayed_part = ''
         self.model_check_cache = OrderedDict()
         self.model_check_worker = None
         self.model_check_pending = None
+        self.model_scan_shown_for = ''
+        self.model_scan_dismissed_for = ''
+        self.model_scan_manual = False
+        self.model_scan_request = None
+        self.model_scan_result = None
+        self.model_scan_shown = False
         self.ai_review_worker = None
         self.pdf_worker = None
         self.pdf_pending = None
@@ -950,6 +961,10 @@ class MainWindow(FramelessMainWindow):
         self.table.setObjectName('downloadTable')
         self.table.setHorizontalHeaderLabels([ui_text('下载'), ui_text('器件编号'), ui_text('型号 / 模型'),
                                               ui_text('品牌'), ui_text('库存'), ui_text('单价'), ui_text('结果')])
+        for column in range(self.table.columnCount()):
+            header_item = self.table.horizontalHeaderItem(column)
+            if header_item is not None:
+                header_item.setTextAlignment(Qt.AlignCenter)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -1174,6 +1189,7 @@ class MainWindow(FramelessMainWindow):
         self.footprint_view = VectorPreviewView(FOOTPRINT_BACKGROUND, profile=self.web_profile)
         for view in (self.symbol_view, self.footprint_view):
             view.state.connect(lambda status, message, canvas=view: self.on_vector_preview_state(canvas, status, message))
+        self.footprint_view.scanDismissed.connect(self.dismiss_footprint_scan)
         self.preview_stack.addWidget(self.symbol_view)
         self.preview_stack.addWidget(self.footprint_view)
         self.preview_stack.setMinimumHeight(180)
@@ -1557,22 +1573,27 @@ class MainWindow(FramelessMainWindow):
                 check = QTableWidgetItem()
                 check.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
                 check.setCheckState(Qt.Checked)
+                check.setTextAlignment(Qt.AlignCenter)
                 check.setToolTip(ui_text('勾选后下载此器件；单击器件行可预览'))
                 self.table.setItem(row, DOWNLOAD_COLUMN, check)
-                self.table.setItem(row, PART_COLUMN, QTableWidgetItem(part))
+                part_item = QTableWidgetItem(part)
+                part_item.setTextAlignment(Qt.AlignCenter)
+                self.table.setItem(row, PART_COLUMN, part_item)
                 if part in titles:
                     self.component_info[part] = {'title': titles[part]}
                 info = self.component_info.get(part, {})
                 model_item = QTableWidgetItem(titles.get(part) or info.get('title') or info.get('model') or ui_text('查询中…'))
                 model_item.setToolTip(self.component_tooltip(info))
+                model_item.setTextAlignment(Qt.AlignCenter)
                 self.table.setItem(row, MODEL_COLUMN, model_item)
                 for column in (BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN):
                     cell = QTableWidgetItem('—')
-                    if column in (STOCK_COLUMN, PRICE_COLUMN):
-                        cell.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                    cell.setTextAlignment(Qt.AlignCenter)
                     self.table.setItem(row, column, cell)
                 self._update_metadata_items(row, info)
-                self.table.setItem(row, RESULT_COLUMN, QTableWidgetItem(ui_text('等待下载')))
+                result_item = QTableWidgetItem(ui_text('等待下载'))
+                result_item.setTextAlignment(Qt.AlignCenter)
+                self.table.setItem(row, RESULT_COLUMN, result_item)
         finally:
             self.table.blockSignals(False)
         self.ids.extend(parts)
@@ -1928,10 +1949,15 @@ class MainWindow(FramelessMainWindow):
         self.footprint_check_panel.setVisible(False)
         self.footprint_scan_armed = ''
         self.footprint_scan_shown_for = ''
+        self.footprint_scan_dismissed_for = ''
+        self.footprint_scan_manual = False
         self.footprint_displayed_part = ''
         self.footprint_view.stop_scan()
         self.model_check_panel.setVisible(False)
         self.model_check_pending = None
+        self.model_scan_dismissed_for = ''
+        self.model_scan_manual = False
+        self._reset_model_scan()
         if self.model_check_worker:
             self.model_check_worker.cancelled.set()
         self.ai_review_button.hide()
@@ -2544,6 +2570,7 @@ class MainWindow(FramelessMainWindow):
         self.web = WebViewWidget(self.preview_stack)
         page = PreviewPage(self.web_profile, self.web)
         page.state.connect(self.on_web_preview_state)
+        page.scanDismissed.connect(self.dismiss_model_scan)
         self.web.setPage(page)
         self.web.loadFinished.connect(self.on_viewer_page_loaded)
         page.renderProcessTerminated.connect(self.on_viewer_terminated)
@@ -2574,6 +2601,7 @@ class MainWindow(FramelessMainWindow):
         self.preview_legend.setVisible(mode == 'footprint')
         if mode != '3d':
             self.model_check_panel.setVisible(False)
+            self._reset_model_scan()
         if mode != 'footprint':
             self.footprint_check_panel.setVisible(False)
             self.footprint_scan_armed = ''
@@ -2622,11 +2650,13 @@ class MainWindow(FramelessMainWindow):
         self.symbol_unit_box.hide()
         self.set_preview_caption(part + ui_text(' · 3D 模型'))
         self.preview_stack.setCurrentWidget(self.web)
-        self.request_model_check(part, refresh=reload)
         if part == self.current_3d and self.viewer_started and not reload:
+            self.request_model_check(part, refresh=reload, manual=False)
             self.fit_button.setEnabled(self.web_state[0] == 'ready')
             self.on_preview_state(*self.web_state)
             return
+        self._reset_model_scan()
+        self.model_scan_dismissed_for = ''
         self.current_3d = part
         self.web_revision += 1
         self.web_model = None
@@ -2644,6 +2674,7 @@ class MainWindow(FramelessMainWindow):
         else:
             self.update_viewer_part()
         self.request_model_preview(part, self.web_revision, reload)
+        self.request_model_check(part, refresh=reload, manual=False)
 
     def update_viewer_part(self):
         if not self.viewer_ready or self.viewer_displayed_revision == self.web_revision:
@@ -2663,6 +2694,7 @@ class MainWindow(FramelessMainWindow):
         if ok and self.viewer_started:
             self.update_viewer_appearance()
             self.update_viewer_part()
+            self._flush_model_scan()
         elif self.viewer_started:
             self.on_web_preview_state(self.web_revision, 'error', ui_text('3D 画布加载失败，请重新加载'))
 
@@ -2835,8 +2867,12 @@ class MainWindow(FramelessMainWindow):
             self.library_cache.pop(part, None)
             self.footprint_cache.pop(part, None)
         if self.preview_mode == 'footprint':
+            if reload or self.footprint_displayed_part != part:
+                self.footprint_scan_dismissed_for = ''
             if reload:
                 self.footprint_scan_armed = part
+                self.footprint_scan_shown_for = ''
+                self.footprint_view.stop_scan()
             self.request_footprint_check(part)
         if part in self.library_cache:
             self.library_cache.move_to_end(part)
@@ -2927,6 +2963,8 @@ class MainWindow(FramelessMainWindow):
             self.footprint_displayed_part = ''
             self.footprint_view.stop_scan()
             return
+        if self.footprint_displayed_part and self.footprint_displayed_part != part:
+            self.footprint_scan_dismissed_for = ''
         self.footprint_displayed_part = part
         if self.footprint_scan_armed == part:
             entry = self.footprint_cache.get(part)
@@ -2939,8 +2977,18 @@ class MainWindow(FramelessMainWindow):
                 self._finish_footprint_scan(part, entry)
                 self.footprint_scan_armed = ''
         else:
-            self.footprint_scan_shown_for = ''
-            self.footprint_view.stop_scan()
+            entry = self.footprint_cache.get(part)
+            report = entry.get('report') if isinstance(entry, dict) else None
+            state = ('error' if entry and entry.get('error') else
+                     'error' if report and report.get('errors') else
+                     'warning' if report and report.get('warnings') else 'ok')
+            if (entry is not None and state in ('warning', 'error')
+                    and self.footprint_scan_dismissed_for != part):
+                if self.footprint_scan_shown_for != part:
+                    self._start_footprint_scan(part)
+                self._finish_footprint_scan(part, entry, persist=True)
+            elif self.footprint_scan_shown_for != part:
+                self.footprint_view.stop_scan()
 
     def on_vector_preview_state(self, view, status, message):
         if self.preview_mode not in ('symbol', 'footprint') or self.preview_stack.currentWidget() is not view:
@@ -2963,16 +3011,20 @@ class MainWindow(FramelessMainWindow):
             {'label': ui_text('IPC-7351 比对'), 'detail': ui_text('标称焊盘尺寸复核')},
         ]
 
-    def footprint_scan_payload(self, part, entry=None):
+    def footprint_scan_payload(self, part, entry=None, persist=False, manual=False):
         stages = self.footprint_scan_stages()
+        common = {'title': part, 'part': part, 'stages': stages, 'closeLabel': ui_text('关闭校对'),
+                  'manual': bool(manual)}
         if entry is None:
-            return {'title': part, 'state': 'scanning', 'stages': stages, 'metrics': [], 'findings': []}
+            return {**common, 'state': 'scanning', 'metrics': [], 'findings': [],
+                    'persist': bool(persist or manual)}
         report = entry.get('report') if isinstance(entry, dict) else None
         error = entry.get('error') if isinstance(entry, dict) else ''
         if error or not report:
             message = str(error) if error else ui_text('封装检查暂不可用')
-            return {'title': part, 'state': 'error', 'summary': ui_text('封装检查暂不可用'),
+            return {**common, 'state': 'error', 'summary': ui_text('封装检查暂不可用'),
                     'stages': stages, 'metrics': [],
+                    'persist': True,
                     'findings': [{'severity': 'error', 'message': message}]}
         findings = [item for item in (report.get('findings') or []) if item.get('severity') != 'info']
         errors, warnings = int(report.get('errors', 0)), int(report.get('warnings', 0))
@@ -2994,23 +3046,40 @@ class MainWindow(FramelessMainWindow):
         summary = str(report.get('summary') or '').strip()
         if not summary:
             summary = ui_text('封装检查通过') if state == 'ok' else ui_text('封装检查完成')
-        return {'title': part, 'state': state, 'summary': summary, 'stages': stages, 'metrics': metrics,
+        return {**common, 'state': state, 'summary': summary, 'stages': stages, 'metrics': metrics,
+                'persist': bool(persist or manual or state in ('warning', 'error')),
                 'findings': [{'severity': item.get('severity', 'warning'), 'message': str(item.get('message', ''))}
-                             for item in findings[:3]]}
+                             for item in findings[:6]]}
 
     def _start_footprint_scan(self, part):
         self.footprint_scan_shown_for = part
-        self.footprint_view.start_scan(self.footprint_scan_payload(part))
-        log_event('INFO', 'footprint.scan_started', part=safe_part(part))
+        self.footprint_view.start_scan(self.footprint_scan_payload(
+            part, persist=self.footprint_scan_manual, manual=self.footprint_scan_manual))
+        log_event('INFO', 'footprint.scan_started', part=safe_part(part),
+                  manual=bool(self.footprint_scan_manual))
 
-    def _finish_footprint_scan(self, part, entry):
-        payload = self.footprint_scan_payload(part, entry)
+    def _finish_footprint_scan(self, part, entry, persist=False):
+        payload = self.footprint_scan_payload(
+            part, entry, persist=persist, manual=self.footprint_scan_manual)
+        self.footprint_scan_shown_for = part
         self.footprint_view.update_scan(payload)
         log_event('INFO', 'footprint.scan_finished', part=safe_part(part), state=payload['state'],
-                  findings=len(payload.get('findings') or []))
+                  findings=len(payload.get('findings') or []), persisted=bool(payload.get('persist')))
 
-    def request_footprint_check(self, part):
-        if part in self.footprint_cache:
+    def dismiss_footprint_scan(self):
+        part = self.current_preview
+        self.footprint_scan_armed = ''
+        self.footprint_scan_shown_for = ''
+        if part:
+            self.footprint_scan_dismissed_for = part
+        log_event('INFO', 'footprint.scan_dismissed', part=safe_part(part))
+
+    def request_footprint_check(self, part, manual=False):
+        self.footprint_scan_manual = manual
+        if manual:
+            self.footprint_scan_dismissed_for = ''
+            self.footprint_cache.pop(part, None)
+        if part in self.footprint_cache and not manual:
             self.footprint_pending = None
             if self.footprint_scan_armed != part:
                 self.footprint_scan_armed = ''
@@ -3040,10 +3109,13 @@ class MainWindow(FramelessMainWindow):
         part = self.current_preview
         if not part or self.preview_mode != 'footprint':
             return
+        self.footprint_scan_dismissed_for = ''
+        self.footprint_scan_shown_for = ''
+        self.footprint_view.stop_scan()
         self.footprint_cache.pop(part, None)
         self.footprint_scan_armed = part
         log_event('INFO', 'footprint.check_requested', part=safe_part(part))
-        self.request_footprint_check(part)
+        self.request_footprint_check(part, manual=True)
 
     def footprint_check_loaded(self, part, report, error):
         worker = self.footprint_worker
@@ -3133,14 +3205,171 @@ class MainWindow(FramelessMainWindow):
             ui_text('使用已配置的 AI 服务解读封装检查结果') if configured
             else ui_text('请先在「设置 → AI 服务」中配置接口地址、模型和 API Key'))
 
-    def request_model_check(self, part, refresh=False):
+    def model_scan_stages(self):
+        return [
+            {'label': ui_text('读取元件数据'), 'detail': ui_text('解析封装与放置参数')},
+            {'label': ui_text('获取官方模型'), 'detail': ui_text('OBJ 网格与包络')},
+            {'label': ui_text('放置变换对齐'), 'detail': ui_text('锚点、位置与 ZXY 旋转')},
+            {'label': ui_text('尺寸与标称比对'), 'detail': ui_text('焊盘范围与 L/W/H 复核')},
+        ]
+
+    @staticmethod
+    def _model_mm(value):
+        text = f'{float(value):.2f}'.rstrip('0').rstrip('.')
+        return text if text not in ('', '-0') else '0'
+
+    def _model_entry_state(self, entry):
+        report = entry.get('report') if isinstance(entry, dict) else None
+        error = entry.get('error') if isinstance(entry, dict) else ''
+        if error or not report:
+            return 'error'
+        state = report.get('state')
+        if state in ('ok', 'warning', 'error'):
+            return state
+        return 'error' if report.get('errors') else 'warning' if report.get('warnings') else 'ok'
+
+    def model_scan_payload(self, part, entry=None, persist=False, manual=False):
+        stages = self.model_scan_stages()
+        common = {'title': part, 'part': part, 'stages': stages, 'closeLabel': ui_text('关闭校对'),
+                  'manual': bool(manual)}
+        if entry is None:
+            return {**common, 'state': 'scanning', 'metrics': [], 'findings': [], 'diagram': None,
+                    'persist': bool(persist or manual)}
+        report = entry.get('report') if isinstance(entry, dict) else None
+        error = entry.get('error') if isinstance(entry, dict) else ''
+        if error or not report:
+            message = str(error) if error else ui_text('3D 模型校对暂不可用')
+            return {**common, 'state': 'error', 'summary': ui_text('3D 模型校对暂不可用'),
+                    'stages': stages, 'metrics': [], 'persist': True, 'diagram': None,
+                    'findings': [{'severity': 'error', 'message': message, 'code': 'model_check_failed'}]}
+        findings = [item for item in (report.get('findings') or []) if item.get('severity') != 'info']
+        errors, warnings = int(report.get('errors', 0)), int(report.get('warnings', 0))
+        state = report.get('state') if report.get('state') in ('ok', 'warning', 'error') else (
+            'error' if errors else 'warning' if warnings else 'ok')
+        model_bounds = report.get('model_bounds')
+        placed = report.get('placed_bounds')
+        footprint = report.get('footprint_bounds')
+        nominal = report.get('nominal') if isinstance(report.get('nominal'), dict) else None
+        dims = placed or model_bounds
+        stages[0]['detail'] = str(report.get('model_name') or part)[:28]
+        stages[1]['detail'] = (ui_text('已获取模型包络')
+                               if model_bounds else ui_text('未获取到模型'))
+        stages[2]['detail'] = (ui_text('已按放置参数变换')
+                               if placed else ui_text('使用原始模型包络'))
+        if nominal:
+            stages[3]['detail'] = ui_text('标称 ') + ' · '.join(
+                f'{axis} {self._model_mm(value)}' for axis, value in nominal.items() if axis in ('L', 'W', 'H'))
+        elif footprint:
+            stages[3]['detail'] = ui_text('按焊盘范围复核')
+        else:
+            stages[3]['detail'] = ui_text('未提供标称尺寸')
+        metrics = []
+        if dims:
+            metrics.append({'label': ui_text('模型'),
+                            'value': f'{self._model_mm(dims[0])}×{self._model_mm(dims[1])} mm'})
+        if footprint:
+            fw, fh = float(footprint[2]) - float(footprint[0]), float(footprint[3]) - float(footprint[1])
+            metrics.append({'label': ui_text('焊盘'),
+                            'value': f'{self._model_mm(fw)}×{self._model_mm(fh)} mm'})
+        if nominal:
+            metrics.append({'label': ui_text('标称'), 'value': ' '.join(
+                f'{axis}{self._model_mm(value)}' for axis, value in nominal.items() if axis in ('L', 'W', 'H'))})
+        metrics.append({'label': ui_text('提醒'), 'value': str(len(findings))})
+        summary = str(report.get('summary') or '').strip()
+        if not summary:
+            summary = ui_text('3D 模型与封装几何范围相符') if state == 'ok' else ui_text('3D 模型校对完成')
+        diagram = {
+            'model': list(placed) if placed else list(model_bounds) if model_bounds else None,
+            'model_bounds': list(model_bounds) if model_bounds else None,
+            'footprint': list(footprint) if footprint else None,
+            'nominal': nominal or {},
+            'codes': [str(item.get('code') or '') for item in findings],
+        }
+        return {**common, 'state': state, 'summary': summary, 'stages': stages, 'metrics': metrics,
+                'persist': bool(persist or manual or state in ('warning', 'error')),
+                'findings': [{'severity': item.get('severity', 'warning'),
+                              'message': str(item.get('message', '')),
+                              'code': str(item.get('code') or '')} for item in findings[:6]],
+                'diagram': diagram}
+
+    def _run_model_scan_js(self, name, config):
+        if self.web is None:
+            return
+        self.web.page().runJavaScript(
+            f'window.{name} && window.{name}({json.dumps(config, ensure_ascii=False)})')
+
+    def _flush_model_scan(self):
+        if self.web is None or self.preview_mode != '3d' or not self.viewer_ready:
+            return
+        if self.model_scan_request is not None and not self.model_scan_shown:
+            self._run_model_scan_js('startModelScan', self.model_scan_request)
+            self.model_scan_shown = True
+            self.model_scan_shown_for = self.model_scan_request.get('part', '') or self.model_scan_shown_for
+        if self.model_scan_result is not None:
+            result, self.model_scan_result = self.model_scan_result, None
+            self.model_scan_shown_for = result.get('part', '') or self.model_scan_shown_for
+            self._run_model_scan_js('updateModelScan', result)
+
+    def _reset_model_scan(self):
+        had = (self.model_scan_request is not None or self.model_scan_result is not None
+               or self.model_scan_shown)
+        self.model_scan_request = None
+        self.model_scan_result = None
+        self.model_scan_shown = False
+        self.model_scan_shown_for = ''
+        if had and self.web is not None and self.viewer_ready:
+            self.web.page().runJavaScript('window.stopModelScan && window.stopModelScan()')
+
+    def _start_model_scan(self, part):
+        self.model_scan_request = self.model_scan_payload(
+            part, None, persist=self.model_scan_manual, manual=self.model_scan_manual)
+        self.model_scan_result = None
+        self.model_scan_shown = False
+        self.model_scan_shown_for = part
+        self._flush_model_scan()
+        log_event('INFO', 'model.scan_started', part=safe_part(part),
+                  manual=bool(self.model_scan_manual))
+
+    def _finish_model_scan(self, part, entry, manual=False):
+        payload = self.model_scan_payload(part, entry, persist=manual or self.model_scan_manual,
+                                          manual=manual)
+        self.model_scan_result = payload
+        self.model_scan_shown_for = part
+        self._flush_model_scan()
+        log_event('INFO', 'model.scan_finished', part=safe_part(part), state=payload['state'],
+                  findings=len(payload.get('findings') or []), manual=bool(manual),
+                  persisted=bool(payload.get('persist')))
+
+    def dismiss_model_scan(self):
+        part = self.current_preview
+        self.model_scan_request = None
+        self.model_scan_result = None
+        self.model_scan_shown = False
+        self.model_scan_shown_for = ''
+        if part:
+            self.model_scan_dismissed_for = part
+        log_event('INFO', 'model.scan_dismissed', part=safe_part(part))
+
+    def request_model_check(self, part, refresh=False, manual=False):
         if not part:
             return
+        if manual:
+            self.model_scan_dismissed_for = ''
+        self.model_scan_manual = manual
         if not refresh and part in self.model_check_cache:
             self.model_check_pending = None
+            entry = self.model_check_cache[part]
             self.update_model_check_ui(part)
+            state = self._model_entry_state(entry)
+            if (state in ('warning', 'error') and self.model_scan_dismissed_for != part
+                    and self.model_scan_shown_for != part):
+                self.model_scan_request = None
+                self.model_scan_result = self.model_scan_payload(part, entry, persist=True)
+                self.model_scan_shown = False
+                self._flush_model_scan()
+                log_event('INFO', 'model.scan_restored', part=safe_part(part), state=state)
             return
-        self.model_check_pending = (part, refresh)
+        self.model_check_pending = (part, refresh, manual)
         self.update_model_check_ui(part)
         worker = self.model_check_worker
         if worker is not None and not worker.cancelled.is_set():
@@ -3150,9 +3379,10 @@ class MainWindow(FramelessMainWindow):
         # A cancelled worker is still finishing; the pending request restarts when it ends.
         if worker is not None and worker.part == part and not refresh:
             return
-        self.start_model_check(part, refresh)
+        self.start_model_check(part, refresh, manual)
 
-    def start_model_check(self, part, refresh=False):
+    def start_model_check(self, part, refresh=False, manual=False):
+        self.model_scan_manual = manual
         with log_context(getattr(self, 'preview_diagnostic_context', {})):
             worker = ModelCheckWorker(part, refresh, self)
         self.model_check_worker = worker
@@ -3160,6 +3390,8 @@ class MainWindow(FramelessMainWindow):
         worker.finished.connect(self.model_check_finished)
         if part == self.current_preview and self.preview_mode == '3d':
             self.update_model_check_ui(part)
+            if self.model_scan_shown_for != part:
+                self._start_model_scan(part)
         worker.start()
 
     def model_check_loaded(self, part, report, error):
@@ -3172,6 +3404,10 @@ class MainWindow(FramelessMainWindow):
             self.model_check_cache.popitem(last=False)
         if self.preview_mode == '3d' and part == self.current_preview:
             self.update_model_check_ui(part)
+            pending = self.model_check_pending
+            manual = bool(pending[2]) if pending and pending[0] == part else self.model_scan_manual
+            if self.model_scan_shown_for == part or self.model_scan_request is not None:
+                self._finish_model_scan(part, self.model_check_cache[part], manual)
 
     def model_check_finished(self):
         worker, self.model_check_worker = self.model_check_worker, None
@@ -3182,7 +3418,7 @@ class MainWindow(FramelessMainWindow):
             return
         if pending and self.preview_mode == '3d' and pending[0] == self.current_preview:
             if pending[0] in self.model_check_cache and not pending[1]:
-                self.update_model_check_ui(pending[0])
+                self.request_model_check(pending[0], refresh=False, manual=bool(pending[2]))
             else:
                 self.start_model_check(*pending)
 
@@ -3190,9 +3426,12 @@ class MainWindow(FramelessMainWindow):
         part = self.current_preview
         if not part or self.preview_mode != '3d':
             return
+        self.model_scan_dismissed_for = ''
+        self.model_scan_shown_for = ''
         self.model_check_cache.pop(part, None)
+        self._reset_model_scan()
         log_event('INFO', 'model.check_requested', part=safe_part(part))
-        self.request_model_check(part, refresh=True)
+        self.request_model_check(part, refresh=True, manual=True)
 
     def update_model_check_ui(self, part, loading=False):
         if self.preview_mode != '3d' or not part:

@@ -249,6 +249,7 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
     zoom = next; draw();
   }, {passive:false});
   canvas.addEventListener('pointerdown', event => {
+    if (window.consumeFootprintScanPointer && window.consumeFootprintScanPointer(event)) { event.preventDefault(); return; }
     if (!box || event.button !== 0) return;
     autoFit = false; drag = {pointer:event.pointerId, x:event.clientX, y:event.clientY, box:{...box}};
     try { canvas.setPointerCapture(event.pointerId); } catch (e) {} canvas.classList.add('dragging'); event.preventDefault();
@@ -277,8 +278,14 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
   const scanLayer = document.getElementById('scanLayer');
   const scanCtx = scanLayer ? scanLayer.getContext('2d') : null;
   const SCAN_COLORS = {scanning:'#48d7ff', ok:'#34d399', warning:'#fbbf24', error:'#f87171'};
-  const SCAN_MIN_MS = 950, SCAN_HOLD_MS = 1600, SCAN_FADE_MS = 300;
+  const SCAN_MIN_MS = 950, SCAN_HOLD_MS = 1400, SCAN_FADE_MS = 300;
   let scan = null;
+  function fitScanText(ctx, text, maxWidth) {
+    let value = String(text == null ? '' : text);
+    if (ctx.measureText(value).width <= maxWidth) return value;
+    while (value.length > 1 && ctx.measureText(value + '…').width > maxWidth) value = value.slice(0, -1);
+    return value + '…';
+  }
   function scanPads() {
     if (!svg) return [];
     const rect = canvas.getBoundingClientRect(), pads = [];
@@ -301,11 +308,28 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
       scanLayer.style.display = 'none';
     }
   }
+  function dismissFootprintScan() {
+    if (!scan) return;
+    stopFootprintScan();
+    console.log('LCSC3D_SCAN_DISMISSED:footprint');
+  }
   window.stopFootprintScan = stopFootprintScan;
+  window.consumeFootprintScanPointer = event => {
+    if (!scan || !scan.persist || !scan.closeRect) return false;
+    const rect = canvas.getBoundingClientRect();
+    const x = event.clientX - rect.left, y = event.clientY - rect.top;
+    const hit = scan.closeRect;
+    if (x >= hit.x && x <= hit.x + hit.w && y >= hit.y && y <= hit.y + hit.h) {
+      dismissFootprintScan();
+      return true;
+    }
+    return false;
+  };
   function applyScanResult(config, now) {
     if (!scan) return;
     scan.config = {...scan.config, ...config};
     scan.state = config.state || 'ok';
+    if (config.persist !== undefined) scan.persist = !!config.persist;
     scan.resultAt = now;
     scan.pending = null;
   }
@@ -314,9 +338,10 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
     if (!scanLayer || !scanCtx || !svg) return;
     scanLayer.style.display = 'block';
     const readyNow = !!config.state && config.state !== 'scanning';
-    scan = {config:{stages:[], metrics:[], findings:[], title:'', ...config},
+    scan = {config:{stages:[], metrics:[], findings:[], title:'', closeLabel:'关闭校对', ...config},
             start:performance.now(), resultAt:readyNow ? performance.now() : 0,
-            pads:scanPads(), state:readyNow ? config.state : 'scanning', pending:null, raf:0};
+            persist:!!config.persist,
+            pads:scanPads(), state:readyNow ? config.state : 'scanning', pending:null, raf:0, closeRect:null};
     const frame = now => {
       if (!scan) return;
       if (scan.pending && now >= scan.pending.showAt) applyScanResult(scan.pending.config, now);
@@ -332,6 +357,7 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
     else scan.pending = {config, showAt:scan.start + SCAN_MIN_MS};
   };
   window.getFootprintScanState = () => scan ? ({active:true, state:scan.state, pending:!!scan.pending,
+      persist:!!scan.persist, hasClose:!!scan.closeRect, closeRect:scan.closeRect ? {...scan.closeRect} : null, findings:(scan.config.findings || []).length,
       stage:scan.config.stages.length, padCount:scan.pads.length, elapsed:performance.now()-scan.start}) : ({active:false});
   function roundRect(ctx, x, y, w, h, r) {
     ctx.beginPath();
@@ -352,7 +378,7 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
     const state = scan.resultAt ? scan.state : 'scanning';
     const color = SCAN_COLORS[state] || SCAN_COLORS.scanning;
     let alpha = 1;
-    if (scan.resultAt) {
+    if (scan.resultAt && !scan.persist) {
       const after = now - scan.resultAt;
       if (after > SCAN_HOLD_MS) alpha = Math.max(0, 1 - (after - SCAN_HOLD_MS) / SCAN_FADE_MS);
       if (after >= SCAN_HOLD_MS + SCAN_FADE_MS) { stopFootprintScan(); return; }
@@ -485,10 +511,11 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
       const age = now - scan.resultAt;
       const progress = Math.min(1, age / 260);
       const ease = 1 - Math.pow(1 - progress, 3);
-      const findings = (scan.config.findings || []).slice(0, 3);
-      const cardW = Math.min(360, W - 40);
+      const findings = (scan.config.findings || []).slice(0, 6);
+      const cardW = Math.min(400, W - 40);
       const cardH = 78 + findings.length * 20;
-      const x = (W - cardW) / 2, y = Math.max(54, (H - cardH) / 2);
+      const x = (W - cardW) / 2, y = Math.max(54, Math.min((H - cardH) / 2, H - cardH - 64));
+      scan.closeRect = null;
       // expanding confirmation ring
       const ringT = Math.min(1, age / 520);
       if (ringT < 1) {
@@ -513,14 +540,25 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
       else { ctx.moveTo(iconX - 5, iconY - 5); ctx.lineTo(iconX + 5, iconY + 5); ctx.moveTo(iconX + 5, iconY - 5); ctx.lineTo(iconX - 5, iconY + 5); }
       ctx.stroke();
       ctx.textAlign = 'left'; ctx.fillStyle = '#eefcff'; ctx.font = '600 13px ' + uiFont;
-      ctx.fillText(String(scan.config.summary || (state === 'ok' ? '封装检查通过' : '封装检查完成')).slice(0, 44), x + 58, y + 18);
+      const summaryMax = cardW - 58 - (scan.persist ? 106 : 24);
+      ctx.fillText(fitScanText(ctx, scan.config.summary || (state === 'ok' ? '封装检查通过' : '封装检查完成'), summaryMax), x + 58, y + 18);
       ctx.fillStyle = 'rgba(180,225,242,0.72)'; ctx.font = '10px ' + mono;
-      ctx.fillText('CHECK COMPLETE // ' + String(scan.config.title || ''), x + 58, y + 38);
+      ctx.fillText(fitScanText(ctx, 'CHECK COMPLETE // ' + String(scan.config.title || ''), cardW - 84), x + 58, y + 38);
+      if (scan.persist) {
+        const cw = 88, ch = 22, bx = x + cardW - cw - 10, by = y + 10;
+        scan.closeRect = {x:bx, y:by, w:cw, h:ch};
+        ctx.fillStyle = 'rgba(6, 22, 36, 0.92)'; ctx.strokeStyle = color + 'aa'; ctx.lineWidth = 1;
+        roundRect(ctx, bx, by, cw, ch, 11); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(232, 251, 255, 0.94)'; ctx.font = '10px ' + uiFont;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('× ' + fitScanText(ctx, scan.config.closeLabel || '关闭校对', cw - 18), bx + cw / 2, by + ch / 2 + 0.5);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      }
       findings.forEach((finding, index) => {
         const tone = finding.severity === 'error' ? '#f87171' : finding.severity === 'warning' ? '#fbbf24' : '#7dd3fc';
         ctx.fillStyle = tone; ctx.fillRect(x + 22, y + 58 + index * 20, 3, 10);
         ctx.fillStyle = 'rgba(225,244,252,0.86)'; ctx.font = '10px ' + uiFont;
-        ctx.fillText(String(finding.message || '').slice(0, 44), x + 32, y + 58 + index * 20);
+        ctx.fillText(fitScanText(ctx, finding.message || '', cardW - 54), x + 32, y + 58 + index * 20);
       });
       ctx.restore();
     }

@@ -230,13 +230,39 @@ class PDFTests(unittest.TestCase):
         client = StoreClient()
         record = dict(productCode='C2040', productId='1', productModel='MODEL', brandName='BRAND',
                       fileTypeVOList=[dict(fileType='certification_data_property',detailVOList=[dict(fileUrl='https://example.com/rohs.pdf')])])
-        with patch.object(client, 'search_page', return_value={'items':[dict(part='C2040',product_id='1')]}), \
+        with patch.object(client, '_cad_product_identity', return_value='1'), \
+                patch.object(client, 'search_page') as search, \
                 patch.object(client.session, 'request', return_value=(page(record), 'https://item.szlcsc.com/1.html')), \
                 patch.object(client, '_catalog_search') as eda:
             product = client.datasheet_product('C2040')
+        search.assert_not_called()
         eda.assert_not_called()
         self.assertEqual(product['datasheets'], [])
         self.assertEqual((product['title'],product['manufacturer']), ('MODEL','BRAND'))
+
+    def test_cad_identity_uses_official_eda_item_id_and_falls_back_quietly(self):
+        client = StoreClient()
+        def response(result):
+            return (json.dumps({'success': True, 'result': result}).encode('utf-8'), 'https://lceda.cn/api')
+        with patch.object(client.session, 'request', return_value=response({'lcsc': {'id': 778138}})):
+            self.assertEqual(client._cad_product_identity('C730183'), '778138')
+        with patch.object(client.session, 'request', return_value=response({'szlcsc': {'id': 42}})):
+            self.assertEqual(client._cad_product_identity('C730183'), '42')
+        with patch.object(client.session, 'request', side_effect=RuntimeError('network down')):
+            self.assertEqual(client._cad_product_identity('C730183'), '')
+
+    def test_rejected_search_still_resolves_official_datasheet_by_eda_item_id(self):
+        from lcsc3d.services.store import _SearchAuthRequired
+        client = StoreClient()
+        record = dict(productCode='C730183', productId='778138', productModel='STM32H743VGT6',
+                      brandName='ST', fileTypeVOList=[dict(fileType='pdf_property', detailVOList=[
+                          dict(fileUrl='/upload/public/pdf/source/a.pdf')])])
+        with patch.object(client, '_cad_product_identity', return_value='778138'), \
+                patch.object(client, 'search_page', side_effect=_SearchAuthRequired('rejected')), \
+                patch.object(client.session, 'request', return_value=(page(record), 'https://item.szlcsc.com/778138.html')) as request:
+            product = client.datasheet_product('C730183')
+        request.assert_called_once()
+        self.assertEqual(product['datasheets'], ['https://atta.szlcsc.com/upload/public/pdf/source/a.pdf'])
 
     def test_official_multiple_links_are_deduplicated(self):
         data = {'productRecord': {'fileTypeVOList': [{'fileType':'pdf_property', 'detailVOList':[

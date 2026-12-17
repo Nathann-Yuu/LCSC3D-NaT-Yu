@@ -456,6 +456,28 @@ class FootprintCheckUiTests(ServiceTestCase):
         with patch.object(view.page(), 'runJavaScript', side_effect=lambda script, *a: calls.append(script)):
             view.stop_scan()
         self.assertTrue(any('stopFootprintScan' in call for call in calls))
+        self.assertTrue(payload['persist'])
+        self.assertEqual(payload['closeLabel'], '关闭校对')
+        self.assertFalse(window.footprint_scan_payload('C5879483', {'report': self.report, 'error': ''})['persist'])
+        self.assertTrue(window.footprint_scan_payload(
+            'C5879483', {'report': self.report, 'error': ''}, manual=True)['persist'])
+        self.assertTrue(scanning['manual'] is False)
+        script = (Path(__file__).resolve().parents[1] / 'vector_viewer.html').read_text('utf-8')
+        for token in ('consumeFootprintScanPointer', 'scan.persist', 'LCSC3D_SCAN_DISMISSED:footprint',
+                      '关闭校对'):
+            self.assertIn(token, script)
+
+    def test_download_table_headers_and_cells_are_centered(self):
+        window = self.window
+        window._append_queue_rows(['C964146', 'C730183'])
+        for column in range(window.table.columnCount()):
+            header = window.table.horizontalHeaderItem(column)
+            self.assertTrue(int(header.textAlignment()) & int(Qt.AlignHCenter), column)
+        for row in range(window.table.rowCount()):
+            for column in range(window.table.columnCount()):
+                item = window.table.item(row, column)
+                self.assertIsNotNone(item, (row, column))
+                self.assertTrue(int(item.textAlignment()) & int(Qt.AlignHCenter), (row, column))
 
     def test_wheel_does_not_change_closed_combo_and_export_target_keeps_layout_height(self):
         from PySide6.QtCore import QPoint, QPointF

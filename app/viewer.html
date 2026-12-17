@@ -12,10 +12,12 @@
     #notice { position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:#64748b;font-size:14px;padding:32px;pointer-events:none; }
     #notice.hidden { display:none; }
     #hint { position:absolute;bottom:12px;left:14px;color:#788898;font-size:12px;pointer-events:none; }
+    #scanLayer { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; display:none; z-index:9; }
   </style>
 </head>
 <body>
   <canvas id="canvas" aria-label="3D 模型，可拖动旋转、滚轮缩放、右键平移"></canvas>
+  <canvas id="scanLayer" aria-hidden="true"></canvas>
   <div id="notice">正在获取 3D 模型…</div>
   <div id="hint">拖动旋转 · 滚轮缩放 · 右键平移 · 双击适应窗口</div>
   <script>
@@ -145,6 +147,7 @@
     }
     window.fitModel = () => { yaw=initialView.yaw; pitch=initialView.pitch; zoom=1; pan=[0,0]; draw(); };
     window.loadLcscPart = (part, token) => {
+      window.stopModelScan && window.stopModelScan();
       desired = {part,token}; count=0; draw();
       state('loading', '正在获取 ' + part + ' 的 3D 模型…');
       return true;
@@ -221,6 +224,9 @@
     window.getModelPreviewState = () => ({part:desired.part,token:desired.token,loaded:count>0,
       vertices:vertexCount,faces:faceCount,triangles:count/3,yaw,pitch,zoom,pan:[...pan]});
     canvas.addEventListener('pointerdown',event => {
+      if (window.consumeModelScanPointer && window.consumeModelScanPointer(event)) {
+        event.preventDefault(); return;
+      }
       dragging = {x:event.clientX,y:event.clientY,pan:event.button===2 || event.shiftKey};
       try { canvas.setPointerCapture(event.pointerId); } catch (e) {}
     });
@@ -240,6 +246,416 @@
       startupFailure = {message:'3D 渲染器已停止，请重新加载', diagnostic:'context_lost'};
       state('error',startupFailure.message,desired.token,startupFailure.diagnostic);
     });
+
+    // ---- deterministic 3D model check HUD (real report metrics, canvas overlay) ----
+    const modelScanLayer = document.getElementById('scanLayer');
+    const modelScanCtx = modelScanLayer ? modelScanLayer.getContext('2d') : null;
+    const MODEL_SCAN_COLORS = {scanning:'#48d7ff', ok:'#34d399', warning:'#fbbf24', error:'#f87171'};
+    const MODEL_SCAN_MIN_MS = 950, MODEL_SCAN_HOLD_MS = 1400, MODEL_SCAN_FADE_MS = 300;
+    let modelScan = null;
+    function fitModelScanText(ctx, text, maxWidth) {
+      let value = String(text == null ? '' : text);
+      if (ctx.measureText(value).width <= maxWidth) return value;
+      while (value.length > 1 && ctx.measureText(value + '…').width > maxWidth) value = value.slice(0, -1);
+      return value + '…';
+    }
+    function modelRoundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x+r, y); ctx.arcTo(x+w, y, x+w, y+h, r); ctx.arcTo(x+w, y+h, x, y+h, r);
+      ctx.arcTo(x, y+h, x, y, r); ctx.arcTo(x, y, x+w, y, r); ctx.closePath();
+    }
+    function stopModelScan() {
+      if (modelScan && modelScan.raf) cancelAnimationFrame(modelScan.raf);
+      modelScan = null;
+      if (modelScanLayer && modelScanCtx) {
+        modelScanCtx.setTransform(1,0,0,1,0,0);
+        modelScanCtx.clearRect(0,0,modelScanLayer.width,modelScanLayer.height);
+        modelScanLayer.style.display = 'none';
+      }
+    }
+    function dismissModelScan() {
+      if (!modelScan) return;
+      stopModelScan();
+      console.log('LCSC3D_SCAN_DISMISSED:3d');
+    }
+    window.stopModelScan = stopModelScan;
+    window.consumeModelScanPointer = event => {
+      if (!modelScan || !modelScan.persist || !modelScan.closeRect) return false;
+      const rect = canvas.getBoundingClientRect();
+      const x = event.clientX - rect.left, y = event.clientY - rect.top;
+      const hit = modelScan.closeRect;
+      if (x >= hit.x && x <= hit.x + hit.w && y >= hit.y && y <= hit.y + hit.h) {
+        dismissModelScan();
+        return true;
+      }
+      return false;
+    };
+    function applyModelScanResult(config, now) {
+      if (!modelScan) return;
+      modelScan.config = {...modelScan.config, ...config};
+      modelScan.state = config.state || 'ok';
+      if (config.persist !== undefined) modelScan.persist = !!config.persist;
+      modelScan.resultAt = now;
+      modelScan.pending = null;
+    }
+    window.startModelScan = (config={}) => {
+      stopModelScan();
+      if (!modelScanLayer || !modelScanCtx) return;
+      modelScanLayer.style.display = 'block';
+      const readyNow = !!config.state && config.state !== 'scanning';
+      modelScan = {config:{stages:[], metrics:[], findings:[], title:'', closeLabel:'关闭校对',
+                           diagram:null, ...config},
+                   start:performance.now(), resultAt:readyNow ? performance.now() : 0,
+                   persist:!!config.persist, state:readyNow ? config.state : 'scanning',
+                   pending:null, raf:0, closeRect:null};
+      const frame = now => {
+        if (!modelScan) return;
+        if (modelScan.pending && now >= modelScan.pending.showAt) applyModelScanResult(modelScan.pending.config, now);
+        drawModelScan(now);
+        if (modelScan) modelScan.raf = requestAnimationFrame(frame);
+      };
+      modelScan.raf = requestAnimationFrame(frame);
+    };
+    window.updateModelScan = (config={}) => {
+      if (!modelScan) { window.startModelScan(config); return; }
+      const now = performance.now();
+      if (now - modelScan.start >= MODEL_SCAN_MIN_MS) applyModelScanResult(config, now);
+      else modelScan.pending = {config, showAt:modelScan.start + MODEL_SCAN_MIN_MS};
+    };
+    window.getModelScanState = () => modelScan ? ({active:true, state:modelScan.state, pending:!!modelScan.pending,
+        persist:!!modelScan.persist, hasClose:!!modelScan.closeRect, closeRect:modelScan.closeRect ? {...modelScan.closeRect} : null, findings:(modelScan.config.findings || []).length,
+        stage:modelScan.config.stages.length, elapsed:performance.now()-modelScan.start}) : ({active:false});
+    function drawModelDiagram(ctx, x, y, w, h, diagram, state, color, findings, now, mono, uiFont) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(2, 12, 24, 0.74)'; ctx.strokeStyle = color + '66'; ctx.lineWidth = 1;
+      modelRoundRect(ctx, x, y, w, h, 8); ctx.fill(); ctx.stroke();
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.fillStyle = 'rgba(160,225,245,0.66)'; ctx.font = '8px ' + mono;
+      ctx.fillText('TOP VIEW', x + 8, y + 6);
+      ctx.fillStyle = '#5fe3ff'; ctx.fillText('PAD', x + w - 58, y + 6);
+      ctx.fillStyle = state === 'error' ? '#f87171' : state === 'warning' ? '#fbbf24' : color;
+      ctx.fillText('MODEL', x + w - 32, y + 6);
+      const pad = 10, top = 20, bottom = 16;
+      const ax = x + pad, ay = y + top;
+      const aw = Math.max(10, w - 2 * pad), ah = Math.max(10, h - top - bottom);
+      const codes = diagram.codes || [];
+      const hasOffset = codes.some(code => code === 'model_offset' || code === 'model_offset_no_overlap');
+      const noOverlap = codes.includes('model_offset_no_overlap');
+      const orientation = codes.includes('model_orientation');
+      const small = codes.includes('model_scale_small');
+      const large = codes.includes('model_scale_large');
+      const foot = diagram.footprint, model = diagram.model;
+      const fw = foot ? Math.max(1e-6, Math.abs(foot[2] - foot[0])) : 0;
+      const fh = foot ? Math.max(1e-6, Math.abs(foot[3] - foot[1])) : 0;
+      let mw = model ? Math.max(1e-6, Math.abs(model[0])) : 0;
+      let mh = model ? Math.max(1e-6, Math.abs(model[1])) : 0;
+      if (orientation && mw && mh) { const swap = mw; mw = mh; mh = swap; }
+      const combined = (fw || 0) + (mw || 0);
+      const maxExtent = hasOffset
+        ? Math.max(combined, fh, mh, 0.1) * (noOverlap ? 1.08 : 1.16)
+        : Math.max(fw, fh, mw, mh, 0.1);
+      const scale = Math.min(aw, ah) / maxExtent * 0.78;
+      const cx = ax + aw / 2, cy = ay + ah / 2;
+      const fW = fw * scale, fH = fh * scale;
+      let mW = mw * scale, mH = mh * scale;
+      if (small && model) { mW *= 0.86; mH *= 0.86; }
+      if (large && model) { mW *= 1.10; mH *= 1.10; }
+      mW = Math.max(5, mW); mH = Math.max(5, mH);
+      let mcx = cx, mcy = cy;
+      if (hasOffset && model) {
+        const shift = noOverlap ? (fW + mW) / 2 + 3 : (fW + mW) * 0.22;
+        mcx = cx + shift;
+        mcy = cy - (noOverlap ? 0 : mH * 0.08);
+      }
+      if (foot) {
+        ctx.setLineDash([4, 3]); ctx.strokeStyle = '#5fe3ff'; ctx.lineWidth = 1;
+        ctx.fillStyle = 'rgba(72, 215, 255, 0.10)';
+        ctx.fillRect(cx - fW / 2, cy - fH / 2, fW, fH);
+        ctx.strokeRect(cx - fW / 2, cy - fH / 2, fW, fH);
+        ctx.setLineDash([]);
+      }
+      if (model) {
+        const modelColor = state === 'error' ? '#f87171' : state === 'warning' ? '#fbbf24' : color;
+        const mx = mcx - mW / 2, my = mcy - mH / 2;
+        ctx.fillStyle = modelColor + '22'; ctx.strokeStyle = modelColor; ctx.lineWidth = 1.5;
+        ctx.fillRect(mx, my, mW, mH); ctx.strokeRect(mx, my, mW, mH);
+        if (hasOffset) {
+          ctx.strokeStyle = modelColor; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(mcx, mcy); ctx.stroke();
+          const angle = Math.atan2(mcy - cy, mcx - cx), head = 5;
+          ctx.beginPath(); ctx.moveTo(mcx, mcy);
+          ctx.lineTo(mcx - head * Math.cos(angle - 0.5), mcy - head * Math.sin(angle - 0.5));
+          ctx.moveTo(mcx, mcy);
+          ctx.lineTo(mcx - head * Math.cos(angle + 0.5), mcy - head * Math.sin(angle + 0.5));
+          ctx.stroke();
+        }
+        if (orientation) {
+          ctx.strokeStyle = modelColor; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.arc(mcx, mcy, Math.max(8, Math.min(mW, mH) * 0.32), -Math.PI * 0.75, -Math.PI * 0.1); ctx.stroke();
+          ctx.fillStyle = modelColor; ctx.font = '600 9px ' + mono;
+          ctx.fillText('90°', mcx + 4, mcy - Math.max(12, Math.min(mW, mH) * 0.38));
+        }
+      } else {
+        ctx.strokeStyle = '#f87171'; ctx.lineWidth = 1.2; ctx.setLineDash([3, 3]);
+        ctx.strokeRect(cx - 18, cy - 14, 36, 28); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.moveTo(cx - 9, cy - 7); ctx.lineTo(cx + 9, cy + 7);
+        ctx.moveTo(cx + 9, cy - 7); ctx.lineTo(cx - 9, cy + 7); ctx.stroke();
+        ctx.fillStyle = '#f87171'; ctx.font = '8px ' + mono; ctx.textAlign = 'center';
+        ctx.fillText('NO MODEL', cx, cy + 18); ctx.textAlign = 'left';
+      }
+      findings.forEach((finding, index) => {
+        const tone = finding.severity === 'error' ? '#f87171' : finding.severity === 'warning' ? '#fbbf24' : '#7dd3fc';
+        const code = String(finding.code || '');
+        let px = cx, py = cy;
+        if (code.includes('dimension')) { px = cx + (index % 2 ? mcx - cx + mW / 2 : 0); py = mcy - mH / 2; }
+        else if (code.includes('orientation')) { px = mcx; py = mcy; }
+        else if (code.includes('scale')) { px = mcx - mW / 2; py = mcy - mH / 2; }
+        else if (model) { px = mcx + mW / 2; py = mcy - mH / 2; }
+        px = Math.max(ax + 8, Math.min(ax + aw - 8, px));
+        py = Math.max(ay + 8, Math.min(ay + ah - 8, py));
+        const pulse = 1 + 0.14 * Math.sin(now / 180 + index);
+        ctx.beginPath(); ctx.arc(px, py, 7.5 * pulse, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(3, 14, 27, 0.94)'; ctx.fill();
+        ctx.strokeStyle = tone; ctx.lineWidth = 1.4; ctx.stroke();
+        ctx.fillStyle = tone; ctx.font = '600 8px ' + mono;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(index + 1), px, py + 0.5);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      });
+      const nominal = diagram.nominal || {};
+      const nominalKeys = Object.keys(nominal).filter(key => ['L', 'W', 'H'].includes(key));
+      if (nominalKeys.length) {
+        const text = 'NOM ' + nominalKeys.map(key => key + Number(nominal[key]).toFixed(2).replace(/\.?0+$/, '')).join(' ');
+        ctx.fillStyle = 'rgba(175,220,238,0.66)'; ctx.font = '8px ' + mono;
+        ctx.fillText(fitModelScanText(ctx, text, w - 16), x + 8, y + h - 14);
+      }
+      ctx.restore();
+    }
+    function drawModelScan(now) {
+      if (!modelScan || !modelScanLayer || !modelScanCtx) return;
+      const W = Math.max(1, canvas.clientWidth || window.innerWidth);
+      const H = Math.max(1, canvas.clientHeight || window.innerHeight);
+      const dpr = Math.max(1, window.devicePixelRatio || 1);
+      const pw = Math.round(W * dpr), ph = Math.round(H * dpr);
+      if (modelScanLayer.width !== pw || modelScanLayer.height !== ph) { modelScanLayer.width = pw; modelScanLayer.height = ph; }
+      const ctx = modelScanCtx;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      ctx.save();
+      const state = modelScan.resultAt ? modelScan.state : 'scanning';
+      const color = MODEL_SCAN_COLORS[state] || MODEL_SCAN_COLORS.scanning;
+      let alpha = 1;
+      if (modelScan.resultAt && !modelScan.persist) {
+        const after = now - modelScan.resultAt;
+        if (after > MODEL_SCAN_HOLD_MS) alpha = Math.max(0, 1 - (after - MODEL_SCAN_HOLD_MS) / MODEL_SCAN_FADE_MS);
+        if (after >= MODEL_SCAN_HOLD_MS + MODEL_SCAN_FADE_MS) { stopModelScan(); return; }
+      }
+      ctx.globalAlpha = alpha;
+      const mono = 'ui-monospace, SFMono-Regular, Consolas, monospace';
+      const uiFont = '"Microsoft YaHei UI", "Segoe UI", sans-serif';
+      const elapsed = now - modelScan.start;
+      const sweepPhase = modelScan.resultAt ? Math.min(1, (modelScan.resultAt - modelScan.start) / 1500)
+                                            : ((elapsed % 1500) / 1500);
+      const sweepY = H * sweepPhase;
+      const scanning = !modelScan.resultAt;
+      // veil + blueprint grid + corner brackets
+      ctx.fillStyle = 'rgba(2, 10, 22, 0.30)'; ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(72, 215, 255, 0.065)'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = 28; x < W; x += 28) { ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, H); }
+      for (let y = 28; y < H; y += 28) { ctx.moveTo(0, y + .5); ctx.lineTo(W, y + .5); }
+      ctx.stroke();
+      const m = 12, corner = 24;
+      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.globalAlpha = alpha * .85;
+      ctx.beginPath();
+      ctx.moveTo(m, m + corner); ctx.lineTo(m, m); ctx.lineTo(m + corner, m);
+      ctx.moveTo(W - m - corner, m); ctx.lineTo(W - m, m); ctx.lineTo(W - m, m + corner);
+      ctx.moveTo(W - m, H - m - corner); ctx.lineTo(W - m, H - m); ctx.lineTo(W - m - corner, H - m);
+      ctx.moveTo(m + corner, H - m); ctx.lineTo(m, H - m); ctx.lineTo(m, H - m - corner);
+      ctx.stroke();
+      ctx.globalAlpha = alpha;
+      // sweep beam
+      if (scanning) {
+        const grad = ctx.createLinearGradient(0, sweepY - 96, 0, sweepY + 4);
+        grad.addColorStop(0, 'rgba(72,215,255,0)'); grad.addColorStop(.62, 'rgba(72,215,255,0.10)');
+        grad.addColorStop(1, 'rgba(125,236,255,0.48)');
+        ctx.fillStyle = grad; ctx.fillRect(0, Math.max(0, sweepY - 96), W, 100);
+        ctx.fillStyle = 'rgba(196,248,255,0.95)'; ctx.fillRect(0, Math.max(0, sweepY - 1), W, 2);
+        ctx.fillStyle = 'rgba(72,215,255,0.16)';
+        for (let y = sweepY - 7; y > sweepY - 94; y -= 7) ctx.fillRect(0, y, W, 1);
+        const sx = W * ((elapsed % 2300) / 2300);
+        ctx.fillStyle = 'rgba(128,235,255,0.16)'; ctx.fillRect(sx, 0, 1, H);
+      } else {
+        ctx.fillStyle = color + '55'; ctx.fillRect(0, Math.max(0, sweepY - 1), W, 2);
+      }
+      const cx = W / 2, cy = H / 2;
+      // holographic wireframe cube and orbit rings around the model
+      ctx.save();
+      ctx.translate(cx, cy);
+      const ringR = Math.min(W, H) * 0.25;
+      ctx.strokeStyle = color + '44'; ctx.lineWidth = 1;
+      ctx.rotate(elapsed / 3600);
+      ctx.beginPath(); ctx.ellipse(0, 0, ringR, ringR * 0.36, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.rotate(-elapsed / 1800);
+      ctx.beginPath(); ctx.ellipse(0, 0, ringR * 0.78, ringR * 0.28, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+      if (scanning) {
+        const cube = Math.min(W, H) * 0.15 * (0.96 + 0.04 * Math.sin(elapsed / 300));
+        const iso = (x, y, z) => [cx + (x - y) * 0.866 * cube, cy + (x + y) * 0.5 * cube - z * cube];
+        const corners = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+        const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+        ctx.strokeStyle = '#62e7ff88'; ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        for (const [a, b] of edges) {
+          const p = iso(...corners[a]), q = iso(...corners[b]);
+          ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]);
+        }
+        ctx.stroke();
+        for (const cornerPoint of corners) {
+          const p = iso(...cornerPoint);
+          ctx.fillStyle = '#aef5ff'; ctx.beginPath(); ctx.arc(p[0], p[1], 1.8, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      const ret = 15 + 2 * Math.sin(elapsed / 170);
+      ctx.strokeStyle = color + '66'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(cx, cy, ret, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 28, cy); ctx.lineTo(cx - 8, cy); ctx.moveTo(cx + 8, cy); ctx.lineTo(cx + 28, cy);
+      ctx.moveTo(cx, cy - 28); ctx.lineTo(cx, cy - 8); ctx.moveTo(cx, cy + 8); ctx.lineTo(cx, cy + 28);
+      ctx.stroke();
+      // top-left title / status / readout
+      ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+      ctx.fillStyle = '#dcf7ff'; ctx.font = '600 11px ' + mono;
+      ctx.fillText('SPATIAL CHECK // 3D MODEL', m + 12, m + 9);
+      ctx.fillStyle = color; ctx.font = '11px ' + mono;
+      const statusText = scanning ? '● SCANNING' : state === 'ok' ? '● VERIFIED' : state === 'warning' ? '● REVIEW' : '● ISSUE';
+      ctx.fillText(statusText + (modelScan.pending ? '  ' + '.'.repeat(1 + Math.floor(elapsed / 180) % 3) : ''), m + 12, m + 26);
+      ctx.fillStyle = 'rgba(180,230,248,0.78)'; ctx.font = '10px ' + mono;
+      const modelDims = modelScan.config.diagram && modelScan.config.diagram.model;
+      const readout = modelDims
+        ? 'SIZE ' + Number(modelDims[0]).toFixed(1) + ' × ' + Number(modelDims[1]).toFixed(1) + ' × ' + Number(modelDims[2]).toFixed(1) + ' mm'
+        : 'X ' + (cx + ((elapsed * 0.11) % 1) * W * 0.3).toFixed(2) + '  Y ' + sweepPhase.toFixed(2);
+      ctx.fillText(readout, m + 12, m + 43);
+      // stage HUD (upper-right)
+      const stages = modelScan.config.stages || [];
+      if (stages.length && !modelScan.resultAt) {
+        const stageActive = Math.min(stages.length - 1, Math.floor(Math.min(1, elapsed / MODEL_SCAN_MIN_MS) * stages.length));
+        const panelW = 166, rowH = 34, panelH = 28 + stages.length * rowH;
+        const px = Math.max(m + 8, W - panelW - m - 10), py = m + 12;
+        ctx.fillStyle = 'rgba(3, 14, 27, 0.72)'; ctx.strokeStyle = color + '55'; ctx.lineWidth = 1;
+        modelRoundRect(ctx, px, py, panelW, panelH, 6); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(160,225,245,0.66)'; ctx.font = '9px ' + mono;
+        ctx.fillText('MODEL PIPELINE', px + 10, py + 8);
+        stages.forEach((stage, index) => {
+          const y = py + 24 + index * rowH;
+          const done = index < stageActive;
+          const active = index === stageActive;
+          const stageColor = done ? '#77e6ff' : active ? color : 'rgba(150,200,220,0.5)';
+          ctx.strokeStyle = stageColor; ctx.lineWidth = 1.4;
+          if (done) {
+            ctx.beginPath(); ctx.moveTo(px + 11, y + 7); ctx.lineTo(px + 14, y + 10); ctx.lineTo(px + 19, y + 3); ctx.stroke();
+          } else {
+            ctx.beginPath(); ctx.arc(px + 15, y + 6, 3.2, 0, Math.PI * 2); ctx.stroke();
+          }
+          ctx.fillStyle = stageColor; ctx.font = (active || done ? '600 ' : '') + '11px ' + uiFont;
+          ctx.fillText(fitModelScanText(ctx, stage.label || '', panelW - 36), px + 26, y);
+          if (stage.detail) {
+            ctx.fillStyle = 'rgba(175,220,238,0.62)'; ctx.font = '9px ' + uiFont;
+            ctx.fillText(fitModelScanText(ctx, stage.detail, panelW - 36), px + 26, y + 15);
+          }
+        });
+      }
+      // metrics HUD (bottom-left)
+      const metrics = modelScan.resultAt ? (modelScan.config.metrics || []) : [];
+      if (metrics.length) {
+        const bx = m + 12, by = H - m - 56, bw = W - 2 * m - 24;
+        const chipW = Math.min(132, Math.max(54, (bw - 20) / metrics.length - 8));
+        ctx.fillStyle = 'rgba(3, 14, 27, 0.78)'; ctx.strokeStyle = color + '66'; ctx.lineWidth = 1;
+        modelRoundRect(ctx, bx, by, bw, 44, 6); ctx.fill(); ctx.stroke();
+        metrics.forEach((metric, index) => {
+          const x = bx + 10 + index * (chipW + 8);
+          ctx.fillStyle = 'rgba(170,220,240,0.66)'; ctx.font = '9px ' + uiFont;
+          ctx.fillText(String(metric.label || ''), x, by + 7);
+          ctx.fillStyle = '#e6fbff'; ctx.font = '600 12px ' + mono;
+          ctx.fillText(String(metric.value == null ? '' : metric.value).slice(0, 16), x, by + 22);
+        });
+      }
+      // result card
+      if (modelScan.resultAt) {
+        const age = now - modelScan.resultAt;
+        const progress = Math.min(1, age / 260);
+        const ease = 1 - Math.pow(1 - progress, 3);
+        const findings = (modelScan.config.findings || []).slice(0, 6);
+        const diagram = modelScan.config.diagram;
+        const hasDiagram = !!(diagram && (diagram.footprint || diagram.model));
+        const cardW = Math.min(hasDiagram ? 600 : 400, W - 32);
+        const diagW = hasDiagram ? Math.max(132, Math.min(176, cardW * 0.30)) : 0;
+        const leftW = cardW - (hasDiagram ? diagW + 28 : 0);
+        const baseH = 78 + findings.length * 20;
+        const cardH = Math.max(hasDiagram ? 186 : 0, baseH);
+        const x = (W - cardW) / 2;
+        const metricsRoom = metrics.length ? 64 : 12;
+        const y = Math.max(42, Math.min((H - cardH) / 2, H - cardH - metricsRoom));
+        modelScan.closeRect = null;
+        const ringT = Math.min(1, age / 520);
+        if (ringT < 1) {
+          ctx.save(); ctx.globalAlpha = alpha * (1 - ringT) * .8;
+          ctx.strokeStyle = color; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(cx, cy, 28 + ringT * Math.min(W, H) * .34, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+        }
+        ctx.save();
+        ctx.globalAlpha = alpha * progress;
+        ctx.translate(cx, cy); ctx.scale(.94 + .06 * ease, .94 + .06 * ease); ctx.translate(-cx, -cy);
+        ctx.shadowColor = color + '88'; ctx.shadowBlur = 22;
+        ctx.fillStyle = 'rgba(3, 14, 27, 0.92)'; ctx.strokeStyle = color; ctx.lineWidth = 1.6;
+        modelRoundRect(ctx, x, y, cardW, cardH, 10); ctx.fill(); ctx.stroke();
+        ctx.shadowBlur = 0;
+        const iconX = x + 34, iconY = y + 34;
+        ctx.strokeStyle = color; ctx.lineWidth = 2.4; ctx.beginPath();
+        ctx.arc(iconX, iconY, 13, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath();
+        if (state === 'ok') { ctx.moveTo(iconX - 6, iconY); ctx.lineTo(iconX - 1, iconY + 5); ctx.lineTo(iconX + 7, iconY - 5); }
+        else if (state === 'warning') { ctx.moveTo(iconX, iconY - 6); ctx.lineTo(iconX, iconY + 2); ctx.moveTo(iconX, iconY + 5); ctx.lineTo(iconX, iconY + 6); }
+        else { ctx.moveTo(iconX - 5, iconY - 5); ctx.lineTo(iconX + 5, iconY + 5); ctx.moveTo(iconX + 5, iconY - 5); ctx.lineTo(iconX - 5, iconY + 5); }
+        ctx.stroke();
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillStyle = '#eefcff'; ctx.font = '600 13px ' + uiFont;
+        const summaryMax = leftW - 58 - (modelScan.persist ? 78 : 16);
+        ctx.fillText(fitModelScanText(ctx, modelScan.config.summary || (state === 'ok' ? '3D 模型校对通过' : '3D 模型校对完成'), summaryMax), x + 58, y + 18);
+        ctx.fillStyle = 'rgba(180,225,242,0.72)'; ctx.font = '10px ' + mono;
+        ctx.fillText(fitModelScanText(ctx, 'MODEL CHECK COMPLETE // ' + String(modelScan.config.title || ''), leftW - 74), x + 58, y + 38);
+        if (modelScan.persist) {
+          const cw = 88, ch = 22, bx = x + cardW - cw - 10, by = y + 10;
+          modelScan.closeRect = {x:bx, y:by, w:cw, h:ch};
+          ctx.fillStyle = 'rgba(6, 22, 36, 0.92)'; ctx.strokeStyle = color + 'aa'; ctx.lineWidth = 1;
+          modelRoundRect(ctx, bx, by, cw, ch, 11); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = 'rgba(232, 251, 255, 0.94)'; ctx.font = '10px ' + uiFont;
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText('× ' + fitModelScanText(ctx, modelScan.config.closeLabel || '关闭校对', cw - 18), bx + cw / 2, by + ch / 2 + 0.5);
+          ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        }
+        findings.forEach((finding, index) => {
+          const tone = finding.severity === 'error' ? '#f87171' : finding.severity === 'warning' ? '#fbbf24' : '#7dd3fc';
+          const fy = y + 58 + index * 20;
+          ctx.beginPath(); ctx.arc(x + 26, fy + 5, 7, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(3,14,27,0.94)'; ctx.fill();
+          ctx.strokeStyle = tone; ctx.lineWidth = 1.1; ctx.stroke();
+          ctx.fillStyle = tone; ctx.font = '600 8px ' + mono;
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(String(index + 1), x + 26, fy + 5.5);
+          ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+          ctx.fillStyle = 'rgba(225,244,252,0.86)'; ctx.font = '10px ' + uiFont;
+          ctx.fillText(fitModelScanText(ctx, finding.message || '', leftW - 54), x + 40, fy);
+        });
+        if (hasDiagram) {
+          drawModelDiagram(ctx, x + leftW + 12, y + 34, diagW, Math.max(96, cardH - 46),
+                           diagram, state, color, findings, now, mono, uiFont);
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
     window.addEventListener('resize',draw);
     try { initialise(); window.loadLcscPart(desired.part,desired.token); }
     catch (error) {

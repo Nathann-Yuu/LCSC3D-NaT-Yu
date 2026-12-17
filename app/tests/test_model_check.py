@@ -180,11 +180,81 @@ class ModelCheckUiTests(unittest.TestCase):
             'findings': [], 'summary': 'ok'}, 'error': ''}
         with patch.object(window, 'start_model_check') as start:
             window.recheck_model_check()
-            start.assert_called_once_with('C5879483', True)
+            start.assert_called_once_with('C5879483', True, True)
         self.assertNotIn('C5879483', window.model_check_cache)
         self.assertEqual(window.model_check_badge.text(), '校对中')
         self.assertEqual(window.model_check_badge.property('state'), 'pending')
         self.assertFalse(window.model_check_button.isEnabled())
+
+    def test_model_scan_payload_diagram_and_retention_rules(self):
+        from types import SimpleNamespace
+        window = self.window
+        original_web = window.web
+        self.addCleanup(setattr, window, 'web', original_web)
+        calls = []
+        page = SimpleNamespace(runJavaScript=lambda script, *args: calls.append(script))
+        window.web = SimpleNamespace(page=lambda: page)
+        window.viewer_ready = True
+        window.preview_mode = '3d'
+        window.current_preview = 'C20197'
+        scanning = window.model_scan_payload('C20197')
+        self.assertEqual(scanning['state'], 'scanning')
+        self.assertEqual([stage['label'] for stage in scanning['stages']],
+                         ['读取元件数据', '获取官方模型', '放置变换对齐', '尺寸与标称比对'])
+        self.assertFalse(scanning['persist'])
+        self.assertTrue(window.model_scan_payload('C20197', manual=True)['persist'])
+        self.assertEqual(scanning['closeLabel'], '关闭校对')
+        report = check_model(fixture('C20197'), box_obj(-1.6, 1.6, -0.8, 0.8, 0, 0.5)).to_dict()
+        ok = window.model_scan_payload('C20197', {'report': report, 'error': ''})
+        self.assertEqual(ok['state'], 'ok')
+        self.assertFalse(ok['persist'])
+        self.assertEqual(ok['state'], 'ok')
+        self.assertEqual([item['label'] for item in ok['metrics']], ['模型', '焊盘', '标称', '提醒'])
+        self.assertIsNotNone(ok['diagram']['footprint'])
+        self.assertEqual(ok['diagram']['model'][0], 3.2)
+        warning = dict(report)
+        warning.update({'state': 'warning', 'warnings': 1, 'passed': False,
+                        'summary': '3D 模型校对：1 项提醒',
+                        'findings': [{'severity': 'warning', 'code': 'model_orientation',
+                                      'message': '3D 模型与封装方向可能相差约 90°，请核对放置旋转'}]})
+        warned = window.model_scan_payload('C20197', {'report': warning, 'error': ''})
+        self.assertEqual(warned['state'], 'warning')
+        self.assertTrue(warned['persist'])
+        self.assertEqual(warned['findings'][0]['code'], 'model_orientation')
+        self.assertIn('model_orientation', warned['diagram']['codes'])
+        self.assertTrue(window.model_scan_payload('C20197', {'report': report, 'error': ''}, manual=True)['persist'])
+        # Cached warning restores a persistent canvas result; auto ok does not.
+        window.model_check_cache['C20197'] = {'report': warning, 'error': ''}
+        window.model_scan_shown_for = ''
+        window.model_scan_dismissed_for = ''
+        window.request_model_check('C20197', refresh=False, manual=False)
+        self.assertTrue(any('updateModelScan' in call for call in calls))
+        self.assertEqual(window.model_scan_shown_for, 'C20197')
+        calls.clear()
+        window.model_scan_shown_for = ''
+        window.dismiss_model_scan()
+        self.assertEqual(window.model_scan_dismissed_for, 'C20197')
+        window.request_model_check('C20197', refresh=False, manual=False)
+        self.assertFalse(any('updateModelScan' in call for call in calls))
+        ok_cache = window.model_check_cache['C20197']
+        self.assertEqual(window._model_entry_state(ok_cache), 'warning')
+        window.model_check_cache['C20197'] = {'report': report, 'error': ''}
+        window.model_scan_dismissed_for = ''
+        calls.clear()
+        window.request_model_check('C20197', refresh=False, manual=False)
+        self.assertFalse(any('updateModelScan' in call for call in calls))
+        # Manual recheck clears dismissal, discards cache and persists even when ok.
+        window.model_check_cache['C20197'] = {'report': report, 'error': ''}
+        with patch.object(window, 'start_model_check') as start:
+            window.recheck_model_check()
+            start.assert_called_once_with('C20197', True, True)
+        self.assertEqual(window.model_scan_dismissed_for, '')
+        self.assertNotIn('C20197', window.model_check_cache)
+        viewer = (Path(__file__).resolve().parents[1] / 'viewer.html').read_text('utf-8')
+        for token in ('startModelScan', 'updateModelScan', 'stopModelScan', 'drawModelDiagram',
+                      'consumeModelScanPointer', 'LCSC3D_SCAN_DISMISSED:3d',
+                      'TOP VIEW', 'MODEL CHECK COMPLETE'):
+            self.assertIn(token, viewer)
 
 
 if __name__ == '__main__':
