@@ -28,9 +28,9 @@ Run `LCSC3D.exe` directly; no Python installation or target EDA installation is 
 
 The software is named **LC-Lib Conversion Tools** and uses the "chip cube" mark.
 
-- **Purpose**: make clear that this is a third-party part-library conversion and preview tool, so users do not mistake it for an official client of LCSC, JLCEDA / EasyEDA or any EDA vendor; the mark does not use third-party vendor names or logo graphics.
-- **Visual features**: a white isometric cube with facet shading sits on a rounded blue tile, with six leads on both sides symbolizing electronic components; the cube represents 3D model conversion and preview.
-- **Scope**: used across the app and Windows EXE icon, title bar, sign-in page, Settings → About & Support, and both READMEs; drawn with vector paths to stay clear in light and dark themes and from 16 to 256 px.
+- **Purpose**: distinguish this independently maintained fork from the original author's [LCSC3D](https://github.com/Travelerrrrrr/LCSC3D) releases, so users do not mistake it for an official build published or endorsed by the original author.
+- **Visual features**: a white isometric cube sits on a rounded blue tile with three leads on each side; the cube represents 3D models and the leads represent electronic components. Vector paths and facet shading keep the mark clear in light and dark themes and from 16 to 256 px.
+- **Scope**: used across the app and Windows EXE icon, title bar, sign-in page, Settings → About & Support, and both READMEs.
 
 ## Interface preview
 
