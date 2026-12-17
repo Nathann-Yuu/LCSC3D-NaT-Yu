@@ -56,7 +56,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.12.0'
+VERSION = '2.12.1'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -347,12 +347,12 @@ class ModelCheckWorker(QThread):
                     obj_text = api.get_raw_3d_model_obj(reference.uuid)
                     api.check_cancelled()
                     if not obj_text:
-                        obj_error = ui_text('官方库没有可预览的 OBJ 模型')
+                        obj_error = ui_text('立创 EDA 库没有可预览的 OBJ 模型')
                 except Cancelled:
                     raise
                 except Exception as exc:
                     record_error(exc, 'model.obj_fetch_failed', level='WARNING')
-                    obj_error = str(exc) if isinstance(exc, DownloadError) else ui_text('官方 3D 模型获取失败')
+                    obj_error = str(exc) if isinstance(exc, DownloadError) else ui_text('立创 EDA 3D 模型获取失败')
             report = check_model(component, obj_text, model_name=model_name, obj_error=obj_error)
             payload = report.to_dict()
             log_event('INFO' if report.passed else 'WARNING', 'model.check_completed',
@@ -409,10 +409,10 @@ class ModelPreviewWorker(QThread):
             api = NetworkApi(self.cancelled, use_cache=not self.refresh)
             model = model_reference(api.get_cad_data_of_component(self.part))
             if model is None:
-                raise ValueError(ui_text('官方库没有关联的 3D 模型'))
+                raise ValueError(ui_text('立创 EDA 库没有关联的 3D 模型'))
             raw = api.get_raw_3d_model_obj(model.uuid)
             if not raw:
-                raise ValueError(ui_text('官方库没有可预览的 OBJ 模型'))
+                raise ValueError(ui_text('立创 EDA 库没有可预览的 OBJ 模型'))
             mesh = read_obj(raw, api.check_cancelled, packed=True)
             api.check_cancelled()
             payload = mesh.preview_transfer(api.check_cancelled)
@@ -660,7 +660,8 @@ class MainWindow(FramelessMainWindow):
         self.clear_button.setAutoDefault(False)
         self.clear_button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.clear_button.clicked.connect(lambda: self.input.clear())
-        self.queue_button = IconButton(ui_text('载入列表'), 'add', role='primary')
+        self.queue_button = QPushButton(ui_text('载入列表'))
+        self.queue_button.setObjectName('primary')
         self.queue_button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.queue_button.clicked.connect(self.load_queue)
         input_buttons = QWidget()
@@ -2661,7 +2662,7 @@ class MainWindow(FramelessMainWindow):
         self.web_revision += 1
         self.web_model = None
         self.web_error = ''
-        self.web_state = ('loading', ui_text('正在获取官方 3D 模型…'))
+        self.web_state = ('loading', ui_text('正在获取立创 EDA 3D 模型…'))
         self.on_preview_state(*self.web_state)
         self.fit_button.setEnabled(False)
         if not self.viewer_started or reload:
@@ -3014,6 +3015,7 @@ class MainWindow(FramelessMainWindow):
     def footprint_scan_payload(self, part, entry=None, persist=False, manual=False):
         stages = self.footprint_scan_stages()
         common = {'title': part, 'part': part, 'stages': stages, 'closeLabel': ui_text('关闭校对'),
+                  'disclaimer': ui_text('校准不能确保一定准确，投产使用前请务必再次核对'),
                   'manual': bool(manual)}
         if entry is None:
             return {**common, 'state': 'scanning', 'metrics': [], 'findings': [],
@@ -3208,7 +3210,7 @@ class MainWindow(FramelessMainWindow):
     def model_scan_stages(self):
         return [
             {'label': ui_text('读取元件数据'), 'detail': ui_text('解析封装与放置参数')},
-            {'label': ui_text('获取官方模型'), 'detail': ui_text('OBJ 网格与包络')},
+            {'label': ui_text('获取立创模型'), 'detail': ui_text('立创 EDA OBJ 包络')},
             {'label': ui_text('放置变换对齐'), 'detail': ui_text('锚点、位置与 ZXY 旋转')},
             {'label': ui_text('尺寸与标称比对'), 'detail': ui_text('焊盘范围与 L/W/H 复核')},
         ]
@@ -3231,6 +3233,7 @@ class MainWindow(FramelessMainWindow):
     def model_scan_payload(self, part, entry=None, persist=False, manual=False):
         stages = self.model_scan_stages()
         common = {'title': part, 'part': part, 'stages': stages, 'closeLabel': ui_text('关闭校对'),
+                  'disclaimer': ui_text('校准不能确保一定准确，投产使用前请务必再次核对'),
                   'manual': bool(manual)}
         if entry is None:
             return {**common, 'state': 'scanning', 'metrics': [], 'findings': [], 'diagram': None,
@@ -3277,7 +3280,7 @@ class MainWindow(FramelessMainWindow):
         metrics.append({'label': ui_text('提醒'), 'value': str(len(findings))})
         summary = str(report.get('summary') or '').strip()
         if not summary:
-            summary = ui_text('3D 模型与封装几何范围相符') if state == 'ok' else ui_text('3D 模型校对完成')
+            summary = ui_text('当前 3D 模型与封装及名称标注范围相符') if state == 'ok' else ui_text('3D 模型校对完成')
         diagram = {
             'model': list(placed) if placed else list(model_bounds) if model_bounds else None,
             'model_bounds': list(model_bounds) if model_bounds else None,

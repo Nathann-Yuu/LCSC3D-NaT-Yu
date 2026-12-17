@@ -251,7 +251,7 @@
     const modelScanLayer = document.getElementById('scanLayer');
     const modelScanCtx = modelScanLayer ? modelScanLayer.getContext('2d') : null;
     const MODEL_SCAN_COLORS = {scanning:'#48d7ff', ok:'#34d399', warning:'#fbbf24', error:'#f87171'};
-    const MODEL_SCAN_MIN_MS = 950, MODEL_SCAN_HOLD_MS = 1400, MODEL_SCAN_FADE_MS = 300;
+    const MODEL_SCAN_MIN_MS = 1800, MODEL_SCAN_HOLD_MS = 1400, MODEL_SCAN_FADE_MS = 300;
     let modelScan = null;
     function fitModelScanText(ctx, text, maxWidth) {
       let value = String(text == null ? '' : text);
@@ -330,11 +330,12 @@
       ctx.fillStyle = 'rgba(2, 12, 24, 0.74)'; ctx.strokeStyle = color + '66'; ctx.lineWidth = 1;
       modelRoundRect(ctx, x, y, w, h, 8); ctx.fill(); ctx.stroke();
       ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-      ctx.fillStyle = 'rgba(160,225,245,0.66)'; ctx.font = '8px ' + mono;
-      ctx.fillText('TOP VIEW', x + 8, y + 6);
-      ctx.fillStyle = '#5fe3ff'; ctx.fillText('PAD', x + w - 58, y + 6);
+      const narrow = w < 126;
+      ctx.fillStyle = 'rgba(160,225,245,0.66)'; ctx.font = (narrow ? 7 : 8) + 'px ' + mono;
+      ctx.fillText(narrow ? 'TOP' : 'TOP VIEW', x + 8, y + 6);
+      ctx.fillStyle = '#5fe3ff'; ctx.fillText('PAD', x + w - (narrow ? 68 : 58), y + 6);
       ctx.fillStyle = state === 'error' ? '#f87171' : state === 'warning' ? '#fbbf24' : color;
-      ctx.fillText('MODEL', x + w - 32, y + 6);
+      ctx.fillText('MODEL', x + w - (narrow ? 38 : 32), y + 6);
       const pad = 10, top = 20, bottom = 16;
       const ax = x + pad, ay = y + top;
       const aw = Math.max(10, w - 2 * pad), ah = Math.max(10, h - top - bottom);
@@ -585,15 +586,17 @@
         const age = now - modelScan.resultAt;
         const progress = Math.min(1, age / 260);
         const ease = 1 - Math.pow(1 - progress, 3);
-        const findings = (modelScan.config.findings || []).slice(0, 6);
+        const findings = (modelScan.config.findings || []).slice(0, 5);
         const diagram = modelScan.config.diagram;
-        const hasDiagram = !!(diagram && (diagram.footprint || diagram.model));
-        const cardW = Math.min(hasDiagram ? 600 : 400, W - 32);
-        const diagW = hasDiagram ? Math.max(132, Math.min(176, cardW * 0.30)) : 0;
-        const leftW = cardW - (hasDiagram ? diagW + 28 : 0);
-        const baseH = 78 + findings.length * 20;
-        const cardH = Math.max(hasDiagram ? 186 : 0, baseH);
+        const hasDiagram = !!(findings.length && diagram && (diagram.footprint || diagram.model));
+        const cardW = Math.min(hasDiagram ? 540 : 440, W - 32);
+        const closeW = 104, closeH = 32;
+        const closeSpace = modelScan.persist ? closeW + 14 : 12;
+        const diagW = hasDiagram ? Math.max(78, Math.min(104, cardW * 0.22)) : 0;
+        const cardH = Math.max(hasDiagram ? 124 : 0, 98 + findings.length * 20);
         const x = (W - cardW) / 2;
+        const contentRight = x + cardW - closeSpace - (diagW ? diagW + 12 : 0);
+        const textMax = Math.max(80, contentRight - (x + 58));
         const metricsRoom = metrics.length ? 64 : 12;
         const y = Math.max(42, Math.min((H - cardH) / 2, H - cardH - metricsRoom));
         modelScan.closeRect = null;
@@ -621,18 +624,17 @@
         ctx.stroke();
         ctx.textAlign = 'left'; ctx.textBaseline = 'top';
         ctx.fillStyle = '#eefcff'; ctx.font = '600 13px ' + uiFont;
-        const summaryMax = leftW - 58 - (modelScan.persist ? 78 : 16);
-        ctx.fillText(fitModelScanText(ctx, modelScan.config.summary || (state === 'ok' ? '3D 模型校对通过' : '3D 模型校对完成'), summaryMax), x + 58, y + 18);
+        ctx.fillText(fitModelScanText(ctx, modelScan.config.summary || (state === 'ok' ? '3D 模型校对通过' : '3D 模型校对完成'), textMax), x + 58, y + 18);
         ctx.fillStyle = 'rgba(180,225,242,0.72)'; ctx.font = '10px ' + mono;
-        ctx.fillText(fitModelScanText(ctx, 'MODEL CHECK COMPLETE // ' + String(modelScan.config.title || ''), leftW - 74), x + 58, y + 38);
+        ctx.fillText(fitModelScanText(ctx, 'MODEL CHECK COMPLETE // ' + String(modelScan.config.title || ''), textMax), x + 58, y + 38);
         if (modelScan.persist) {
-          const cw = 88, ch = 22, bx = x + cardW - cw - 10, by = y + 10;
-          modelScan.closeRect = {x:bx, y:by, w:cw, h:ch};
-          ctx.fillStyle = 'rgba(6, 22, 36, 0.92)'; ctx.strokeStyle = color + 'aa'; ctx.lineWidth = 1;
-          modelRoundRect(ctx, bx, by, cw, ch, 11); ctx.fill(); ctx.stroke();
-          ctx.fillStyle = 'rgba(232, 251, 255, 0.94)'; ctx.font = '10px ' + uiFont;
+          const bx = x + cardW - closeW - 14, by = y + (cardH - closeH) / 2;
+          modelScan.closeRect = {x:bx, y:by, w:closeW, h:closeH};
+          ctx.fillStyle = 'rgba(6, 22, 36, 0.94)'; ctx.strokeStyle = color + 'cc'; ctx.lineWidth = 1.4;
+          modelRoundRect(ctx, bx, by, closeW, closeH, 16); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = 'rgba(236, 252, 255, 0.96)'; ctx.font = '12px ' + uiFont;
           ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillText('× ' + fitModelScanText(ctx, modelScan.config.closeLabel || '关闭校对', cw - 18), bx + cw / 2, by + ch / 2 + 0.5);
+          ctx.fillText('× ' + fitModelScanText(ctx, modelScan.config.closeLabel || '关闭校对', closeW - 20), bx + closeW / 2, by + closeH / 2 + 0.5);
           ctx.textAlign = 'left'; ctx.textBaseline = 'top';
         }
         findings.forEach((finding, index) => {
@@ -646,12 +648,15 @@
           ctx.fillText(String(index + 1), x + 26, fy + 5.5);
           ctx.textAlign = 'left'; ctx.textBaseline = 'top';
           ctx.fillStyle = 'rgba(225,244,252,0.86)'; ctx.font = '10px ' + uiFont;
-          ctx.fillText(fitModelScanText(ctx, finding.message || '', leftW - 54), x + 40, fy);
+          ctx.fillText(fitModelScanText(ctx, finding.message || '', Math.max(80, contentRight - (x + 40))), x + 40, fy);
         });
         if (hasDiagram) {
-          drawModelDiagram(ctx, x + leftW + 12, y + 34, diagW, Math.max(96, cardH - 46),
-                           diagram, state, color, findings, now, mono, uiFont);
+          const dh = Math.max(78, Math.min(96, cardH - 42));
+          drawModelDiagram(ctx, x + cardW - closeSpace - diagW, y + (cardH - dh) / 2,
+                           diagW, dh, diagram, state, color, findings, now, mono, uiFont);
         }
+        ctx.fillStyle = 'rgba(182,214,229,0.78)'; ctx.font = '9px ' + uiFont;
+        ctx.fillText(fitModelScanText(ctx, modelScan.config.disclaimer || '校准不能确保一定准确，投产使用前请务必再次核对', cardW - 36), x + 18, y + cardH - 19);
         ctx.restore();
       }
       ctx.restore();

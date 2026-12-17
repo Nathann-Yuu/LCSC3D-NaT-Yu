@@ -1,8 +1,9 @@
 """Deterministic 3D model versus footprint geometry consistency checks.
 
-The check compares the official OBJ envelope (millimetres, transformed by the
-source placement) with the footprint's copper pad extent and any explicit
-package-name dimensions (L/W/H). It cannot judge visual likeness or pin
+The check compares the LCSC/EasyEDA library OBJ envelope (millimetres,
+transformed by the source placement) with the footprint's copper pad extent and
+any explicit package/model-name dimensions (L/W/H). It does not read datasheet
+PDFs or fetch manufacturer CAD models, and cannot judge visual likeness or pin
 appearance; those still require a datasheet or product-photo review.
 """
 from __future__ import annotations
@@ -58,7 +59,7 @@ class ModelCheckReport:
             return ui_message('3D 模型校对：{0} 项异常', self.errors)
         if self.warnings:
             return ui_message('3D 模型校对：{0} 项提醒', self.warnings)
-        return ui_text('3D 模型与封装几何范围相符')
+        return ui_text('当前 3D 模型与封装及名称标注范围相符')
 
     def to_dict(self):
         return {
@@ -74,7 +75,7 @@ class ModelCheckReport:
 
 
 def obj_bounds(raw):
-    """Scan only ``v``/``f`` records for the official OBJ envelope."""
+    """Scan only ``v``/``f`` records for the LCSC/EasyEDA OBJ envelope."""
     if not isinstance(raw, str) or not raw or len(raw) > 64 * 1024 * 1024:
         raise DownloadError('3D 模型 OBJ 数据不可用')
     low, high = [math.inf] * 3, [-math.inf] * 3
@@ -174,7 +175,7 @@ def check_model(component, obj_raw=None, *, model_name='', obj_error=''):
         model = component.models[0]
     name = model_name or (model.name if model is not None else '')
     if not getattr(component, 'models', None):
-        findings.append(ModelFinding('warning', 'model_missing', ui_text('官方库没有关联 3D 模型')))
+        findings.append(ModelFinding('warning', 'model_missing', ui_text('立创 EDA 库没有关联 3D 模型')))
     elif model is not None and model.placement is None:
         findings.append(ModelFinding('warning', 'model_placement_missing',
                                      ui_text('3D 模型缺少有效放置参数，无法核对位置与朝向')))
@@ -190,7 +191,7 @@ def check_model(component, obj_raw=None, *, model_name='', obj_error=''):
         except DownloadError as exc:
             findings.append(ModelFinding('error', 'model_geometry_invalid', str(exc)))
     else:
-        findings.append(ModelFinding('error', 'model_geometry_invalid', ui_text('官方 3D 模型不可用')))
+        findings.append(ModelFinding('error', 'model_geometry_invalid', ui_text('立创 EDA 3D 模型不可用')))
     placed = None
     if bounds is not None:
         if bounds['faces'] <= 0:

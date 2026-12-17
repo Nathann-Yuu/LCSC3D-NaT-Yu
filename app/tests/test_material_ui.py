@@ -249,6 +249,7 @@ class MaterialUiTests(unittest.TestCase):
         self.assertTrue(w.clear_button.isVisible())
         self.assertGreaterEqual(w.clear_button.geometry().width(), 60)
         self.assertIn(w.queue_button.text(), ('载入列表', 'Load list'))
+        self.assertTrue(w.queue_button.icon().isNull())
         self.assertIn(w.clear_button.text(), ('清空输入', 'Clear input'))
         queue_y = w.queue_button.mapTo(w, QPoint(0, 0)).y()
         clear_y = w.clear_button.mapTo(w, QPoint(0, 0)).y()

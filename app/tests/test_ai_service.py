@@ -248,6 +248,9 @@ class AISettingsUiTests(ServiceTestCase):
         self.addCleanup(dialog.deleteLater)
         dialog.select_section(1)
         self.assertEqual(dialog.page_title.text(), 'AI 服务')
+        self.assertEqual(dialog.ai_reserved_notice.objectName(), 'aiReservedNotice')
+        self.assertIn('尚未开发', dialog.ai_reserved_notice.text())
+        self.assertIn('预留', dialog.ai_reserved_notice.text())
         self.assertEqual(dialog.ai_badge.text(), '未配置')
         self.assertFalse(dialog.ai_clear_key_button.isEnabled())
         dialog.ai_base_url_input.setText(base + '/v1/')
@@ -458,13 +461,15 @@ class FootprintCheckUiTests(ServiceTestCase):
         self.assertTrue(any('stopFootprintScan' in call for call in calls))
         self.assertTrue(payload['persist'])
         self.assertEqual(payload['closeLabel'], '关闭校对')
+        self.assertEqual(payload['disclaimer'], '校准不能确保一定准确，投产使用前请务必再次核对')
+        self.assertEqual(scanning['disclaimer'], payload['disclaimer'])
         self.assertFalse(window.footprint_scan_payload('C5879483', {'report': self.report, 'error': ''})['persist'])
         self.assertTrue(window.footprint_scan_payload(
             'C5879483', {'report': self.report, 'error': ''}, manual=True)['persist'])
         self.assertTrue(scanning['manual'] is False)
         script = (Path(__file__).resolve().parents[1] / 'vector_viewer.html').read_text('utf-8')
         for token in ('consumeFootprintScanPointer', 'scan.persist', 'LCSC3D_SCAN_DISMISSED:footprint',
-                      '关闭校对'):
+                      '关闭校对', '校准不能确保一定准确，投产使用前请务必再次核对', 'SCAN_MIN_MS = 1800'):
             self.assertIn(token, script)
 
     def test_download_table_headers_and_cells_are_centered(self):

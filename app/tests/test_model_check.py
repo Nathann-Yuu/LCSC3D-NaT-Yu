@@ -50,7 +50,7 @@ class ModelGeometryTests(unittest.TestCase):
         self.assertTrue(report.passed)
         self.assertEqual(report.to_dict()['nominal'], {'L': 3.2, 'W': 1.6, 'H': 0.6})
         self.assertEqual([round(v, 2) for v in report.model_bounds], [3.2, 1.6, 0.5])
-        self.assertEqual(str(report.summary()), '3D 模型与封装几何范围相符')
+        self.assertEqual(str(report.summary()), '当前 3D 模型与封装及名称标注范围相符')
         self.assertIsNotNone(report.footprint_bounds)
 
     def test_scale_offset_and_flat_findings(self):
@@ -110,7 +110,7 @@ class ModelGeometryTests(unittest.TestCase):
         json.dumps(payload, ensure_ascii=False)
         set_language('en_US')
         from lcsc3d.core.i18n import render
-        self.assertEqual(render(payload['summary']), '3D model matches the footprint geometry envelope')
+        self.assertEqual(render(payload['summary']), 'Current 3D model matches the footprint and name annotation envelope')
 
 
 class ModelCheckUiTests(unittest.TestCase):
@@ -144,12 +144,12 @@ class ModelCheckUiTests(unittest.TestCase):
         self.assertEqual(window.model_check_badge.property('state'), 'pending')
         self.assertFalse(window.model_check_button.isEnabled())
         ok = {'state': 'ok', 'errors': 0, 'warnings': 0, 'passed': True,
-              'summary': '3D 模型与封装几何范围相符', 'findings': []}
+              'summary': '当前 3D 模型与封装及名称标注范围相符', 'findings': []}
         window.model_check_cache['C5879483'] = {'report': ok, 'error': ''}
         window.update_model_check_ui('C5879483')
         self.assertEqual(window.model_check_badge.text(), '通过')
         self.assertEqual(window.model_check_badge.property('state'), 'ok')
-        self.assertEqual(window.model_check_badge.toolTip(), '3D 模型与封装几何范围相符')
+        self.assertEqual(window.model_check_badge.toolTip(), '当前 3D 模型与封装及名称标注范围相符')
         self.assertTrue(window.model_check_button.isEnabled())
         warning = {'state': 'warning', 'errors': 0, 'warnings': 1, 'passed': False,
                    'summary': '3D 模型校对：1 项提醒',
@@ -200,13 +200,15 @@ class ModelCheckUiTests(unittest.TestCase):
         scanning = window.model_scan_payload('C20197')
         self.assertEqual(scanning['state'], 'scanning')
         self.assertEqual([stage['label'] for stage in scanning['stages']],
-                         ['读取元件数据', '获取官方模型', '放置变换对齐', '尺寸与标称比对'])
+                         ['读取元件数据', '获取立创模型', '放置变换对齐', '尺寸与标称比对'])
         self.assertFalse(scanning['persist'])
         self.assertTrue(window.model_scan_payload('C20197', manual=True)['persist'])
         self.assertEqual(scanning['closeLabel'], '关闭校对')
+        self.assertEqual(scanning['disclaimer'], '校准不能确保一定准确，投产使用前请务必再次核对')
         report = check_model(fixture('C20197'), box_obj(-1.6, 1.6, -0.8, 0.8, 0, 0.5)).to_dict()
         ok = window.model_scan_payload('C20197', {'report': report, 'error': ''})
         self.assertEqual(ok['state'], 'ok')
+        self.assertEqual(ok['disclaimer'], scanning['disclaimer'])
         self.assertFalse(ok['persist'])
         self.assertEqual(ok['state'], 'ok')
         self.assertEqual([item['label'] for item in ok['metrics']], ['模型', '焊盘', '标称', '提醒'])
@@ -253,7 +255,8 @@ class ModelCheckUiTests(unittest.TestCase):
         viewer = (Path(__file__).resolve().parents[1] / 'viewer.html').read_text('utf-8')
         for token in ('startModelScan', 'updateModelScan', 'stopModelScan', 'drawModelDiagram',
                       'consumeModelScanPointer', 'LCSC3D_SCAN_DISMISSED:3d',
-                      'TOP VIEW', 'MODEL CHECK COMPLETE'):
+                      'TOP VIEW', 'MODEL CHECK COMPLETE', '校准不能确保一定准确，投产使用前请务必再次核对',
+                      'MODEL_SCAN_MIN_MS = 1800'):
             self.assertIn(token, viewer)
 
 

@@ -47,7 +47,7 @@ HELP_SECTIONS = (
     (ui_text('封装检查与 AI 服务'),
      ui_text('封装预览与导出时会自动执行确定性几何检查：符号引脚与焊盘编号一致性、焊盘重叠、钻孔与孔环、槽孔、多层焊盘、异常范围与丝印提示。<br>'
              '两脚贴片阻容感按 IPC-7351 标称密度（B）参考焊盘比对焊盘间距、长宽，偏离会分级提醒；原厂数据手册推荐焊盘优先于 IPC 参考值。<br>'
-             '可在「设置 → AI 服务」配置 OpenAI 兼容或 Anthropic 兼容接口、模型、API Key 与思考等级，并在封装预览中对提醒项执行「AI 复核」；密钥加密保存，不写入日志与诊断包。')),
+             '「设置 → AI 服务」页目前仅为预留占位，AI 功能尚未开发；封装几何检查、IPC 比对与 3D 模型校对均为本地确定性检查，不依赖 AI。')),
     (ui_text('更新与诊断'),
      ui_text('启动时会后台检查新版本，也可在「关于与支持」中手动检查；便携 EXE 支持下载、SHA-256 校验并重启更新。<br>'
              '「外观与网络」可设置主题、界面字体、关闭窗口行为与代理；「日志与诊断」可调整日志等级、打开日志目录、打包或清除日志。')),
@@ -213,7 +213,7 @@ class SettingsHeader(QFrame):
 class SettingsDialog(QDialog):
     PAGE_META = (
         ('外观与网络', '主题、配色、界面字体与代理方式'),
-        ('AI 服务', '模型接口、密钥与思考等级'),
+        ('AI 服务', '预留功能，当前未开发'),
         ('日志与诊断', '日志等级与诊断文件'),
         ('帮助', '快速上手与功能说明'),
         ('关于与支持', '版本、更新与项目反馈'),
@@ -479,10 +479,14 @@ class SettingsDialog(QDialog):
         proxy_grid.addWidget(hint, 1, 0, 1, 2)
         page_layouts[0].addWidget(proxy_group)
 
-        ai_group = QGroupBox(ui_text('AI 服务'))
+        ai_group = QGroupBox(ui_text('AI 服务（预留）'))
         ai_layout = QVBoxLayout(ai_group)
         ai_layout.setContentsMargins(16, 26, 16, 18)
         ai_layout.setSpacing(10)
+        self.ai_reserved_notice = QLabel(ui_text('当前状态：AI 功能尚未开发，本页仅作预留占位；封装检查、IPC 比对与 3D 模型校对均不依赖 AI。'))
+        self.ai_reserved_notice.setObjectName('aiReservedNotice')
+        self.ai_reserved_notice.setWordWrap(True)
+        ai_layout.addWidget(self.ai_reserved_notice)
         self.ai_badge = QLabel('')
         self.ai_badge.setObjectName('aiStatusBadge')
         badge_row = QHBoxLayout()
