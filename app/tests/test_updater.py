@@ -19,7 +19,7 @@ from lcsc3d.core.app_logging import configure_logging, close_logging
 NEW = b'MZ' + b'new executable payload' * 100
 OLD = b'MZoriginal executable'
 SHA = hashlib.sha256(NEW).hexdigest()
-EXE = 'LC-Lib Conversion Tools.exe'
+EXE = 'LC-Lib.Conversion.Tools.exe'
 EXE_URL = quote(EXE, safe='')
 PREFIX = f'https://github.com/{updater.REPOSITORY}/releases/download/v2.1.0/'
 

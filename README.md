@@ -18,9 +18,9 @@
 
 **面向硬件开发与 PCB 设计的 Windows 便携元件库工具。** 通过立创商城或 C 编号获取元件，直接预览 3D 模型、符号、封装、商品图片和 PDF 数据手册，并批量导出带 3D 模型的 Altium Designer / KiCad 元件库及 STEP / OBJ / PDF 文件。
 
-下载 `LC-Lib Conversion Tools.exe` 即可运行，无需安装 Python 或目标 EDA 软件；默认将 STEP 模型关联到封装（AD PcbLib 与 KiCad 9/10 内嵌，KiCad 8 使用外置模型）。
+下载 `LC-Lib.Conversion.Tools.exe` 即可运行，无需安装 Python 或目标 EDA 软件；默认将 STEP 模型关联到封装（AD PcbLib 与 KiCad 9/10 内嵌，KiCad 8 使用外置模型）。
 
-**[下载 Windows 程序](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LC-Lib%20Conversion%20Tools.exe)** · [完整源码包](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LC-Lib%20Conversion%20Tools.zip) · [使用说明](app/README.md) · [问题反馈](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues)
+**[下载 Windows 程序](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LC-Lib.Conversion.Tools.exe)** · [完整源码包](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LC-Lib.Conversion.Tools.zip) · [使用说明](app/README.md) · [问题反馈](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues)
 
 > 本项目基于原作者 [@Travelerrrrrr](https://github.com/Travelerrrrrr) 的 [LCSC3D](https://github.com/Travelerrrrrr/LCSC3D) 维护，是非官方分支而非原作者的官方发布。原项目版权归原作者及贡献者所有；本分支遵循 [AGPL-3.0-or-later](LICENSE)，保留上游版权与 [第三方声明](app/licenses/THIRD-PARTY.md)，修改部分同样按该许可证提供。
 
@@ -58,7 +58,7 @@
 
 ## 快速开始
 
-下载并运行 `LC-Lib Conversion Tools.exe`（Windows 10 / 11 x64）。下载、商城与在线预览需要联网，3D 预览需要支持 WebGL 的显卡驱动。详细操作见 [使用说明](app/README.md)，源码运行、构建与发布流程见 [贡献指南](CONTRIBUTING.md)。
+下载并运行 `LC-Lib.Conversion.Tools.exe`（Windows 10 / 11 x64）。下载、商城与在线预览需要联网，3D 预览需要支持 WebGL 的显卡驱动。详细操作见 [使用说明](app/README.md)，源码运行、构建与发布流程见 [贡献指南](CONTRIBUTING.md)。
 
 ## 赞助与支持
 

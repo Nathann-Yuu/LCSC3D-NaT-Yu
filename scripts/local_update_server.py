@@ -10,7 +10,7 @@ import time
 from urllib.parse import quote
 
 
-ASSET_EXE = 'LC-Lib Conversion Tools.exe'
+ASSET_EXE = 'LC-Lib.Conversion.Tools.exe'
 
 
 class LocalReleaseServer(ThreadingHTTPServer):

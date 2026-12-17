@@ -147,8 +147,8 @@ jobs:
         with:
           name: LCSC3D-release-assets
           path: |
-            outputs/LC-Lib Conversion Tools.exe
-            outputs/LC-Lib Conversion Tools.zip
+            outputs/LC-Lib.Conversion.Tools.exe
+            outputs/LC-Lib.Conversion.Tools.zip
             outputs/SHA256SUMS.txt
             outputs/使用说明.md
             outputs/release-verification.json

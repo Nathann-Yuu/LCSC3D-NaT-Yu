@@ -16,7 +16,7 @@ def verify(exe, root):
         raise ValueError('Use a fresh verification directory')
     for folder in (application,cwd,root/'LocalAppData/LCSC3D/temp',root/'AppData'):
         folder.mkdir(parents=True,exist_ok=True)
-    executable=application/'LC-Lib Conversion Tools.exe'
+    executable=application/'LC-Lib.Conversion.Tools.exe'
     shutil.copyfile(exe,executable)
     destination=root/'LocalAppData/LCSC3D/verification'
     destination.mkdir(parents=True)
@@ -40,7 +40,7 @@ def verify(exe, root):
     assert len(report['download_intermediate_values'])>3
     values=report['cancel_progress_values']
     assert values[0]>0 and values[-1]==0 and values==sorted(values,reverse=True) and len(set(values))>3
-    assert {p.name for p in application.iterdir()}=={'LC-Lib Conversion Tools.exe'}
+    assert {p.name for p in application.iterdir()}=={'LC-Lib.Conversion.Tools.exe'}
     assert not any(cwd.iterdir())
     assert executable.read_bytes()==exe.read_bytes()
     summary=dict(success=True,version=report['version'],seconds=round(time.monotonic()-started,2),

@@ -62,7 +62,7 @@ class PackageSourceTests(unittest.TestCase):
     def package_archive(self, root, output):
         result = self.package(root, output)
         self.assertEqual(result.returncode, 0, result.stderr)
-        return output / 'LC-Lib Conversion Tools.zip'
+        return output / 'LC-Lib.Conversion.Tools.zip'
 
     def assert_tracked_names(self, root, names):
         paths = self.git(root, 'ls-files', '-z').decode('utf-8').split('\0')

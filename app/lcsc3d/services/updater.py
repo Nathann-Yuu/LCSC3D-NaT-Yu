@@ -31,7 +31,7 @@ REPOSITORY = 'Nathann-Yuu/LCSC3D-NaT-Yu'
 RELEASES_URL = f'https://github.com/{REPOSITORY}/releases/latest'
 LATEST_API = f'https://api.github.com/repos/{REPOSITORY}/releases/latest'
 STAGE_PREFIX = '.LCSC3D-update-'
-EXE_ASSET = 'LC-Lib Conversion Tools.exe'
+EXE_ASSET = 'LC-Lib.Conversion.Tools.exe'
 EXE_ASSET_URL = quote(EXE_ASSET, safe='')
 MAX_EXE_SIZE = 1024 * 1024 * 1024
 DOWNLOAD_HOSTS = {'api.github.com', 'github.com', 'release-assets.githubusercontent.com',
@@ -149,7 +149,7 @@ def checksum_for_exe(raw: bytes) -> str:
         if match:
             hashes.append(match[1].lower())
     if len(hashes) != 1:
-        raise UpdateError('SHA256SUMS.txt 中缺少唯一的 LC-Lib Conversion Tools.exe 校验值')
+        raise UpdateError('SHA256SUMS.txt 中缺少唯一的 LC-Lib.Conversion.Tools.exe 校验值')
     return hashes[0]
 
 

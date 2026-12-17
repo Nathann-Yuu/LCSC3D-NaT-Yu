@@ -898,7 +898,7 @@ ENGLISH.update({
     '新版本没有可用的发行附件': 'No downloadable files for this release',
     '发行附件 {0} 缺失或地址不受支持，请打开发布页面': 'Release asset {0} is missing or has an unsupported URL. Open the releases page.',
     '更新文件不完整或 SHA-256 校验失败，原程序已保留': 'Update incomplete or SHA-256 verification failed. The original application is kept.',
-    'SHA256SUMS.txt 中缺少唯一的 LC-Lib Conversion Tools.exe 校验值': 'Missing or ambiguous LC-Lib Conversion Tools.exe checksum in SHA256SUMS.txt',
+    'SHA256SUMS.txt 中缺少唯一的 LC-Lib.Conversion.Tools.exe 校验值': 'Missing or ambiguous LC-Lib.Conversion.Tools.exe checksum in SHA256SUMS.txt',
     'SHA256SUMS.txt 编码无效': 'Invalid SHA256SUMS.txt encoding',
     '发行校验文件与 GitHub 附件 SHA-256 不一致': 'Release checksum does not match the GitHub asset digest',
     '更新发布页版本号无效，请打开发布页面': 'Invalid version on the releases page. Open the releases page.',

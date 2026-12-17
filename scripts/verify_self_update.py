@@ -24,10 +24,10 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--output-dir', type=Path, default=root / 'outputs')
 parser.add_argument('--report', type=Path, default=root / 'work/self-update-verification.json')
 args = parser.parse_args()
-source = args.output_dir.resolve() / 'LC-Lib Conversion Tools.exe'
+source = args.output_dir.resolve() / 'LC-Lib.Conversion.Tools.exe'
 version = re.search(r"VERSION = '([^']+)'", (root / 'app/lcsc3d/ui/main.py').read_text(encoding='utf-8')).group(1)
 directory = Path(tempfile.mkdtemp(prefix='自更新 验证 ', dir=root / 'work')).resolve()
-target = directory / 'LC-Lib Conversion Tools.exe'
+target = directory / 'LC-Lib.Conversion.Tools.exe'
 shutil.copy2(source, target)
 profile = Path(tempfile.mkdtemp(prefix='LCSC3D 更新用户数据 ')).resolve()
 data_directory = profile / 'LCSC3D'

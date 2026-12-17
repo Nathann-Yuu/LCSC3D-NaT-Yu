@@ -239,12 +239,12 @@ text=f"""# LC-Lib Conversion Tools {version} 成品验证
 - README 软件截图由正式 EXE 读取公开元件并渲染，登录截图为空白表单，未访问用户保存会话或展示账号身份；AD 截图由用户提供。
 - EXE 内 Python 模块与当前源码逐个比较，源码 ZIP 全部文件与工作区一致，包含许可证和第三方声明。
 
-成品：LC-Lib Conversion Tools.exe。源码：LC-Lib Conversion Tools.zip。校验和：SHA256SUMS.txt。
+成品：LC-Lib.Conversion.Tools.exe。源码：LC-Lib.Conversion.Tools.zip。校验和：SHA256SUMS.txt。
 """
 (outputs/'验证记录.md').write_text(text,encoding='utf-8')
 # Package after every source/documentation write so the archive matches this release.
 subprocess.run([sys.executable,str(root/'scripts/package_source.py'),'--output-dir',str(outputs)],check=True)
-archive_path=outputs/'LC-Lib Conversion Tools.zip'
+archive_path=outputs/'LC-Lib.Conversion.Tools.zip'
 with zipfile.ZipFile(archive_path) as archive:
  assert archive.testzip() is None
  for name in archive.namelist():
@@ -254,9 +254,9 @@ with zipfile.ZipFile(archive_path) as archive:
   assert not any(word in name for word in ('LCSC3D-settings.json','store-session.bin','.store-session-'))
   assert archive.read(name)==(root/relative).read_bytes(),name
 from verify_bundle import verify as verify_current_bundle
-verify_current_bundle(outputs/'LC-Lib Conversion Tools.exe', outputs/'LC-Lib Conversion Tools.zip')
+verify_current_bundle(outputs/'LC-Lib.Conversion.Tools.exe', outputs/'LC-Lib.Conversion.Tools.zip')
 hashes=[]
-for name in ('LC-Lib Conversion Tools.exe','LC-Lib Conversion Tools.zip'):
+for name in ('LC-Lib.Conversion.Tools.exe','LC-Lib.Conversion.Tools.zip'):
  with (outputs/name).open('rb') as stream:hashes.append(hashlib.file_digest(stream,'sha256').hexdigest()+'  '+name)
 (outputs/'SHA256SUMS.txt').write_text('\n'.join(hashes)+'\n',encoding='ascii')
 print('DELIVERY_VERIFIED',version)

@@ -82,7 +82,7 @@ a.datas = [entry for entry in a.datas if needed_resource(entry)]
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, a.binaries, a.datas, [],
-    name='LC-Lib Conversion Tools',
+    name='LC-Lib.Conversion.Tools',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

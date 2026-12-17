@@ -28,7 +28,7 @@ class LocalUpdateTests(unittest.TestCase):
         self.stack.enter_context(patch.dict(os.environ, {'LOCALAPPDATA': str(self.folder / 'profile')}))
         configure_logging(directory=self.folder / 'logs')
         self.addCleanup(close_logging)
-        self.target = self.folder / 'LC-Lib Conversion Tools.exe'
+        self.target = self.folder / 'LC-Lib.Conversion.Tools.exe'
         self.target.write_bytes(b'MZoriginal')
         self.candidate = self.folder / 'candidate.exe'
         self.candidate.write_bytes(b'MZreplacement' * 30000)
@@ -132,7 +132,7 @@ class LocalUpdateTests(unittest.TestCase):
     def test_server_exposes_no_arbitrary_files_or_other_host_headers(self):
         server = self.server()
         client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        for path in ('/../candidate.exe', '/store-session.bin', '/LC-Lib%20Conversion%20Tools.exe', '/latest.json?path=secret'):
+        for path in ('/../candidate.exe', '/store-session.bin', '/LC-Lib.Conversion.Tools.exe', '/latest.json?path=secret'):
             with self.subTest(path=path), self.assertRaises(urllib.error.HTTPError) as caught:
                 client.open(server.origin + path)
             self.assertEqual(caught.exception.code, 404)

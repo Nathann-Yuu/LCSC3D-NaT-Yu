@@ -19,9 +19,9 @@ parser.add_argument('--verify-dir', type=Path, required=True)
 args = parser.parse_args()
 directory = args.verify_dir.resolve()
 directory.mkdir(parents=True, exist_ok=True)
-executable = directory / '软件目录' / 'LC-Lib Conversion Tools.exe'
+executable = directory / '软件目录' / 'LC-Lib.Conversion.Tools.exe'
 executable.parent.mkdir(exist_ok=True)
-shutil.copy2(args.output_dir.resolve() / 'LC-Lib Conversion Tools.exe', executable)
+shutil.copy2(args.output_dir.resolve() / 'LC-Lib.Conversion.Tools.exe', executable)
 marker = executable.parent / '原有文件.txt'
 marker.write_text('Preserve existing user files.', encoding='utf-8')
 

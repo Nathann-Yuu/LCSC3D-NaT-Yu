@@ -45,8 +45,8 @@ function Build-PortableApplication($context) {
     }
     $latestOutput = Join-Path $context.Workspace 'outputs'
     New-Item -ItemType Directory -Path $latestOutput -Force | Out-Null
-    $target = Join-Path $latestOutput 'LC-Lib Conversion Tools.exe'
-    Copy-Item -LiteralPath (Join-Path $buildDist 'LC-Lib Conversion Tools.exe') -Destination $target -Force
+    $target = Join-Path $latestOutput 'LC-Lib.Conversion.Tools.exe'
+    Copy-Item -LiteralPath (Join-Path $buildDist 'LC-Lib.Conversion.Tools.exe') -Destination $target -Force
     & $context.Python -X utf8 (Join-Path $context.Workspace 'scripts\verify_bundle.py') --exe $target | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Bundle verification failed' }
     Write-Host "Done: latest EXE is in $target"
