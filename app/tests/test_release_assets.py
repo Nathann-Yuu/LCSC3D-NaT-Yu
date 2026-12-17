@@ -37,7 +37,7 @@ class ReleaseAssetTests(unittest.TestCase):
         self.git('-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=' + str(self.root / 'no-hooks'),
                  'commit', '-qm', 'Fixture')
         self.commit = self.git('rev-parse', 'HEAD').decode().strip()
-        (self.assets / 'LCSC3D.exe').write_bytes(b'MZ' + b'fixture executable')
+        (self.assets / 'LC-Lib Conversion Tools.exe').write_bytes(b'MZ' + b'fixture executable')
         self.package()
         self.evidence = dict(success=True, errors=[], version='2.4.4', source_commit=self.commit,
                              cases=[dict(name=name) for name in sorted(REQUIRED_CASES)])
@@ -54,11 +54,11 @@ class ReleaseAssetTests(unittest.TestCase):
         return subprocess.check_output(['git', '-C', str(self.repo), *args], stderr=subprocess.PIPE)
 
     def package(self, files=None):
-        with zipfile.ZipFile(self.assets / 'LCSC3D.zip', 'w') as archive:
+        with zipfile.ZipFile(self.assets / 'LC-Lib Conversion Tools.zip', 'w') as archive:
             for name, value in (self.files if files is None else files).items():
-                archive.writestr('LCSC3D/' + name, value)
+                archive.writestr('LC-Lib Conversion Tools/' + name, value)
         lines = []
-        for name in ('LCSC3D.exe', 'LCSC3D.zip'):
+        for name in ('LC-Lib Conversion Tools.exe', 'LC-Lib Conversion Tools.zip'):
             lines.append(hashlib.sha256((self.assets / name).read_bytes()).hexdigest() + '  ' + name)
         (self.assets / 'SHA256SUMS.txt').write_text('\n'.join(lines) + '\n', 'ascii')
 
@@ -82,7 +82,7 @@ class ReleaseAssetTests(unittest.TestCase):
             self.verify()
 
     def test_tampered_executable_and_duplicate_manifest_are_rejected(self):
-        (self.assets / 'LCSC3D.exe').write_bytes(b'MZchanged')
+        (self.assets / 'LC-Lib Conversion Tools.exe').write_bytes(b'MZchanged')
         with self.assertRaisesRegex(ValueError, 'Checksum mismatch'):
             self.verify()
         self.package()

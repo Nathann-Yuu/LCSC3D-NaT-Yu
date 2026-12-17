@@ -18,8 +18,8 @@ import olefile
 def verify(output, sandbox):
     root = Path(__file__).resolve().parents[1]
     sandbox.mkdir(parents=True, exist_ok=True)
-    source = output / 'LCSC3D.exe'
-    executable = sandbox / 'LCSC3D.exe'
+    source = output / 'LC-Lib Conversion Tools.exe'
+    executable = sandbox / 'LC-Lib Conversion Tools.exe'
     assert source.resolve() != executable.resolve()
     shutil.copy2(source, executable)
     environment = os.environ.copy()

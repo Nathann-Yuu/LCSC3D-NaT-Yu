@@ -68,7 +68,7 @@ PATH_TESTS = {
     'scripts/prepare_release_notes.py': {'test_release_assets'},
     'scripts/ci_docs_only.py': {'test_ci_docs_only'},
     'scripts/finalize_delivery.py': {'test_build_scripts'},
-    'app/LCSC3D.spec': {'test_package_source', 'test_package_layout'},
+    'app/LC-Lib Conversion Tools.spec': {'test_package_source', 'test_package_layout'},
     'app/main.py': {'test_package_layout', 'test_build_scripts'},
     'app/launcher.py': {'test_package_layout', 'test_build_scripts'},
     'app/requirements.txt': {'test_package_layout'},

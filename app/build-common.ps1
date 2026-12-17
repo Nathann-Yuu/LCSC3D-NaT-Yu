@@ -38,15 +38,15 @@ function Build-PortableApplication($context) {
     $buildDist = Join-Path $context.Workspace 'work\dist'
     Push-Location $PSScriptRoot
     try {
-        & $context.Python -X utf8 -m PyInstaller --noconfirm --clean --workpath $buildWork --distpath $buildDist LCSC3D.spec
+        & $context.Python -X utf8 -m PyInstaller --noconfirm --clean --workpath $buildWork --distpath $buildDist 'LC-Lib Conversion Tools.spec'
         if ($LASTEXITCODE -ne 0) { throw 'EXE build failed' }
     } finally {
         Pop-Location
     }
     $latestOutput = Join-Path $context.Workspace 'outputs'
     New-Item -ItemType Directory -Path $latestOutput -Force | Out-Null
-    $target = Join-Path $latestOutput 'LCSC3D.exe'
-    Copy-Item -LiteralPath (Join-Path $buildDist 'LCSC3D.exe') -Destination $target -Force
+    $target = Join-Path $latestOutput 'LC-Lib Conversion Tools.exe'
+    Copy-Item -LiteralPath (Join-Path $buildDist 'LC-Lib Conversion Tools.exe') -Destination $target -Force
     & $context.Python -X utf8 (Join-Path $context.Workspace 'scripts\verify_bundle.py') --exe $target | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Bundle verification failed' }
     Write-Host "Done: latest EXE is in $target"

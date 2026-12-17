@@ -62,11 +62,11 @@ class PackageSourceTests(unittest.TestCase):
     def package_archive(self, root, output):
         result = self.package(root, output)
         self.assertEqual(result.returncode, 0, result.stderr)
-        return output / 'LCSC3D.zip'
+        return output / 'LC-Lib Conversion Tools.zip'
 
     def assert_tracked_names(self, root, names):
         paths = self.git(root, 'ls-files', '-z').decode('utf-8').split('\0')
-        expected = {'LCSC3D/' + path for path in paths if path}
+        expected = {'LC-Lib Conversion Tools/' + path for path in paths if path}
         self.assertEqual(set(names), expected)
         self.assertEqual(names, sorted(expected))
 
@@ -80,7 +80,7 @@ class PackageSourceTests(unittest.TestCase):
         with zipfile.ZipFile(path) as archive:
             names = archive.namelist()
             self.assert_tracked_names(ROOT, names)
-            self.assertIn('LCSC3D/.mcp.json', names)
+            self.assertIn('LC-Lib Conversion Tools/.mcp.json', names)
 
     def test_new_root_file_is_packaged(self):
         root = self.create_repository()
@@ -88,11 +88,11 @@ class PackageSourceTests(unittest.TestCase):
         with zipfile.ZipFile(path) as archive:
             names = archive.namelist()
             self.assert_tracked_names(root, names)
-            self.assertIn('LCSC3D/new-root-config.toml', names)
-            self.assertNotIn('LCSC3D/untracked.txt', names)
-            self.assertNotIn('LCSC3D/ignored.tmp', names)
+            self.assertIn('LC-Lib Conversion Tools/new-root-config.toml', names)
+            self.assertNotIn('LC-Lib Conversion Tools/untracked.txt', names)
+            self.assertNotIn('LC-Lib Conversion Tools/ignored.tmp', names)
             for name in names:
-                self.assertEqual(archive.read(name), (root / name.removeprefix('LCSC3D/')).read_bytes(), name)
+                self.assertEqual(archive.read(name), (root / name.removeprefix('LC-Lib Conversion Tools/')).read_bytes(), name)
         self.assertEqual(self.verify_archive(root, path), len(names))
 
     def test_missing_tracked_file_fails_strict_check(self):
@@ -100,7 +100,7 @@ class PackageSourceTests(unittest.TestCase):
         path = self.package_archive(root, root / 'work')
         with zipfile.ZipFile(path) as archive:
             files = {name: archive.read(name) for name in archive.namelist()}
-        del files['LCSC3D/new-root-config.toml']
+        del files['LC-Lib Conversion Tools/new-root-config.toml']
         with zipfile.ZipFile(path, 'w') as archive:
             for name, data in files.items():
                 archive.writestr(name, data)

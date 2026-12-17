@@ -14,7 +14,7 @@ import time
 
 def verify(exe,fixtures,root):
     root = root.resolve()
-    executable = root/'application/LCSC3D.exe'
+    executable = root/'application/LC-Lib Conversion Tools.exe'
     destination = root/'LocalAppData/LCSC3D/verification'
     cwd = root/'working-directory'
     for directory in (executable.parent,destination/'fixtures',cwd,root/'Temp',root/'AppData'):
@@ -40,7 +40,7 @@ def verify(exe,fixtures,root):
     assert report['frozen'] and len(report['cases'])==9
     assert all(c['success'] and c['model_instances']>0 for c in report['cases'])
     assert not any(cwd.iterdir()),'Unexpected files in current working directory'
-    assert {p.name for p in executable.parent.iterdir()}=={'LCSC3D.exe'},'Unexpected files next to EXE'
+    assert {p.name for p in executable.parent.iterdir()}=={'LC-Lib Conversion Tools.exe'},'Unexpected files next to EXE'
     assert not list((root/'LocalAppData/LCSC3D/temp').glob('model-geometry-*')),'Worker temporary directory leaked'
     assert not (root/'LocalAppData/LCSC3D/cache/step-bounds-v1').exists(),'Unexpected geometry cache'
     assert executable.read_bytes()==exe.read_bytes()

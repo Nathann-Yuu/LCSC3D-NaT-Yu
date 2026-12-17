@@ -7,6 +7,10 @@ from pathlib import Path
 import re
 import threading
 import time
+from urllib.parse import quote
+
+
+ASSET_EXE = 'LC-Lib Conversion Tools.exe'
 
 
 class LocalReleaseServer(ThreadingHTTPServer):
@@ -27,6 +31,7 @@ class LocalReleaseServer(ThreadingHTTPServer):
         super().__init__(('127.0.0.1', 0), ReleaseHandler)
         self.origin = f'http://127.0.0.1:{self.server_port}'
         self.prefix = f'/releases/download/v{version}/'
+        self.asset_exe = self.prefix + quote(ASSET_EXE, safe='')
 
     @property
     def published_digest(self):
@@ -36,8 +41,8 @@ class LocalReleaseServer(ThreadingHTTPServer):
         return {'tag_name': 'v' + self.version, 'draft': False, 'prerelease': False,
                 'body': '本地模拟更新测试。使用测试副本，未发布到 GitHub。\n'
                         '默认更新包与启动程序相同，模拟版本只用于验证更新流程。',
-                'assets': [{'name': 'LCSC3D.exe', 'size': self.size,
-                            'browser_download_url': self.origin + self.prefix + 'LCSC3D.exe',
+                'assets': [{'name': ASSET_EXE, 'size': self.size,
+                            'browser_download_url': self.origin + self.asset_exe,
                             'digest': 'sha256:' + self.published_digest},
                            {'name': 'SHA256SUMS.txt',
                             'browser_download_url': self.origin + self.prefix + 'SHA256SUMS.txt'}]}
@@ -70,11 +75,11 @@ class ReleaseHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         elif self.path == server.prefix + 'SHA256SUMS.txt':
-            data, kind = (server.published_digest + '  LCSC3D.exe\n').encode(), 'text/plain'
-        elif self.path == server.prefix + 'LCSC3D.exe':
+            data, kind = (server.published_digest + '  ' + ASSET_EXE + '\n').encode(), 'text/plain'
+        elif self.path == server.asset_exe:
             data, kind = None, 'application/octet-stream'
         elif self.path in ('/', '/releases/tag/v' + server.version):
-            data, kind = ('LCSC3D 本地更新测试\n模拟发行版本：' + server.version).encode(), 'text/plain; charset=utf-8'
+            data, kind = ('LC-Lib Conversion Tools 本地更新测试\n模拟发行版本：' + server.version).encode(), 'text/plain; charset=utf-8'
         else:
             self.send_error(404)
             return

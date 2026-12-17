@@ -17,7 +17,7 @@ python -m venv .venv
 
 窗口和 WebGL 回归测试需要 Windows；其他平台会跳过原生窗口测试。测试使用本地数据和受控网络服务，不需要真实商城请求。正式成品的在线验证另行执行。
 
-AD 导出回归也需要 Windows，以 `olefile` 独立读取 CFB 并核对引脚、焊盘、槽孔、偏移、来源和关联记录，并用官方 AD 样本核对符号折线坐标、比例与引脚接合。构建仅依赖生产模块，测试读取器不进入 EXE。`LCSC3D.exe --self-test-ad <目录>` 验证冻结程序的实际 AD 导出与界面选项；可追加 `--self-test-ad-parts C20197,C2765186` 指定多个器件。追加 `--self-test-ad-merge` 验证两个合并开关和自定义名称；交付时用 `finalize_delivery.py --merge-dir <该验证目录>` 独立读取合并库并核对条目和引用。仅检查数量或成功解析不能证明几何正确，需检查实际坐标和渲染。
+AD 导出回归也需要 Windows，以 `olefile` 独立读取 CFB 并核对引脚、焊盘、槽孔、偏移、来源和关联记录，并用官方 AD 样本核对符号折线坐标、比例与引脚接合。构建仅依赖生产模块，测试读取器不进入 EXE。`LC-Lib Conversion Tools.exe --self-test-ad <目录>` 验证冻结程序的实际 AD 导出与界面选项；可追加 `--self-test-ad-parts C20197,C2765186` 指定多个器件。追加 `--self-test-ad-merge` 验证两个合并开关和自定义名称；交付时用 `finalize_delivery.py --merge-dir <该验证目录>` 独立读取合并库并核对条目和引用。仅检查数量或成功解析不能证明几何正确，需检查实际坐标和渲染。
 
 代码变更应保留取消请求、旧响应过滤、有界缓存和原子文件写入。下载列的勾选与用于预览的当前行互相独立。新增测试应验证用户可见行为，避免访问真实远程服务。
 
@@ -29,23 +29,23 @@ Material UI 使用 `qt-material==2.17`，公共控件在 `app/lcsc3d/ui/ui_compo
 
 一体化标题栏位于 `app/lcsc3d/ui/window_chrome.py`。Windows 保留原生移动、缩放与系统菜单，仅替换标题栏绘制；原生命中测试使用物理坐标，Qt 控件使用逻辑坐标。修改窗口行为后运行 `test_window_chrome.py`，核对边角命中、按钮与拖动区分离、最大化工作区、还原尺寸、关闭事件与通知避让，并实测鼠标拖动和双击。`--self-test-material` 在实际 EXE 中验证最大化、最小化与还原后句柄和尺寸不变。
 
-`LCSC3D.exe --self-test-material <隔离目录>` 离线捕获明暗工作台、最小窗口/24px 英文界面、四个设置分页、微信扫码/账号密码/手机验证码三个空白登录页面、追加和帮助窗口，并验证官方符号/封装预览。提前把 `C2040_svgs.json` 和 `C20197_svgs.json` 放入该目录的 `fixtures/`，设置隔离的 `LOCALAPPDATA`。它不恢复会话、不发起账号请求、不访问商城网络，输出 `material-verification.json` 和 PNG。
+`LC-Lib Conversion Tools.exe --self-test-material <隔离目录>` 离线捕获明暗工作台、最小窗口/24px 英文界面、四个设置分页、微信扫码/账号密码/手机验证码三个空白登录页面、追加和帮助窗口，并验证官方符号/封装预览。提前把 `C2040_svgs.json` 和 `C20197_svgs.json` 放入该目录的 `fixtures/`，设置隔离的 `LOCALAPPDATA`。它不恢复会话、不发起账号请求、不访问商城网络，输出 `material-verification.json` 和 PNG。
 
 新 Logo 原始素材位于 `app/assets/branding/`，`scripts/make_assets.py` 只将给定的 PNG/ICO 同步到应用入口，不重绘 Logo。侧栏和关于页使用 SVG；新用户默认浅色、品牌蓝 `#087AF5`，已保存的主题保留。
 
 备份逻辑位于 `app/lcsc3d/services/backups.py`，设置窗口不再提供备份管理页；`auto_backup` 作为偏好设置保存。修改已有库/工程继续经 `commit_user_file` 校验原内容并按开关创建副本。恢复总是保留被覆盖内容，且执行前再次核对恢复计划中的目标内容；清理只删除明确列出的受管理备份。运行 `test_backups.py` 及库集成、设置、日志回归。`--self-test-backups <隔离目录>` 需要 `fixtures/C2040.json` 和全新的隔离 `LOCALAPPDATA`，在源码或真实 EXE 中验证新旧备份索引、两种库与工程恢复、损坏备份与过期目标拒绝、清理边界、自动备份开关及后续备份；自测目录仅使用测试文件，不可指向用户真实备份。
 
-`app/.venv/Scripts/python.exe scripts/verify_bundle.py --exe outputs/LCSC3D.exe --source-zip outputs/LCSC3D.zip` 逐一比较成品中的应用模块、界面资源、许可证和源码 ZIP，核对 Qt Material 模板和 SVG 已打包；不运行 EXE、不访问用户设置。
+`app/.venv/Scripts/python.exe scripts/verify_bundle.py --exe "outputs/LC-Lib Conversion Tools.exe" --source-zip "outputs/LC-Lib Conversion Tools.zip"` 逐一比较成品中的应用模块、界面资源、许可证和源码 ZIP，核对 Qt Material 模板和 SVG 已打包；不运行 EXE、不访问用户设置。
 
 ## 构建与验证
 
-Lib 模式专项回归为 `test_export_modes.py`，包含 136 组原有导出组合，以及自定义工程目录与库名、独立器件默认目录、设置迁移、配置页直接导入和故障保护检查。`test_export_integrity.py` 另覆盖 16 组共享封装合并/追加组合、原始 NONE 填充、同名异构、配套引用和无器件编号的 Lib 名称。冻结程序使用 `LCSC3D.exe --self-test-export <隔离目录>`：预先将 `app/tests/fixtures/` 中的 C2040、C20197、C2765186、C23922、C8734 JSON 复制到该目录的 `fixtures/`，并设置隔离 `LOCALAPPDATA`。此入口用固定离线资源执行 17 个实际按钮、合并、追加、工程和自定义目录流程，包含空列表与非空列表的配置页直接导入，输出 `export-verification.json` 和截图；公开网络模型及预览另用便携验证覆盖。
+Lib 模式专项回归为 `test_export_modes.py`，包含 136 组原有导出组合，以及自定义工程目录与库名、独立器件默认目录、设置迁移、配置页直接导入和故障保护检查。`test_export_integrity.py` 另覆盖 16 组共享封装合并/追加组合、原始 NONE 填充、同名异构、配套引用和无器件编号的 Lib 名称。冻结程序使用 `LC-Lib Conversion Tools.exe --self-test-export <隔离目录>`：预先将 `app/tests/fixtures/` 中的 C2040、C20197、C2765186、C23922、C8734 JSON 复制到该目录的 `fixtures/`，并设置隔离 `LOCALAPPDATA`。此入口用固定离线资源执行 17 个实际按钮、合并、追加、工程和自定义目录流程，包含空列表与非空列表的配置页直接导入，输出 `export-verification.json` 和截图；公开网络模型及预览另用便携验证覆盖。
 
-开发迭代运行 `app/build.ps1` 进行定向回归快速构建：默认根据未提交改动（或 `-Base <rev>` 指定比较版本）由 `scripts/select_regression_tests.py` 选择相关测试模块，也可用 `-Tests test_theme,test_build_scripts` 显式指定，或 `-SkipTests` 仅构建。发布前运行 `app/build-release.ps1` 执行全量回归后再构建；两个入口共用 `app/build-common.ps1`，测试使用 `work/build-verification/` 下的隔离配置和临时目录，构建缓存放在 `work/pyinstaller/`，成品写到 `work/dist/LCSC3D.exe`、自动同步 `outputs/LCSC3D.exe` 并核对包内模块与工作区一致。本地交付准备如下：
+开发迭代运行 `app/build.ps1` 进行定向回归快速构建：默认根据未提交改动（或 `-Base <rev>` 指定比较版本）由 `scripts/select_regression_tests.py` 选择相关测试模块，也可用 `-Tests test_theme,test_build_scripts` 显式指定，或 `-SkipTests` 仅构建。发布前运行 `app/build-release.ps1` 执行全量回归后再构建；两个入口共用 `app/build-common.ps1`，测试使用 `work/build-verification/` 下的隔离配置和临时目录，构建缓存放在 `work/pyinstaller/`，成品写到 `work/dist/LC-Lib Conversion Tools.exe`、自动同步 `outputs/LC-Lib Conversion Tools.exe` 并核对包内模块与工作区一致。本地交付准备如下：
 
 ```powershell
 New-Item -ItemType Directory -Path outputs -Force
-# build.ps1 已自动更新 outputs/LCSC3D.exe
+# build.ps1 已自动更新 outputs/LC-Lib Conversion Tools.exe
 python scripts/verify_portable.py
 python scripts/verify_self_update.py
 python scripts/finalize_delivery.py --test-count 965
@@ -57,27 +57,27 @@ python scripts/finalize_delivery.py --test-count 965
 
 `verify_app_data.py --output-dir <成品目录> --verify-dir <验证目录>` 使用真实 EXE 和独立 Windows 用户数据目录，普通启动后只关闭本次复制的程序窗口，验证旧配置迁移、新用户默认配置、AppData 日志和运行时解压，以及 EXE 目录没有新增文件。原有用户文件必须保留。
 
-全套成品验收可使用 `python scripts/verify_release.py --exe outputs/LCSC3D.exe --verify-dir work/<本次验收目录>`。指定全新的验收目录可保留先前证据；传入固定交付入口时不会将 EXE 复制到自身。`python scripts/measure_ui_performance.py --output work/ui-performance.json` 用合成的 500 行购物车测量批量勾选和商品简介绘制，不访问真实账号。
+全套成品验收可使用 `python scripts/verify_release.py --exe "outputs/LC-Lib Conversion Tools.exe" --verify-dir work/<本次验收目录>`。指定全新的验收目录可保留先前证据；传入固定交付入口时不会将 EXE 复制到自身。`python scripts/measure_ui_performance.py --output work/ui-performance.json` 用合成的 500 行购物车测量批量勾选和商品简介绘制，不访问真实账号。
 
 不发布 GitHub 也可以测试完整更新窗口：运行 `python scripts/local_update_test.py`，在自动打开的隔离副本中点击“设置 → 关于与支持 → 检查更新”→“下载并重启”。追加 `--auto` 自动点击并核对结果；`--scenario bad-checksum` 和 `--scenario no-update` 分别测试校验失败与没有新版。仅启动本机服务，不读取真实会话，不覆盖原始 EXE。完整入口、文件位置和自选候选包见 [本地更新测试](docs/本地更新测试.md)。该脚本只依赖标准库；测试服务仅绑定数字回环地址，不能扩大到局域网或外部更新源。
 
-完整源码包为 `outputs/LCSC3D.zip`，包含应用、构建脚本、文档和许可证。`finalize_delivery.py` 核对成品、更新记录后重新打包源码，逐文件核对 ZIP，比较 EXE 内模块与工作区并生成 SHA-256。上例的测试数量需与实际测试结果一致。可用 `--output-dir`、`--portable-dir`、`--update-report` 和 `--store-dir` 指向独立发行准备目录；本地设置和离线商城记录可分别通过 `--settings-dir` 和 `--store-offline-dir` 提供，`--verification-date` 指定验证日期。即使使用版本子目录，也必须在任务结束前将验证后的最新 EXE、源码 ZIP、使用说明和校验和同步到 `outputs/` 根目录。每次有改动的任务完成后本地提交 Git，详见 [AGENTS.md](AGENTS.md)。
+完整源码包为 `outputs/LC-Lib Conversion Tools.zip`，包含应用、构建脚本、文档和许可证。`finalize_delivery.py` 核对成品、更新记录后重新打包源码，逐文件核对 ZIP，比较 EXE 内模块与工作区并生成 SHA-256。上例的测试数量需与实际测试结果一致。可用 `--output-dir`、`--portable-dir`、`--update-report` 和 `--store-dir` 指向独立发行准备目录；本地设置和离线商城记录可分别通过 `--settings-dir` 和 `--store-offline-dir` 提供，`--verification-date` 指定验证日期。即使使用版本子目录，也必须在任务结束前将验证后的最新 EXE、源码 ZIP、使用说明和校验和同步到 `outputs/` 根目录。每次有改动的任务完成后本地提交 Git，详见 [AGENTS.md](AGENTS.md)。
 
-`LCSC3D.exe --capture-docs <目录>` 从实际程序抓取完整的一体化窗口，包括工作台、四个设置分页、符号、封装、商城搜索、完整详情、商品原图、空白登录表单及 English 深色设置和国际商城。通知动画结束后再截图。此模式只访问公开商品资料，不读取用户保存会话，不发送短信或账号登录请求，不保存个人设置；须设置隔离的 `LOCALAPPDATA`，完成后输出截图和验证报告。
+`LC-Lib Conversion Tools.exe --capture-docs <目录>` 从实际程序抓取完整的一体化窗口，包括工作台、四个设置分页、符号、封装、商城搜索、完整详情、商品原图、空白登录表单及 English 深色设置和国际商城。通知动画结束后再截图。此模式只访问公开商品资料，不读取用户保存会话，不发送短信或账号登录请求，不保存个人设置；须设置隔离的 `LOCALAPPDATA`，完成后输出截图和验证报告。
 
-`LCSC3D.exe --self-test-settings <目录>` 在隔离目录验证实际 EXE 的设置入口、四个分页、默认系统代理选项、Debug 默认等级、选择即生效并持久化、首次启动打开「关于与支持」、日志等级过滤，并实际打包 ZIP、核对诊断内容、取消/确认清除和验证清除后继续记录，输出主窗口和设置截图。须提供隔离的 `LOCALAPPDATA`，它不访问用户保存会话或写入程序旁的正式配置。代理是否真正生效另由本地 HTTP 代理服务回归验证，不只检查下拉框文本。
+`LC-Lib Conversion Tools.exe --self-test-settings <目录>` 在隔离目录验证实际 EXE 的设置入口、四个分页、默认系统代理选项、Debug 默认等级、选择即生效并持久化、首次启动打开「关于与支持」、日志等级过滤，并实际打包 ZIP、核对诊断内容、取消/确认清除和验证清除后继续记录，输出主窗口和设置截图。须提供隔离的 `LOCALAPPDATA`，它不访问用户保存会话或写入程序旁的正式配置。代理是否真正生效另由本地 HTTP 代理服务回归验证，不只检查下拉框文本。
 
 收藏导入 Demo 可在独立目录构建，避免覆盖正式版：
 
 ```powershell
-python -m PyInstaller --noconfirm --clean --distpath outputs/demo-2.1.0-demo.5 --workpath work/store-demo5-build app/LCSC3D.spec
+python -m PyInstaller --noconfirm --clean --distpath outputs/demo-2.1.0-demo.5 --workpath work/store-demo5-build "app/LC-Lib Conversion Tools.spec"
 ```
 
 以上命令从仓库根目录运行。
 
 源码打包使用 `python scripts/package_source.py --output-dir outputs/demo-2.1.0-demo.5`，默认不传参数时仍打包到 `outputs/`。
 
-`LCSC3D.exe --self-test-store <目录>` 使用本地 HTTP 服务验证统一商城入口、独立原生窗口与预览后主窗口进入前台、默认不勾选、50 条分页与跨页勾选、详情和原图画廊、微信扫码登录页面与长轮询确认、多客编选择、账号密码与手机验证码三种原生登录及图片验证、账号收藏添加和取消、收藏导入，并验证 DPAPI 加密、重建窗口后的自动恢复及退出清除，输出 JSON 和截图。兼容旧参数 `--self-test-favorites`。开发时执行 `python app/main.py --self-test-store work/store-smoke` 可运行相同流程。验证时必须同时检查进程退出码与报告中的 `success`。
+`LC-Lib Conversion Tools.exe --self-test-store <目录>` 使用本地 HTTP 服务验证统一商城入口、独立原生窗口与预览后主窗口进入前台、默认不勾选、50 条分页与跨页勾选、详情和原图画廊、微信扫码登录页面与长轮询确认、多客编选择、账号密码与手机验证码三种原生登录及图片验证、账号收藏添加和取消、收藏导入，并验证 DPAPI 加密、重建窗口后的自动恢复及退出清除，输出 JSON 和截图。兼容旧参数 `--self-test-favorites`。开发时执行 `python app/main.py --self-test-store work/store-smoke` 可运行相同流程。验证时必须同时检查进程退出码与报告中的 `success`。
 
 此项验证的会话文件位于给定的隔离目录，验证结束后清除，不接触用户真实会话。测试不联网、不使用真实账号；真实账号登录及收藏读取另行联调。微信扫码登录使用微信开放平台的 OAuth 二维码与官方 `with-wechat` 登录接口；只指向商城公众号的 `get-official-qrcode` 不用于登录。离线验证中的扫码、长轮询与登录均由本地模拟服务响应。不得把用户的 Cookie、授权码、账号资料或会话文件放入源码、日志及交付包。
 
@@ -95,7 +95,7 @@ Demo.5 的商城离线验证还覆盖单价精度、库存与缺失值、最低�
 
 版本信息在 `app/lcsc3d/ui/main.py` 的 `VERSION` 与 `app/version_info.txt` 的 Windows 版本资源中；同步更新 `docs/images/release-badge.svg` 中的版本文字。同步使用说明与版本记录后，通过测试、构建和成品验证，再创建对应的 `vX.Y.Z` Git 标签和 GitHub Release。
 
-Release 上传固定文件名 `LCSC3D.exe`、`LCSC3D.zip` 和 `SHA256SUMS.txt`。EXE、ZIP 与验证输出不放入 Git。修改许可证、上游版本或打包依赖时同步更新第三方声明。
+Release 上传固定文件名 `LC-Lib Conversion Tools.exe`、`LC-Lib Conversion Tools.zip` 和 `SHA256SUMS.txt`。EXE、ZIP 与验证输出不放入 Git。修改许可证、上游版本或打包依赖时同步更新第三方声明。
 
 README 中英文首页保持软件整体介绍，不放版本更新重点。Git 标签名使用 `vX.Y.Z`，GitHub Release 标题和附注标签首行固定为 `LCSC3D NaT Yu X.Y.Z`，不追加副标题。更新介绍保存在 `docs/releases/vX.Y.Z.md` 并用作 Release 正文。正文默认不放图片；只有用户明确要求时才加入图片，并为下述命令追加 `--allow-images`。
 

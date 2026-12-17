@@ -10,7 +10,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ASSETS = {'LCSC3D.exe', 'LCSC3D.zip'}
+ASSETS = {'LC-Lib Conversion Tools.exe', 'LC-Lib Conversion Tools.zip'}
 REQUIRED_CASES = {
     'settings-logs', 'pdf-downloads', 'backups', 'export-controls', 'kicad-ad', 'store',
     'material-ui', 'live-resources', 'live-catalog', 'verify_commerce_delivery',
@@ -35,7 +35,7 @@ def verify(directory, version, commit, *, repository=ROOT):
     require(re.fullmatch(r'[0-9a-f]{40}', commit), 'Invalid source commit')
     checksums = {}
     for line in (directory / 'SHA256SUMS.txt').read_text('ascii').splitlines():
-        match = re.fullmatch(r'([0-9a-f]{64})  (LCSC3D\.exe|LCSC3D\.zip)', line)
+        match = re.fullmatch(r'([0-9a-f]{64})  (LC-Lib Conversion Tools\.exe|LC-Lib Conversion Tools\.zip)', line)
         require(match is not None, 'Invalid checksum entry')
         digest, name = match.groups()
         require(name not in checksums, 'Duplicate checksum entry')
@@ -43,7 +43,7 @@ def verify(directory, version, commit, *, repository=ROOT):
             require(hashlib.file_digest(stream, 'sha256').hexdigest() == digest, 'Checksum mismatch: ' + name)
         checksums[name] = digest
     require(set(checksums) == ASSETS, 'Incomplete checksum manifest')
-    with (directory / 'LCSC3D.exe').open('rb') as stream:
+    with (directory / 'LC-Lib Conversion Tools.exe').open('rb') as stream:
         require(stream.read(2) == b'MZ', 'Invalid Windows executable')
 
     evidence = json.loads((directory / 'release-verification.json').read_text('utf-8'))
@@ -72,7 +72,7 @@ def verify(directory, version, commit, *, repository=ROOT):
     require(git('rev-parse', 'HEAD').decode().strip() == commit, 'Checkout differs from verified commit')
     source_version = re.search(r"^VERSION = '([^']+)'", git('show', commit + ':app/lcsc3d/ui/main.py').decode('utf-8'), re.M)
     require(source_version and source_version[1] == version, 'Application version differs from release')
-    source_files = verify_source_zip(directory / 'LCSC3D.zip', commit, repository=repository)
+    source_files = verify_source_zip(directory / 'LC-Lib Conversion Tools.zip', commit, repository=repository)
     return dict(success=True, version=version, source_commit=commit, source_files=source_files, sha256=checksums)
 
 
@@ -90,8 +90,8 @@ def verify_source_zip(archive_path, commit, *, repository=ROOT):
         require(archive.testzip() is None, 'Source ZIP is corrupt')
         seen = set()
         for name in archive.namelist():
-            require(name.startswith('LCSC3D/'), 'Invalid source ZIP root')
-            relative = name.removeprefix('LCSC3D/')
+            require(name.startswith('LC-Lib Conversion Tools/'), 'Invalid source ZIP root')
+            relative = name.removeprefix('LC-Lib Conversion Tools/')
             require(relative and not PurePosixPath(relative).is_absolute() and '..' not in PurePosixPath(relative).parts,
                     'Source ZIP path escapes the repository')
             require(relative not in seen and relative in blobs, 'Unexpected or duplicate source file: ' + relative)
@@ -113,7 +113,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if args.source_only:
         require(_git(ROOT, 'rev-parse', 'HEAD').decode().strip() == args.commit, 'Checkout differs from verified commit')
-        source_files = verify_source_zip(args.directory / 'LCSC3D.zip', args.commit)
+        source_files = verify_source_zip(args.directory / 'LC-Lib Conversion Tools.zip', args.commit)
         result = dict(success=True, source_commit=args.commit, source_files=source_files)
     else:
         if args.version is None:

@@ -34,7 +34,7 @@ class DocsOnlyPathTests(unittest.TestCase):
             ['scripts/a.py'],
             ['.github/workflows/windows.yml'],
             ['app/requirements.txt'],
-            ['app/LCSC3D.spec'],
+            ['app/LC-Lib Conversion Tools.spec'],
             ['.gitignore'],
             ['.gitattributes'],
             ['.mcp.json'],

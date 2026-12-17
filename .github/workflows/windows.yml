@@ -116,7 +116,7 @@ jobs:
       - name: Build portable application
         if: steps.scope.outputs.docs_only != 'true'
         working-directory: app
-        run: python -m PyInstaller --noconfirm --clean LCSC3D.spec
+        run: python -m PyInstaller --noconfirm --clean "LC-Lib Conversion Tools.spec"
       - name: Verify final executable and package release assets
         if: steps.scope.outputs.docs_only != 'true'
         run: python scripts/verify_release.py
@@ -147,8 +147,8 @@ jobs:
         with:
           name: LCSC3D-release-assets
           path: |
-            outputs/LCSC3D.exe
-            outputs/LCSC3D.zip
+            outputs/LC-Lib Conversion Tools.exe
+            outputs/LC-Lib Conversion Tools.zip
             outputs/SHA256SUMS.txt
             outputs/使用说明.md
             outputs/release-verification.json

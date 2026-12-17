@@ -934,7 +934,7 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
 
     def test_fallback_release_without_size_updates_status_progress_and_release_hint(self):
         release = Release('2.1.0', 'https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/tag/v2.1.0',
-                          'https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/download/v2.1.0/LCSC3D.exe',
+                          'https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/download/v2.1.0/LC-Lib%20Conversion%20Tools.exe',
                           'https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/download/v2.1.0/SHA256SUMS.txt',
                           None, '', '', True)
         self.window.show()

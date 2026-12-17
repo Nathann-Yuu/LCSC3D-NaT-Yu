@@ -99,14 +99,14 @@ jobs:
             gh release create $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --draft --verify-tag --title ("LCSC3D NaT Yu " + $env:RELEASE_TAG.TrimStart('v')) --notes-file work/release-notes.md
           }
           if ($LASTEXITCODE -ne 0) { throw 'Draft release preparation failed' }
-          gh release upload $env:RELEASE_TAG outputs/LCSC3D.exe outputs/LCSC3D.zip outputs/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --clobber
+          gh release upload $env:RELEASE_TAG "outputs/LC-Lib Conversion Tools.exe" "outputs/LC-Lib Conversion Tools.zip" outputs/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --clobber
           if ($LASTEXITCODE -ne 0) { throw 'Release asset upload failed' }
           # Drafts are not returned reliably by the public tag lookup endpoint.
           $releaseIds = @(gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[] | select(.tag_name == env.RELEASE_TAG) | .id')
           if ($LASTEXITCODE -ne 0 -or $releaseIds.Count -ne 1) { throw 'Expected one release for this tag' }
           $release = (gh api "repos/$env:GITHUB_REPOSITORY/releases/$($releaseIds[0])") | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or -not $release.draft) { throw 'Draft release verification failed' }
-          foreach ($name in @('LCSC3D.exe', 'LCSC3D.zip', 'SHA256SUMS.txt')) {
+          foreach ($name in @('LC-Lib Conversion Tools.exe', 'LC-Lib Conversion Tools.zip', 'SHA256SUMS.txt')) {
             $assets = @($release.assets | Where-Object name -eq $name)
             $file = Get-Item -LiteralPath (Join-Path outputs $name)
             $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()

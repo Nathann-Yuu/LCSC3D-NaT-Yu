@@ -9,6 +9,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lcsc3d.services import updater
@@ -18,13 +19,15 @@ from lcsc3d.core.app_logging import configure_logging, close_logging
 NEW = b'MZ' + b'new executable payload' * 100
 OLD = b'MZoriginal executable'
 SHA = hashlib.sha256(NEW).hexdigest()
+EXE = 'LC-Lib Conversion Tools.exe'
+EXE_URL = quote(EXE, safe='')
 PREFIX = f'https://github.com/{updater.REPOSITORY}/releases/download/v2.1.0/'
 
 
 def release_data(version='2.1.0'):
     prefix = f'https://github.com/{updater.REPOSITORY}/releases/download/v{version}/'
     return {'tag_name': f'v{version}', 'draft': False, 'prerelease': False, 'body': 'Release notes',
-            'assets': [{'name': 'LCSC3D.exe', 'browser_download_url': prefix + 'LCSC3D.exe',
+            'assets': [{'name': EXE, 'browser_download_url': prefix + EXE_URL,
                         'size': len(NEW), 'digest': 'sha256:' + SHA},
                        {'name': 'SHA256SUMS.txt', 'browser_download_url': prefix + 'SHA256SUMS.txt'}]}
 
@@ -62,7 +65,7 @@ class UpdateTests(unittest.TestCase):
         if url == updater.LATEST_API:
             return Response(json.dumps(release_data()).encode())
         if url.endswith('SHA256SUMS.txt'):
-            return Response((SHA + '  LCSC3D.exe\n').encode())
+            return Response((SHA + '  ' + EXE + '\n').encode())
         return Response(NEW)
 
     def stage(self):
@@ -103,7 +106,7 @@ class UpdateTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(updater.UpdateError):
                 updater.parse_release(data, '2.0.0')
         data = release_data()
-        data['assets'][0]['browser_download_url'] = 'https://github.com/someone/other/releases/download/v2.1.0/LCSC3D.exe'
+        data['assets'][0]['browser_download_url'] = 'https://github.com/someone/other/releases/download/v2.1.0/' + EXE_URL
         with self.assertRaises(updater.UpdateError):
             updater.parse_release(data, '2.0.0')
 
@@ -118,7 +121,7 @@ class UpdateTests(unittest.TestCase):
                     if release is not None:
                         self.assertEqual(release.version, target)
                         self.assertEqual(release.exe_url,
-                                         f'https://github.com/{updater.REPOSITORY}/releases/download/v{target}/LCSC3D.exe')
+                                         f'https://github.com/{updater.REPOSITORY}/releases/download/v{target}/{EXE_URL}')
 
     def test_historical_demo_and_prefixed_versions_keep_stable_upgrade_rules(self):
         for current in ('2.4.41', 'v2.4.42', '2.4.42-demo.1', 'v2.4.42-demo.2'):
@@ -146,7 +149,7 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(release.version, '2.1.0')
         self.assertIsNone(release.size)
         self.assertTrue(release.from_release_page)
-        self.assertEqual(release.exe_url, PREFIX + 'LCSC3D.exe')
+        self.assertEqual(release.exe_url, PREFIX + EXE_URL)
         self.assertEqual(release.checksum_url, PREFIX + 'SHA256SUMS.txt')
         self.assertEqual([call.args[0] for call in request.call_args_list], [updater.LATEST_API, updater.RELEASES_URL])
         with patch.object(self.client, '_request', side_effect=[Response(b'', status=503), Response(b'', status=503)]), \
@@ -185,7 +188,7 @@ class UpdateTests(unittest.TestCase):
             with self.subTest(content_length=content_length):
                 def opened(url):
                     if url.endswith('SHA256SUMS.txt'):
-                        return Response((SHA + '  LCSC3D.exe\n').encode())
+                        return Response((SHA + '  ' + EXE + '\n').encode())
                     headers = {'Content-Length': str(len(NEW))} if content_length else {}
                     return Response(NEW, headers=headers)
                 progress = []
@@ -196,7 +199,7 @@ class UpdateTests(unittest.TestCase):
                 updater.discard_update(manifest)
         def truncated(url):
             if url.endswith('SHA256SUMS.txt'):
-                return Response((SHA + '  LCSC3D.exe\n').encode())
+                return Response((SHA + '  ' + EXE + '\n').encode())
             return Response(NEW[:-1])
         with patch.object(self.client, '_open', side_effect=truncated), self.assertRaises(updater.UpdateError):
             self.client.download(release, self.target)
@@ -210,11 +213,11 @@ class UpdateTests(unittest.TestCase):
             response.headers = {'Location': location}
             with patch('lcsc3d.services.updater.connection_pool', return_value=SimpleNamespace(request=lambda *a, **k: response)), \
                     self.subTest(location=location), self.assertRaises(updater.UpdateError):
-                self.client._open(PREFIX + 'LCSC3D.exe')
+                self.client._open(PREFIX + EXE_URL)
 
     def test_checksum_requires_unique_exact_exe_entry(self):
-        self.assertEqual(updater.checksum_for_exe((SHA.upper() + ' *LCSC3D.exe\r\n').encode()), SHA)
-        for raw in ((SHA + '  other.exe').encode(), (SHA + '  LCSC3D.exe\n').encode() * 2, b'bad'):
+        self.assertEqual(updater.checksum_for_exe((SHA.upper() + ' *' + EXE + '\r\n').encode()), SHA)
+        for raw in ((SHA + '  other.exe').encode(), (SHA + '  ' + EXE + '\n').encode() * 2, b'bad'):
             with self.subTest(raw=raw), self.assertRaises(updater.UpdateError):
                 updater.checksum_for_exe(raw)
 
@@ -242,7 +245,7 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(list(self.update_directory.glob(updater.STAGE_PREFIX + '*')), [])
 
     def test_release_digest_disagreement_never_downloads_executable(self):
-        release = updater.Release('2.1.0', '', PREFIX+'LCSC3D.exe', PREFIX+'SHA256SUMS.txt', len(NEW), digest='f'*64)
+        release = updater.Release('2.1.0', '', PREFIX + EXE_URL, PREFIX + 'SHA256SUMS.txt', len(NEW), digest='f'*64)
         with patch.object(self.client, '_open', side_effect=self.open) as request, self.assertRaises(updater.UpdateError):
             self.client.download(release, self.target)
         self.assertEqual(request.call_count, 1)

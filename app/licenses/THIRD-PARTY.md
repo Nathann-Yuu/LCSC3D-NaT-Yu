@@ -1,6 +1,6 @@
 # Third-party software notices
 
-This application is distributed under AGPL-3.0-or-later. Complete application source and rebuild scripts are delivered in LCSC3D.zip.
+This application is distributed under AGPL-3.0-or-later. Complete application source and rebuild scripts are delivered in LC-Lib Conversion Tools.zip.
 
 - **Python 3.12.10** — Python Software Foundation and contributors; PSF license. `Python-LICENSE.txt`. Source: https://www.python.org/downloads/release/python-31210/
 - **PySide6 / Shiboken / Qt 6.11.1** — The Qt Company and contributors. Open-source LGPL-3.0 and/or GPL-3.0 options apply to the shipped open-source components; see `LGPL-3.0.txt` and `GPL-3.0.txt`, module-specific notices and upstream source. https://code.qt.io/cgit/pyside/pyside-setup.git/ and https://code.qt.io/cgit/qt/. Qt PDF (QtPdf / QtPdfWidgets) renders downloaded datasheets locally in the preview panel using the PDFium engine bundled with Qt.

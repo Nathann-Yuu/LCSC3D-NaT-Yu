@@ -39,12 +39,12 @@ for path in sorted(set(tracked.decode('utf-8').split('\0')) - {''}):
             or excluded_parts.intersection(relative.parts)):
         print(f'警告：源码 ZIP 排除已跟踪文件 {path}', file=sys.stderr)
         continue
-    files.append((source, 'LCSC3D/' + path))
+    files.append((source, 'LC-Lib Conversion Tools/' + path))
 if missing:
     parser.exit(1, '工作区缺失已跟踪文件：\n' + '\n'.join(missing) + '\n')
 
 outputs.mkdir(parents=True, exist_ok=True)
-target = outputs / 'LCSC3D.zip'
+target = outputs / 'LC-Lib Conversion Tools.zip'
 with zipfile.ZipFile(target, 'w') as archive:
     for source, name in files:
         # Keep ZIP metadata independent of checkout timestamps and permissions.
@@ -53,7 +53,7 @@ with zipfile.ZipFile(target, 'w') as archive:
         entry.external_attr = 0o100644 << 16
         archive.writestr(entry, source.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 shutil.copyfile(app / 'README.md', outputs / '使用说明.md')
-for name in ['LCSC3D.exe', target.name]:
+for name in ['LC-Lib Conversion Tools.exe', target.name]:
     path = outputs / name
     if path.exists():
         with path.open('rb') as stream:

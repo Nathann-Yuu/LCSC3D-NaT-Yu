@@ -31,6 +31,8 @@ REPOSITORY = 'Nathann-Yuu/LCSC3D-NaT-Yu'
 RELEASES_URL = f'https://github.com/{REPOSITORY}/releases/latest'
 LATEST_API = f'https://api.github.com/repos/{REPOSITORY}/releases/latest'
 STAGE_PREFIX = '.LCSC3D-update-'
+EXE_ASSET = 'LC-Lib Conversion Tools.exe'
+EXE_ASSET_URL = quote(EXE_ASSET, safe='')
 MAX_EXE_SIZE = 1024 * 1024 * 1024
 DOWNLOAD_HOSTS = {'api.github.com', 'github.com', 'release-assets.githubusercontent.com',
                   'objects.githubusercontent.com', 'github-releases.githubusercontent.com'}
@@ -103,7 +105,7 @@ def release_from_tag(tag, current_version: str, *, source: LocalUpdateSource | N
     base = source.origin if source is not None else f'https://github.com/{REPOSITORY}'
     prefix = f'{base}/releases/download/{quote(tag, safe="")}/'
     return Release(tag[1:], f'{base}/releases/tag/{quote(tag, safe="")}',
-                   prefix + 'LCSC3D.exe', prefix + 'SHA256SUMS.txt', None, '', '', True)
+                   prefix + EXE_ASSET_URL, prefix + 'SHA256SUMS.txt', None, '', '', True)
 
 
 def parse_release(data, current_version: str, *, source: LocalUpdateSource | None = None) -> Release | None:
@@ -119,12 +121,12 @@ def parse_release(data, current_version: str, *, source: LocalUpdateSource | Non
     if not isinstance(assets, list):
         raise UpdateError('新版本没有可用的发行附件')
     selected = {}
-    for name in ('LCSC3D.exe', 'SHA256SUMS.txt'):
+    for name in (EXE_ASSET, 'SHA256SUMS.txt'):
         matches = [asset for asset in assets if isinstance(asset, dict) and asset.get('name') == name]
-        if len(matches) != 1 or matches[0].get('browser_download_url') != prefix + name:
+        if len(matches) != 1 or matches[0].get('browser_download_url') != prefix + quote(name, safe=''):
             raise UpdateError(f'发行附件 {name} 缺失或地址不受支持，请打开发布页面')
         selected[name] = matches[0]
-    exe = selected['LCSC3D.exe']
+    exe = selected[EXE_ASSET]
     size = exe.get('size')
     if type(size) is not int or not 0 < size <= MAX_EXE_SIZE:
         raise UpdateError('更新文件大小无效')
@@ -143,11 +145,11 @@ def checksum_for_exe(raw: bytes) -> str:
         raise UpdateError('SHA256SUMS.txt 编码无效') from exc
     hashes = []
     for line in text.splitlines():
-        match = re.fullmatch(r'([a-fA-F0-9]{64})\s+\*?LCSC3D\.exe', line.strip())
+        match = re.fullmatch(r'([a-fA-F0-9]{64})\s+\*?' + re.escape(EXE_ASSET), line.strip())
         if match:
             hashes.append(match[1].lower())
     if len(hashes) != 1:
-        raise UpdateError('SHA256SUMS.txt 中缺少唯一的 LCSC3D.exe 校验值')
+        raise UpdateError('SHA256SUMS.txt 中缺少唯一的 LC-Lib Conversion Tools.exe 校验值')
     return hashes[0]
 
 

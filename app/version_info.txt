@@ -5,7 +5,7 @@ VSVersionInfo(
     StringStruct('FileDescription', 'LC-Lib Conversion Tools'),
     StringStruct('FileVersion', '2.7.6'),
     StringStruct('InternalName', 'LC-Lib Conversion Tools'),
-    StringStruct('OriginalFilename', 'LCSC3D.exe'),
+    StringStruct('OriginalFilename', 'LC-Lib Conversion Tools.exe'),
     StringStruct('ProductName', 'LC-Lib Conversion Tools'),
     StringStruct('ProductVersion', '2.7.6'),
     StringStruct('LegalCopyright', 'Original LCSC3D (C) Travelerrrrrr and contributors; fork modifications AGPL-3.0-or-later')

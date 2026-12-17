@@ -459,12 +459,12 @@ faulthandler._sigsegv()
         self.assert_private_absent('PRIVATE')
 
     def stage_update(self):
-        target = self.directory/'LCSC3D.exe'
+        target = self.directory/'LC-Lib Conversion Tools.exe'
         target.write_bytes(OLD)
         client = updater.UpdateClient()
         release = updater.parse_release(release_data(),'2.0.0')
         def opened(url):
-            return Response((SHA+'  LCSC3D.exe\n').encode() if url.endswith('.txt') else NEW)
+            return Response((SHA+'  LC-Lib Conversion Tools.exe\n').encode() if url.endswith('.txt') else NEW)
         with patch.object(client,'_open',side_effect=opened):
             manifest = client.download(release,target)
         return manifest,target
@@ -531,10 +531,10 @@ faulthandler._sigsegv()
 
     def test_update_checksum_failure_identifies_integrity_problem(self):
         client = updater.UpdateClient()
-        target = self.directory/'LCSC3D.exe'
+        target = self.directory/'LC-Lib Conversion Tools.exe'
         target.write_bytes(OLD)
         def opened(url):
-            return Response((SHA+'  LCSC3D.exe\n').encode() if url.endswith('.txt') else NEW[:-1])
+            return Response((SHA+'  LC-Lib Conversion Tools.exe\n').encode() if url.endswith('.txt') else NEW[:-1])
         with patch.object(client,'_open',side_effect=opened), self.assertRaises(updater.UpdateError):
             client.download(updater.parse_release(release_data(),'2.0.0'),target)
         row = self.entries('update.integrity_failed')[0]

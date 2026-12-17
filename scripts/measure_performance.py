@@ -112,7 +112,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=('startup', 'downloads', 'bundle'))
     parser.add_argument('--runs', type=int, default=3)
-    parser.add_argument('--exe', type=Path, default=ROOT / 'outputs/LCSC3D.exe')
+    parser.add_argument('--exe', type=Path, default=ROOT / 'outputs/LC-Lib Conversion Tools.exe')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     result = {'date': time.strftime('%Y-%m-%d'), 'mode': args.mode}

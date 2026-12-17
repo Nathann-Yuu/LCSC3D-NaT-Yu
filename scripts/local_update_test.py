@@ -89,7 +89,7 @@ def read_json(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--exe', type=Path, default=ROOT / 'outputs/LCSC3D.exe')
+    parser.add_argument('--exe', type=Path, default=ROOT / 'outputs/LC-Lib Conversion Tools.exe')
     parser.add_argument('--candidate-exe', type=Path, help='Optional replacement EXE; defaults to the same build')
     parser.add_argument('--target-version', help='Version advertised by the fixture; defaults to the repository version')
     parser.add_argument('--current-version', help='Simulated comparison version; does not change the EXE version')
@@ -116,8 +116,8 @@ def main():
     test_root = Path(os.environ.get('LOCALAPPDATA', Path.home() / 'AppData/Local')) / 'LCSC3D/update-tests'
     test_root.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix='run-', dir=test_root)).resolve()
-    executable = folder / 'app/LCSC3D.exe'
-    candidate = folder / 'server/LCSC3D.exe'
+    executable = folder / 'app/LC-Lib Conversion Tools.exe'
+    candidate = folder / 'server/LC-Lib Conversion Tools.exe'
     executable.parent.mkdir()
     candidate.parent.mkdir()
     shutil.copy2(source, executable)
@@ -177,10 +177,10 @@ def main():
                         assert read_json(result_path.parent / 'ack.json')
                         saved = read_json(settings)
                         assert all(saved.get(key) == value for key, value in expected_settings.items())
-                        assert {path.name for path in executable.parent.iterdir()} == {'LCSC3D.exe'}
+                        assert {path.name for path in executable.parent.iterdir()} == {'LC-Lib Conversion Tools.exe'}
                         if args.scenario == 'api-failure':
                             assert server.requests[:2] == ['/latest.json', '/releases/latest'], server.requests
-                            assert server.requests[2:] == [server.prefix + 'SHA256SUMS.txt', server.prefix + 'LCSC3D.exe'], server.requests
+                            assert server.requests[2:] == [server.prefix + 'SHA256SUMS.txt', server.asset_exe], server.requests
                         report.update(success=True, ui=ui, update=result, settings_preserved=True,
                                       exe_directory_clean=True, downloaded_from_local_http=True,
                                       release_page_fallback_used=args.scenario == 'api-failure')

@@ -718,7 +718,7 @@ class SettingsWindowTests(PreferencesTestCase):
     def test_frozen_default_download_directory_sits_beside_the_executable(self):
         exe_directory = self.folder / '便携目录'
         exe_directory.mkdir()
-        exe = exe_directory / 'LCSC3D.exe'
+        exe = exe_directory / 'LC-Lib Conversion Tools.exe'
         exe.write_bytes(b'synthetic executable')
         with patch.object(sys, 'frozen', True, create=True), patch.object(sys, 'executable', str(exe)):
             self.assertEqual(default_download_directory(), exe_directory / 'LCSC3D' / 'downloads')
@@ -735,7 +735,7 @@ class SettingsWindowTests(PreferencesTestCase):
     def test_normal_close_writes_only_to_app_data_and_keeps_exe_directory_clean(self):
         exe_directory = self.folder / '软件目录'
         exe_directory.mkdir()
-        exe = exe_directory / 'LCSC3D.exe'
+        exe = exe_directory / 'LC-Lib Conversion Tools.exe'
         exe.write_bytes(b'synthetic executable')
         settings = data_directory() / 'LCSC3D-settings.json'
         with patch.object(main, 'SETTINGS_PATH', settings), \

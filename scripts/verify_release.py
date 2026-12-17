@@ -31,7 +31,7 @@ def classify_frozen_error(error):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--exe', type=Path, default=ROOT / 'app/dist/LCSC3D.exe')
+    parser.add_argument('--exe', type=Path, default=ROOT / 'app/dist/LC-Lib Conversion Tools.exe')
     parser.add_argument('--verify-dir', type=Path, default=ROOT / 'work/release-verification',
                         help='Fresh isolated directory for this acceptance run')
     args = parser.parse_args()
@@ -42,8 +42,8 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     outputs = ROOT / 'outputs'
     outputs.mkdir(exist_ok=True)
-    if executable != (outputs / 'LCSC3D.exe').resolve():
-        shutil.copyfile(executable, outputs / 'LCSC3D.exe')
+    if executable != (outputs / 'LC-Lib Conversion Tools.exe').resolve():
+        shutil.copyfile(executable, outputs / 'LC-Lib Conversion Tools.exe')
     version = re.search(r"^VERSION = '([^']+)'", (ROOT / 'app/lcsc3d/ui/main.py').read_text('utf-8'), re.M)[1]
     report = dict(version=version, source_commit=os.environ.get('GITHUB_SHA', ''), cases=[], errors=[], success=False)
     environment = os.environ.copy()
@@ -76,7 +76,7 @@ def main():
         destination = case / 'LocalAppData/LCSC3D/verification'
         for folder in (application, cwd, destination, case / 'AppData'):
             folder.mkdir(parents=True, exist_ok=False)
-        copy = application / 'LCSC3D.exe'
+        copy = application / 'LC-Lib Conversion Tools.exe'
         shutil.copyfile(executable, copy)
         shutil.copytree(ROOT / 'app/tests/fixtures', destination / 'fixtures')
         env = {k: v for k, v in environment.items() if not k.startswith(('PYTHON', 'QT_', 'QML_', 'QSG_', '_PYI_', 'LCSC3D_'))}
@@ -107,7 +107,7 @@ def main():
         assert result.returncode == 0 and data['success'] and data['frozen'], data
         assert data['version'] == version, data
         assert not any(cwd.iterdir()), name
-        assert {p.name for p in application.iterdir()} == {'LCSC3D.exe'}, name
+        assert {p.name for p in application.iterdir()} == {'LC-Lib Conversion Tools.exe'}, name
         assert copy.read_bytes() == executable.read_bytes(), name
         copy.unlink()
         report['cases'].append(dict(name=name, seconds=round(time.monotonic() - started, 2),
@@ -174,10 +174,10 @@ def main():
         if report['errors']:
             raise RuntimeError('Frozen acceptance failed: ' + ', '.join(row['name'] for row in report['errors']))
         script('package_source', '--output-dir', outputs)
-        script('verify_bundle', '--exe', outputs / 'LCSC3D.exe', '--source-zip', outputs / 'LCSC3D.zip',
+        script('verify_bundle', '--exe', outputs / 'LC-Lib Conversion Tools.exe', '--source-zip', outputs / 'LC-Lib Conversion Tools.zip',
                '--report', work / 'bundle-verification.json')
         hashes = []
-        for name in ('LCSC3D.exe', 'LCSC3D.zip'):
+        for name in ('LC-Lib Conversion Tools.exe', 'LC-Lib Conversion Tools.zip'):
             with (outputs / name).open('rb') as stream:
                 hashes.append(hashlib.file_digest(stream, 'sha256').hexdigest() + '  ' + name)
         (outputs / 'SHA256SUMS.txt').write_text('\n'.join(hashes) + '\n', 'ascii')

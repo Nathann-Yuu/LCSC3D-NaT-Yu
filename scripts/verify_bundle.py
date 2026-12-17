@@ -43,8 +43,8 @@ def verify(executable, source_zip=None):
         with zipfile.ZipFile(source_zip) as source:
             assert source.testzip() is None
             for name in source.namelist():
-                assert name.startswith('LCSC3D/')
-                relative = Path(name.removeprefix('LCSC3D/'))
+                assert name.startswith('LC-Lib Conversion Tools/')
+                relative = Path(name.removeprefix('LC-Lib Conversion Tools/'))
                 assert '..' not in relative.parts and not relative.is_absolute()
                 assert not any(part in {'work', 'outputs', '.venv', '__pycache__', 'runtime'} for part in relative.parts)
                 assert relative.name not in {'LCSC3D-settings.json', 'store-session.bin'}

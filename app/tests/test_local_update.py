@@ -28,7 +28,7 @@ class LocalUpdateTests(unittest.TestCase):
         self.stack.enter_context(patch.dict(os.environ, {'LOCALAPPDATA': str(self.folder / 'profile')}))
         configure_logging(directory=self.folder / 'logs')
         self.addCleanup(close_logging)
-        self.target = self.folder / 'LCSC3D.exe'
+        self.target = self.folder / 'LC-Lib Conversion Tools.exe'
         self.target.write_bytes(b'MZoriginal')
         self.candidate = self.folder / 'candidate.exe'
         self.candidate.write_bytes(b'MZreplacement' * 30000)
@@ -66,7 +66,7 @@ class LocalUpdateTests(unittest.TestCase):
         self.assertEqual(self.target.read_bytes(), b'MZoriginal')
         self.assertEqual(progress[-1], (server.size, server.size))
         self.assertEqual(json.loads(plan.read_text())['local_test'], {'origin': server.origin, 'current_version': '2.1.0'})
-        self.assertEqual(server.requests, ['/latest.json', server.prefix + 'SHA256SUMS.txt', server.prefix + 'LCSC3D.exe'])
+        self.assertEqual(server.requests, ['/latest.json', server.prefix + 'SHA256SUMS.txt', server.asset_exe])
 
     def test_local_release_page_fallback_uses_same_tag_assets_and_hash(self):
         server = self.server('api-failure')
@@ -76,12 +76,12 @@ class LocalUpdateTests(unittest.TestCase):
         self.assertEqual(release.version, '2.1.1')
         self.assertTrue(release.from_release_page)
         self.assertIsNone(release.size)
-        self.assertEqual(release.exe_url, server.origin + server.prefix + 'LCSC3D.exe')
+        self.assertEqual(release.exe_url, server.origin + server.asset_exe)
         plan = client.download(release, self.target)
         self.assertEqual((plan.parent / 'new.exe').read_bytes(), self.candidate.read_bytes())
         self.assertEqual(self.target.read_bytes(), b'MZoriginal')
         self.assertEqual(server.requests, ['/latest.json', '/releases/latest',
-                                           server.prefix + 'SHA256SUMS.txt', server.prefix + 'LCSC3D.exe'])
+                                           server.prefix + 'SHA256SUMS.txt', server.asset_exe])
 
     def test_restarted_comparison_uses_real_version_so_same_build_is_up_to_date(self):
         server = self.server()
@@ -102,7 +102,7 @@ class LocalUpdateTests(unittest.TestCase):
         source = updater.LocalUpdateSource(server.origin)
         for prefix in ('https://github.com/Travelerrrrrr/LCSC3D', 'http://127.0.0.1:1', 'http://localhost:8765'):
             release = server.release()
-            release['assets'][0]['browser_download_url'] = prefix + server.prefix + 'LCSC3D.exe'
+            release['assets'][0]['browser_download_url'] = prefix + server.asset_exe
             with self.subTest(prefix=prefix), self.assertRaises(updater.UpdateError):
                 updater.parse_release(release, '2.1.0', source=source)
 
@@ -132,7 +132,7 @@ class LocalUpdateTests(unittest.TestCase):
     def test_server_exposes_no_arbitrary_files_or_other_host_headers(self):
         server = self.server()
         client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        for path in ('/../candidate.exe', '/store-session.bin', '/LCSC3D.exe', '/latest.json?path=secret'):
+        for path in ('/../candidate.exe', '/store-session.bin', '/LC-Lib%20Conversion%20Tools.exe', '/latest.json?path=secret'):
             with self.subTest(path=path), self.assertRaises(urllib.error.HTTPError) as caught:
                 client.open(server.origin + path)
             self.assertEqual(caught.exception.code, 404)

@@ -12,7 +12,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--output-dir', type=Path, default=root / 'outputs')
 parser.add_argument('--verify-dir', type=Path, default=root / 'work' / '便携验证')
 args = parser.parse_args()
-source = args.output_dir.resolve() / 'LCSC3D.exe'
+source = args.output_dir.resolve() / 'LC-Lib Conversion Tools.exe'
 sandbox = args.verify_dir.resolve()
 sandbox.mkdir(parents=True, exist_ok=True)
 executable = sandbox / source.name
