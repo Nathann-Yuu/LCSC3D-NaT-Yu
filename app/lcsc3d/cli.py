@@ -24,21 +24,6 @@ from lcsc3d.ui.app_theme import ui_font
 from lcsc3d.ui.localized_widgets import QPushButton
 from lcsc3d.ui.main import (DOWNLOAD_COLUMN, MODEL_COLUMN, MainWindow, SETTINGS_PATH, STYLES, VERSION)
 
-WEBENGINE_GRAPHICS_FLAGS = ('--ignore-gpu-blocklist', '--enable-unsafe-swiftshader')
-
-
-def configure_webengine_graphics(environment=None):
-    # Chromium blocklists virtual and remote-desktop GPUs (VMware SVGA, RDP
-    # adapters), which leaves canvas.getContext('webgl') returning null. Allow
-    # those adapters and the SwiftShader fallback before QApplication starts.
-    environment = os.environ if environment is None else environment
-    flags = environment.get('QTWEBENGINE_CHROMIUM_FLAGS', '').split()
-    for flag in WEBENGINE_GRAPHICS_FLAGS:
-        if flag not in flags:
-            flags.append(flag)
-    environment['QTWEBENGINE_CHROMIUM_FLAGS'] = ' '.join(flags)
-
-
 def main():
     configure_runtime_paths()
     parser = argparse.ArgumentParser()
@@ -82,7 +67,6 @@ def main():
         parser.error('--self-test-ad-parts requires valid C numbers')
     if args.self_test_ad_integrate and not args.self_test_ad:
         parser.error('--self-test-ad-integrate requires --self-test-ad')
-    configure_webengine_graphics()
     QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
     app = QApplication([sys.argv[0]])
     app.setApplicationName(APP_NAME)
@@ -99,7 +83,8 @@ def main():
                       directory=Path(test_destination) / 'logs' if test_destination else None)
     install_exception_hooks()
     log_runtime()
-    log_event('INFO', 'preview.graphics_flags', webengine_flags=os.environ.get('QTWEBENGINE_CHROMIUM_FLAGS', ''))
+    from lcsc3d.ui.webview_host import webview_available
+    log_event('INFO', 'preview.webview_host', available=webview_available())
     from lcsc3d.core.app_logging import install_qt_logging, start_crash_capture
     install_qt_logging()
     start_crash_capture()

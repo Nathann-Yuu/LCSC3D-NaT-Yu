@@ -109,7 +109,8 @@ class PackageLayoutTests(unittest.TestCase):
         self.assertEqual(SOURCE_APP_DIR,APP)
         self.assertEqual(RESOURCE_ROOT,APP)
         for path in ('viewer.html','vector_viewer.html','assets/material-overrides.qss',
-                     'assets/app.ico','licenses/THIRD-PARTY.md'):
+                     'assets/app.ico','licenses/THIRD-PARTY.md',
+                     'native/Core/main.cpp','native/WebViewHost/Program.cs'):
             self.assertTrue((RESOURCE_ROOT/path).is_file(),path)
 
     def test_source_entry_starts_outside_repository_without_flat_module_search_paths(self):

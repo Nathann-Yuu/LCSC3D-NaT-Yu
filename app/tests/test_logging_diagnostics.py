@@ -398,6 +398,39 @@ faulthandler._sigsegv()
         self.assertEqual((row['part'], row['revision']), ('C2040',3))
         self.assert_cause(row, 'ValueError', 'run')
 
+    def test_native_core_failure_logs_code_without_request_payload(self):
+        from lcsc3d.core import native_core
+        if not native_core.available():
+            self.skipTest('native core executable is not built')
+        with self.assertRaises(native_core.NativeCoreError):
+            native_core.call('missing.method', {'part': 'PRIVATE-payload'})
+        row = self.entries('native_core.request_failed')[-1]
+        self.assertEqual((row['method'], row['code']), ('missing.method', 'unknown_method'))
+        self.assert_private_absent('PRIVATE-payload')
+
+    def test_webview_host_failures_log_reason_without_page_content(self):
+        from lcsc3d.ui.webview_host import WebViewWidget
+
+        def widget(context):
+            stub = SimpleNamespace(_failed='', _callbacks={}, _capture_waiter=None,
+                                   _page=SimpleNamespace(diagnostic_context=context),
+                                   loadFinished=SimpleNamespace(emit=lambda ok: None),
+                                   _terminate_process=lambda: None)
+            stub._context_log = lambda severity, message, **fields: WebViewWidget._context_log(stub, severity, message, **fields)
+            return stub
+
+        first = widget(logs.new_context(part='C2040'))
+        WebViewWidget._fail(first, 'webview2_missing', 'PRIVATE-detail')
+        row = self.entries('webview.runtime_unavailable')[-1]
+        self.assertEqual((row['reason'], row['part']), ('webview2_missing', 'C2040'))
+        self.assertGreater(row['detail_length'], 0)
+        self.assert_private_absent('PRIVATE-detail')
+        second = widget(logs.new_context(part='C2040'))
+        WebViewWidget._fail(second, 'host_missing', 'PRIVATE-host-path')
+        row2 = self.entries('webview.host_failed')[-1]
+        self.assertEqual(row2['reason'], 'host_missing')
+        self.assert_private_absent('PRIVATE-host-path')
+
     def test_invalid_svg_is_logged_even_when_returned_as_preview_error(self):
         from lcsc3d.ui.library_preview import _read_svg
         result = _read_svg({'svg':'<svg PRIVATE'}, 'symbol')

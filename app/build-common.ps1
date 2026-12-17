@@ -38,6 +38,8 @@ function Build-PortableApplication($context) {
     $buildDist = Join-Path $context.Workspace 'work\dist'
     Push-Location $PSScriptRoot
     try {
+        & $context.Python -X utf8 (Join-Path $context.Workspace 'scripts\build_native.py')
+        if ($LASTEXITCODE -ne 0) { throw 'Native helper build failed' }
         & $context.Python -X utf8 -m PyInstaller --noconfirm --clean --workpath $buildWork --distpath $buildDist 'LC-Lib Conversion Tools.spec'
         if ($LASTEXITCODE -ne 0) { throw 'EXE build failed' }
     } finally {

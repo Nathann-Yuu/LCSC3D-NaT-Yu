@@ -6,7 +6,7 @@ import time
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication
-from PySide6.QtWebEngineWidgets import QWebEngineView
+from lcsc3d.ui.webview_host import WebViewWidget
 from lcsc3d.core.app_logging import log_event, get_log_directory
 from lcsc3d.services.log_support import package_logs, clear_logs
 from lcsc3d.services.commerce import CART_URL
@@ -144,7 +144,7 @@ def start(window, folder):
                 assert [row['productNumber'][0] for row in service.cart_adds] == ['5', '10']
                 assert window._page_host.current_page() is dialog
                 assert not hasattr(dialog, 'cart_dialog')
-                assert not dialog.findChildren(QWebEngineView)
+                assert not dialog.findChildren(WebViewWidget)
                 report['inline_add_without_navigation'] = report['no_storefront_webview'] = True
                 dialog.tabs.setCurrentIndex(2)
                 state['mode'] = 'cart'

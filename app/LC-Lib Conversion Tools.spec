@@ -12,6 +12,7 @@ a = Analysis(
     pathex=[str(root)],
     binaries=[],
     datas=[(str(root / 'viewer.html'), '.'), (str(root / 'vector_viewer.html'), '.'),
+           (str(root / 'native' / 'bin'), 'native/bin'),
            (str(Path(QLibraryInfo.path(QLibraryInfo.TranslationsPath)) / 'qtbase_zh_CN.qm'), 'assets'),
            (str(root / 'assets'), 'assets'), (str(root / 'licenses'), 'licenses')]
           + collect_data_files('qt_material', includes=['*.template', 'themes/*.xml', 'resources/source/*.svg']),
@@ -21,6 +22,8 @@ a = Analysis(
     runtime_hooks=[],
     excludes=['OCP', 'cadquery', 'tkinter', 'matplotlib', 'numpy', 'pandas', 'PyQt5', 'PyQt6',
               'PySide6.QtQml', 'PySide6.QtQuick', 'PySide6.QtQuickWidgets',
+              'PySide6.QtWebEngineCore', 'PySide6.QtWebEngineWidgets', 'PySide6.QtWebEngineQuick',
+              'PySide6.QtWebChannel',
               'PySide6.QtOpenGL', 'PySide6.QtTest', 'PySide6.QtSerialPort',
               'PySide6.QtOpenGLWidgets',
               'setuptools', 'pkg_resources', 'packaging', 'pydoc', 'pydoc_data', '_pyrepl',
@@ -36,11 +39,12 @@ a.binaries = [entry for entry in a.binaries
             or (Path(entry[0]).name.lower().startswith('icudt')
                 and Path(entry[0]).suffix.lower() == '.dll'))]
 
-# The GUI uses Widgets and WebEngine, not Qt's QML application modules. Keep
-# their native DLL dependencies but omit QML plugins, Python bindings, debug
-# browser resources, developer tools and unused browser translations.
+# The GUI uses native Widgets plus the system WebView2 runtime for 3D/SVG
+# previews and QtPdf for datasheets; never ship Qt WebEngine/Chromium.
 def needed_resource(entry):
     name = entry[0].replace('\\', '/').lower()
+    if 'webengine' in name or 'qtwebengineprocess' in name:
+        return False
     # Datasheet preview uses QtPdf/QtPdfWidgets (PDFium) through native widgets.
     # The image-format plugin duplicates PDF decoding inside QImage loaders and
     # is unnecessary for the local viewer.
@@ -54,22 +58,19 @@ def needed_resource(entry):
                 or name.startswith('qt_material/themes/') and name.endswith('.xml'))
     if '/qml/' in name or '.debug.' in name:
         return False
-    if '/qtwebengine_locales/' in name:
-        return Path(name).name in {'en-us.pak', 'zh-cn.pak'}
-    if name.endswith('/qtwebengine_devtools_resources.pak'):
-        return False
     if '/translations/' in name:
         return False
     # Omit optional Qt modules, plugins and toolchain DLLs that the packaged
-    # Widgets/WebEngine app never loads. Keep QtSvgWidgets (brand logo) and the
-    # QML/Quick libraries required by WebEngineCore imports.
+    # Widgets/Pdf/Svg app never loads.
     if name.startswith('pyside6/') and Path(name).name in {
             'opengl32sw.dll', 'qtopenglwidgets.pyd', 'qt6test.dll', 'qttest.pyd',
             'qt6virtualkeyboard.dll', 'qtvirtualkeyboardplugin.dll',
             'qt6serialport.dll', 'qtserialport.pyd',
             'qdirect2d.dll', 'qmodernwindowsstyle.dll', 'qcertonlybackend.dll',
             'qtuiotouchplugin.dll', 'qtposition_nmea.dll',
-            'qtposition_positionpoll.dll', 'qtposition_winrt.dll'}:
+            'qtposition_positionpoll.dll', 'qtposition_winrt.dll',
+            'qt6qml.dll', 'qt6qmlmeta.dll', 'qt6qmlmodels.dll',
+            'qt6qmlworkerscript.dll', 'qt6quick.dll'}:
         return False
     if Path(name).name in {'libcrypto-3-x64.dll', 'libssl-3-x64.dll', '_zstd.pyd'}:
         return False

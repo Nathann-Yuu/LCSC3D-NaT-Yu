@@ -17,8 +17,7 @@ from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal, QEvent
 from PySide6.QtGui import QColor, QCursor, QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QMenu, QProgressBar, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget, QAbstractItemView)
 from lcsc3d.ui.localized_widgets import (QCheckBox, QComboBox, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem)
-from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
-from PySide6.QtWebEngineWidgets import QWebEngineView
+from lcsc3d.ui.webview_host import WebViewPage, WebViewProfile, WebViewWidget
 from shiboken6 import isValid
 
 from lcsc3d.services.backend import (Cancelled, DownloadError, NetworkApi, Options, Result, download_batch,
@@ -56,7 +55,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.8.0'
+VERSION = '2.9.0'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -210,7 +209,7 @@ class ComponentInfoWorker(QThread):
                 task.result()
 
 
-class PreviewPage(QWebEnginePage):
+class PreviewPage(WebViewPage):
     state = Signal(int, str, str)
 
     def javaScriptConsoleMessage(self, level, message, line, source):
@@ -442,7 +441,7 @@ class MainWindow(FramelessMainWindow):
         self.pdf_revision = 0
         self.symbol_unit_part = ''
         self.web = None
-        self.web_profile = QWebEngineProfile(self)
+        self.web_profile = WebViewProfile(self)
         self.web_profile.setHttpCacheMaximumSize(8 * 1024 * 1024)
         self.close_when_finished = False
         self.update_dialog = None
@@ -2453,20 +2452,14 @@ class MainWindow(FramelessMainWindow):
             self.detail.hide()
 
     def _setup_preview(self):
-        self.web = QWebEngineView(self.preview_stack)
+        self.web = WebViewWidget(self.preview_stack)
         page = PreviewPage(self.web_profile, self.web)
         page.state.connect(self.on_web_preview_state)
         self.web.setPage(page)
         self.web.loadFinished.connect(self.on_viewer_page_loaded)
         page.renderProcessTerminated.connect(self.on_viewer_terminated)
-        self.web.settings().setAttribute(QWebEngineSettings.WebAttribute.WebGLEnabled, True)
-        self.web.settings().setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, False)
         self.web.setContextMenuPolicy(Qt.NoContextMenu)
         self.preview_stack.addWidget(self.web)
-        # setPage alone leaves Qt's rendering widget uninitialized. Load a local
-        # blank page before show() so the first preview cannot recreate the HWND.
-        # The placeholder remains visible; no model or remote page is loaded.
-        self.web.setHtml('<!doctype html><html><body style="background:#f3f6fa"></body></html>')
 
     def set_preview_mode(self, mode):
         self.preview_mode = mode
@@ -3358,5 +3351,8 @@ class MainWindow(FramelessMainWindow):
         if self.tray_icon is not None:
             self.tray_icon.hide()
         self.pdf_preview.clear()
+        for view in (self.web, self.symbol_view, self.footprint_view):
+            if view is not None:
+                view.shutdown()
         log_event('INFO', 'application.closed')
         event.accept()

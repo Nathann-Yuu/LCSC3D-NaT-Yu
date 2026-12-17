@@ -24,6 +24,7 @@ class BuildEntryTests(unittest.TestCase):
         self.assertIn('Build-PortableApplication', release)
         self.assertIn('Restore-BuildContext', common)
         self.assertIn('verify_bundle.py', common)
+        self.assertIn('build_native.py', common)
 
     def select(self, *paths):
         result = subprocess.run([sys.executable, '-X', 'utf8', str(SELECTOR), '--files', *paths],

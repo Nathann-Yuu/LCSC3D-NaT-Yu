@@ -27,7 +27,7 @@ from PySide6.QtCore import QEvent, Qt, QPoint, QPointF
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLineEdit
-from PySide6.QtWebEngineWidgets import QWebEngineView
+from lcsc3d.ui.webview_host import WebViewWidget
 from qt_wait import wait_until
 
 
@@ -1081,7 +1081,7 @@ class NativeStoreWindowTests(unittest.TestCase):
         self.wait_until(lambda: self.dialog.current_product and self.dialog.current_product.get('details_complete'))
         self.assertEqual(self.dialog.current_product['part'], 'C2040')
         self.assertGreaterEqual(self.dialog.parameters.rowCount(), 2)
-        self.assertFalse(self.dialog.findChildren(QWebEngineView))
+        self.assertFalse(self.dialog.findChildren(WebViewWidget))
         self.dialog.open_login()
         login = self.dialog.login_dialog
         self.wait_until(login.isVisible)
@@ -1090,7 +1090,7 @@ class NativeStoreWindowTests(unittest.TestCase):
         self.assertTrue(login.qr_mode_button.isVisible())
         self.assertTrue(login.password_mode_button.isVisible())
         self.assertTrue(login.sms_mode_button.isVisible())
-        self.assertFalse(login.findChildren(QWebEngineView))
+        self.assertFalse(login.findChildren(WebViewWidget))
         self.assertTrue(login.remember_box.isChecked())
 
     def search_ready(self, keyword='C2040'):
@@ -1211,7 +1211,7 @@ class NativeStoreWindowTests(unittest.TestCase):
         login.password_submit.click()
         self.wait_until(lambda: bool(login.captcha_ticket_code))
         self.assertTrue(login.captcha_panel.isVisible())
-        self.assertFalse(login.findChildren(QWebEngineView))
+        self.assertFalse(login.findChildren(WebViewWidget))
         login.captcha_input.setText('1234')
         login.captcha_verify_button.click()
         self.wait_until(lambda: self.dialog.client.account and not self.dialog.has_jobs())

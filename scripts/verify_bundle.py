@@ -38,6 +38,13 @@ def verify(executable, source_zip=None):
     assert not any(name == 'OCP' or name.startswith(('OCP.', 'cadquery')) for name in pyz.toc)
     cad_libraries = [name for name in entries if name.lower().startswith(('ocp/', 'cadquery'))]
     assert not cad_libraries, 'Unexpected CAD kernel bundled'
+    assert not any('webengine' in name.lower() for name in entries), 'Unexpected Qt WebEngine bundled'
+    native = ['LC-Lib.WebViewHost.exe', 'Microsoft.Web.WebView2.Core.dll',
+              'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll', 'lcsc3d-core.exe']
+    for name in native:
+        entry = entries['native/bin/' + name]
+        assert archive.extract(entry) == (root / 'app' / 'native' / 'bin' / name).read_bytes(), name
+    count = 0
     count = 0
     if source_zip:
         with zipfile.ZipFile(source_zip) as source:

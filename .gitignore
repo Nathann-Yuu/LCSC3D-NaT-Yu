@@ -5,6 +5,7 @@
 /outputs/
 
 # Python and application build caches.
+/app/native/bin/
 __pycache__/
 *.py[cod]
 .venv/

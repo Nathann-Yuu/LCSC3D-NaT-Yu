@@ -15,8 +15,7 @@ from lcsc3d.core.app_logging import (traced, log_event, record_error, safe_part,
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
-from PySide6.QtWebEngineWidgets import QWebEngineView
+from lcsc3d.ui.webview_host import WebViewPage, WebViewProfile, WebViewWidget
 
 
 SYMBOL_BACKGROUND = '#ffffff'
@@ -88,7 +87,7 @@ def build_library_preview(data: dict, part: str = '') -> LibraryPreview:
     return LibraryPreview(title, symbols, footprint, str(data.get('source_url') or ''))
 
 
-class SvgPreviewPage(QWebEnginePage):
+class SvgPreviewPage(WebViewPage):
     rendered = Signal(int, str, str)
 
     def javaScriptConsoleMessage(self, level, message, line, source):
@@ -107,7 +106,7 @@ class SvgPreviewPage(QWebEnginePage):
                 log_script_error(level, message, line, 'svg')
 
 
-class VectorPreviewView(QWebEngineView):
+class VectorPreviewView(WebViewWidget):
     """A local browser canvas that preserves the official SVG's CSS."""
     state = Signal(str, str)
 
@@ -120,7 +119,7 @@ class VectorPreviewView(QWebEngineView):
         self.shell_started = False
         self.load_state = ('empty', '')
         self.diagnostic_context = current_context()
-        self.profile = profile if profile is not None else QWebEngineProfile(self)
+        self.profile = profile if profile is not None else WebViewProfile(self)
         page = SvgPreviewPage(self.profile, self)
         self.setPage(page)
         page.setBackgroundColor(QColor(background))

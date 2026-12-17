@@ -353,7 +353,7 @@ def install_qt_logging():
     from PySide6.QtCore import qInstallMessageHandler, qVersion
     def handler(kind, context, message):
         severity = {0: 'DEBUG', 1: 'WARNING', 2: 'ERROR', 3: 'CRITICAL', 4: 'INFO'}.get(kind.value, 'WARNING')
-        category = next((value for value in ('webengine', 'opengl', 'qpa', 'network')
+        category = next((value for value in ('webview', 'webengine', 'opengl', 'qpa', 'network')
                          if value in (context.category or '').lower()), 'qt')
         log_event(severity, 'runtime.qt_message', category=category, source_line=context.line,
                   reason='graphics_context' if 'context' in message.lower() else 'qt_diagnostic',

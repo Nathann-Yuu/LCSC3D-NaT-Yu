@@ -41,9 +41,13 @@ def start(window, destination):
         QApplication.processEvents()
         pixmap = widget.grab()
         if widget is window and name in ('symbol', 'footprint'):
+            from PySide6.QtGui import QPainter
             view = window.symbol_view if name == 'symbol' else window.footprint_view
             origin = view.mapTo(window, QPoint(0, 0))
             scale = pixmap.devicePixelRatio()
+            painter = QPainter(pixmap)
+            painter.drawPixmap(origin, view.grab())
+            painter.end()
             image = pixmap.toImage().copy(int(origin.x() * scale), int(origin.y() * scale),
                                          int(view.width() * scale), int(view.height() * scale))
             background = 255 if name == 'symbol' else 0
@@ -55,7 +59,7 @@ def start(window, destination):
         report['screenshots'].append(name + '.png')
 
     def vector_frame_ready(phase):
-        # DOM readiness precedes WebEngine's composited frame on Windows.
+        # DOM readiness precedes the WebView2 composited frame on Windows.
         if state.get('frame_phase') != phase:
             state.update(frame_phase=phase, frame_ready_at=time.monotonic())
         return time.monotonic() - state['frame_ready_at'] >= 2

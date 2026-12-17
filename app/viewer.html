@@ -222,7 +222,7 @@
       vertices:vertexCount,faces:faceCount,triangles:count/3,yaw,pitch,zoom,pan:[...pan]});
     canvas.addEventListener('pointerdown',event => {
       dragging = {x:event.clientX,y:event.clientY,pan:event.button===2 || event.shiftKey};
-      canvas.setPointerCapture(event.pointerId);
+      try { canvas.setPointerCapture(event.pointerId); } catch (e) {}
     });
     canvas.addEventListener('pointermove',event => {
       if (!dragging) return;

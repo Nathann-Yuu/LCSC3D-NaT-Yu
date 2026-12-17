@@ -230,7 +230,7 @@ def _ipc_check(component, package, copper):
     return info, [Finding('error', 'ipc_chip_mismatch', message)]
 
 
-def check_footprint(component: Component, package: str = '') -> FootprintReport:
+def _python_check_footprint(component: Component, package: str = '') -> FootprintReport:
     package = package or component.footprint_name
     footprint: Footprint | None = component.footprint
     if footprint is None:
@@ -343,3 +343,144 @@ def check_footprint(component: Component, package: str = '') -> FootprintReport:
                            family=('chip:' + ipc['size']) if ipc else '',
                            pad_count=len(copper), pin_count=len(pin_numbers),
                            ipc=ipc, findings=tuple(findings))
+
+def _component_payload(component: Component, package: str) -> dict:
+    payload = {
+        'part': component.part or '',
+        'package': package or '',
+        'footprint_name': component.footprint_name or '',
+        'footprint': None,
+        'symbol': None,
+    }
+    if component.footprint is not None:
+        items = []
+        for item in component.footprint.items:
+            if isinstance(item, Pad):
+                items.append({
+                    'type': 'pad',
+                    'number': item.number or '',
+                    'shape': item.shape or 'rect',
+                    'layer': item.layer or 'top_copper',
+                    'ccx': float(item.copper_center.x), 'ccy': float(item.copper_center.y),
+                    'sx': float(item.size.x), 'sy': float(item.size.y),
+                    'rotation': float(item.rotation), 'drill': float(item.drill),
+                    'slot': float(item.slot_length), 'mechanical': bool(item.mechanical_hole),
+                    'vertices': [{'x': float(point.x), 'y': float(point.y)} for point in item.vertices],
+                })
+            elif isinstance(item, Graphic):
+                items.append({'type': 'graphic', 'visible': bool(item.visible), 'layer': item.layer or ''})
+            else:
+                items.append({'type': 'other'})
+        payload['footprint'] = {'items': items}
+    if component.symbol is not None:
+        pins = []
+        for unit in component.symbol.units:
+            for item in unit.items:
+                if isinstance(item, Pin) and item.number:
+                    pins.append(str(item.number))
+        payload['symbol'] = {'reference': component.symbol.reference or '', 'pins': pins}
+    return payload
+
+
+def _native_message(code, params):
+    if code == 'footprint_missing':
+        return ui_text('器件缺少封装数据')
+    if code == 'no_copper_pads':
+        return ui_text('封装中没有带编号的焊盘')
+    if code == 'pin_without_pad':
+        return ui_message('符号引脚 {0} 在封装中没有对应焊盘', _names(set(params.get('names', ()))))
+    if code == 'pad_without_pin':
+        return ui_message('封装焊盘 {0} 在符号中没有对应引脚', _names(set(params.get('names', ()))))
+    if code == 'pad_size_invalid':
+        return ui_message('焊盘 {0} 尺寸无效（{1} × {2} mm）', params.get('number', ''),
+                          _mm(params.get('x', 0)), _mm(params.get('y', 0)))
+    if code == 'drill_exceeds_pad':
+        return ui_message('焊盘 {0} 钻孔 φ{1} mm 不小于焊盘尺寸 {2} mm', params.get('number', ''),
+                          _mm(params.get('drill', 0)), _mm(params.get('min_dim', 0)))
+    if code == 'annular_ring_small':
+        return ui_message('焊盘 {0} 孔环仅 {1} mm，低于 {2} mm 建议值', params.get('number', ''),
+                          _mm(params.get('ring', 0)), _mm(params.get('minimum', MIN_ANNULAR_RING)))
+    if code == 'slot_exceeds_pad':
+        return ui_message('焊盘 {0} 槽孔长度 {1} mm 超出焊盘尺寸 {2} mm', params.get('number', ''),
+                          _mm(params.get('slot', 0)), _mm(params.get('max_dim', 0)))
+    if code == 'drill_outside_multilayer':
+        return ui_message('焊盘 {0} 含钻孔但仅位于单层铜箔', params.get('number', ''))
+    if code == 'multilayer_pad_without_drill':
+        return ui_message('焊盘 {0} 为多层焊盘但缺少钻孔', params.get('number', ''))
+    if code == 'pad_overlap':
+        return ui_message('焊盘 {0} 与焊盘 {1} 重叠约 {2} mm', params.get('a', ''), params.get('b', ''),
+                          _mm(params.get('depth', 0)))
+    if code == 'overlap_check_skipped':
+        return ui_message('焊盘数量超过 {0} 个，已跳过焊盘重叠检查', int(params.get('limit', MAX_OVERLAP_PADS)))
+    if code == 'footprint_extent_large':
+        return ui_message('焊盘分布范围 {0} × {1} mm 异常偏大，请核对单位或封装',
+                          _mm(params.get('span_x', 0)), _mm(params.get('span_y', 0)))
+    if code == 'footprint_extent_small':
+        return ui_message('焊盘分布范围仅 {0} × {1} mm，请核对尺寸单位',
+                          _mm(params.get('span_x', 0)), _mm(params.get('span_y', 0)))
+    if code == 'no_silkscreen':
+        return ui_text('封装没有丝印图形，请在 PCB 上确认 1 脚或极性标识')
+    if code == 'duplicate_pad_numbers':
+        return ui_message('封装有 {0} 组共用编号的焊盘（如散热或并联焊盘）',
+                          int(params.get('groups', 0)))
+    values = (_mm(params.get('pitch', 0)), _mm(params.get('nominal_pitch', 0)),
+              _mm(params.get('length', 0)), _mm(params.get('nominal_length', 0)),
+              _mm(params.get('width', 0)), _mm(params.get('nominal_width', 0)))
+    label = params.get('label', '')
+    if code == 'ipc_chip_ok':
+        return ui_message('封装与 IPC-7351 {0} 标称参考值相符：间距 {1}/{2} mm，长 {3}/{4} mm，宽 {5}/{6} mm',
+                          label, *values)
+    if code == 'ipc_chip_deviation':
+        return ui_message('封装偏离 IPC-7351 {0} 标称参考值约 {1}%：间距 {2}/{3} mm，长 {4}/{5} mm，宽 {6}/{7} mm',
+                          label, round(float(params.get('worst', 0)) * 100), *values)
+    if code == 'ipc_chip_mismatch':
+        return ui_message('封装与 IPC-7351 {0} 标称参考值严重不符（最大偏差 {1}%）：间距 {2}/{3} mm，长 {4}/{5} mm，宽 {6}/{7} mm；请核对封装是否选错',
+                          label, round(float(params.get('worst', 0)) * 100), *values)
+    return code
+
+
+def _ipc_info_from_native(raw):
+    size = raw.get('size') if isinstance(raw, dict) else None
+    nominal = IPC_CHIP_NOMINAL.get(size)
+    if nominal is None:
+        return None
+    keys = ('pitch', 'length', 'width')
+    measured_raw = raw.get('measured') or {}
+    measured = {key: float(measured_raw.get(key, 0.0)) for key in keys}
+    deviation = {key: (measured[key] - nominal[key]) / nominal[key] for key in keys}
+    worst = max(abs(value) for value in deviation.values())
+    return {
+        'size': size, 'metric': nominal['metric'], 'label': f'{size}/{nominal["metric"]}',
+        'nominal': {key: nominal[key] for key in keys},
+        'measured': {key: round(value, 3) for key, value in measured.items()},
+        'deviation': {key: round(value, 4) for key, value in deviation.items()},
+        'worst': round(worst, 4),
+        'density': 'B',
+        'passed': worst <= IPC_WARN,
+    }
+
+
+def _report_from_native(component: Component, package: str, result: dict) -> FootprintReport:
+    effective_package = package or component.footprint_name
+    findings = tuple(Finding(item.get('severity', 'error'), item.get('code', ''),
+                             _native_message(item.get('code', ''), item.get('params') or {}))
+                     for item in result.get('findings', ()))
+    ipc = _ipc_info_from_native(result.get('ipc'))
+    return FootprintReport(part=component.part, package=effective_package,
+                           family=('chip:' + ipc['size']) if ipc else '',
+                           pad_count=int(result.get('pad_count', 0)),
+                           pin_count=int(result.get('pin_count', 0)),
+                           ipc=ipc, findings=findings)
+
+
+def check_footprint(component: Component, package: str = '') -> FootprintReport:
+    """Run the native checker when available, otherwise use the Python reference."""
+    from lcsc3d.core import native_core
+    if native_core.available():
+        try:
+            result = native_core.check_footprint(_component_payload(component, package))
+            return _report_from_native(component, package, result)
+        except native_core.NativeCoreError as exc:
+            from lcsc3d.core.app_logging import log_event
+            log_event('WARNING', 'footprint.native_fallback', code=exc.code, reason=exc.detail[:120])
+    return _python_check_footprint(component, package)

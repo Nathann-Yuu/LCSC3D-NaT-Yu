@@ -248,7 +248,7 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
   canvas.addEventListener('pointerdown', event => {
     if (!box || event.button !== 0) return;
     autoFit = false; drag = {pointer:event.pointerId, x:event.clientX, y:event.clientY, box:{...box}};
-    canvas.setPointerCapture(event.pointerId); canvas.classList.add('dragging'); event.preventDefault();
+    try { canvas.setPointerCapture(event.pointerId); } catch (e) {} canvas.classList.add('dragging'); event.preventDefault();
   });
   canvas.addEventListener('pointermove', event => {
     if (!drag || drag.pointer !== event.pointerId || !box) return;

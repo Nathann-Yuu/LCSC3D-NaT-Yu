@@ -987,7 +987,7 @@ def start(window, destination):
 def start_live(window, destination):
     """Explicit read-only verification with the user's already remembered session."""
     from lcsc3d.ui.main import VERSION
-    from PySide6.QtWebEngineWidgets import QWebEngineView
+    from lcsc3d.ui.webview_host import WebViewWidget
     QApplication.instance().setQuitOnLastWindowClosed(False)
     destination = Path(destination).resolve()
     destination.mkdir(parents=True, exist_ok=True)
@@ -1002,7 +1002,7 @@ def start_live(window, destination):
     deadline = time.monotonic() + 150
     state = {'phase': 'restore', 'done': False}
     report = {'version': VERSION, 'frozen': bool(getattr(sys, 'frozen', False)), 'real_account': True,
-              'native_ui': not bool(dialog.findChildren(QWebEngineView))}
+              'native_ui': not bool(dialog.findChildren(WebViewWidget))}
 
     def finish(error=''):
         if state['done']:

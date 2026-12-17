@@ -712,7 +712,7 @@ class CommerceUiTests(unittest.TestCase):
         self.assertEqual(spin.value(), 10)
 
     def test_right_click_adds_default_order_quantities_without_page_or_dialog(self):
-        from PySide6.QtWebEngineWidgets import QWebEngineView
+        from lcsc3d.ui.webview_host import WebViewWidget
         products = self.products(); table = self.dialog.search_table
         for row in range(2):
             table.item(row, 0).setCheckState(Qt.Checked)
@@ -721,7 +721,7 @@ class CommerceUiTests(unittest.TestCase):
         self.wait(lambda: not self.dialog.cart_busy)
         self.assertEqual([r['productNumber'][0] for r in self.service.cart_adds], ['5', '1'])
         self.assertEqual(self.dialog.tabs.currentIndex(), 0)
-        self.assertFalse(self.dialog.findChildren(QWebEngineView))
+        self.assertFalse(self.dialog.findChildren(WebViewWidget))
         self.assertFalse(hasattr(self.dialog, 'cart_dialog'))
 
     def test_stored_quantities_survive_page_changes_and_sync_favorites(self):
