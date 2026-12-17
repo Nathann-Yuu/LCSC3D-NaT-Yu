@@ -32,7 +32,8 @@ from lcsc3d.eda.kicad import ELECTRICAL_TYPES, ELECTRICAL_POLICIES
 from lcsc3d.eda.easyeda_import import parse_component
 from lcsc3d.eda.footprint_check import check_footprint
 from lcsc3d.services.datasheet_baseline import load_baseline
-from lcsc3d.ui.datasheet_baseline_ui import DatasheetBaselineDialog
+from lcsc3d.ui.check_chip import CheckChip
+from lcsc3d.ui.datasheet_baseline_ui import DatasheetReviewDialog
 from lcsc3d.services.ai_service import AIServiceError, chat as ai_chat, configuration_state, review_messages
 from lcsc3d.ui.update_ui import UpdateDialog, StartupUpdateCheck
 from lcsc3d.services.updater import acknowledge_update, cleanup_updates, launch_update
@@ -1051,72 +1052,32 @@ class MainWindow(FramelessMainWindow):
         self.preview_title = label(ui_text('器件预览'), 'section')
         preview_head.addWidget(self.preview_title)
         preview_head.addStretch(1)
-        self.datasheet_panel = QWidget()
-        self.datasheet_panel.setObjectName('datasheetPanel')
-        datasheet_layout = QHBoxLayout(self.datasheet_panel)
-        datasheet_layout.setContentsMargins(0, 0, 0, 0)
-        datasheet_layout.setSpacing(6)
-        self.datasheet_badge = QLabel('')
-        self.datasheet_badge.setObjectName('datasheetStatusBadge')
-        self.datasheet_badge.setAlignment(Qt.AlignCenter)
-        self.datasheet_badge.setFixedSize(88, 26)
-        datasheet_layout.addWidget(self.datasheet_badge, 0, Qt.AlignVCenter)
-        self.datasheet_button = QPushButton(ui_text('手册基准'))
-        self.datasheet_button.setAutoDefault(False)
-        self.datasheet_button.setToolTip(ui_text('提取数据手册尺寸候选并人工确认核对基准'))
-        self.datasheet_button.clicked.connect(self.open_datasheet_baseline)
-        datasheet_layout.addWidget(self.datasheet_button)
-        self.datasheet_panel.setVisible(False)
-        preview_head.addWidget(self.datasheet_panel, 0, Qt.AlignVCenter)
-        self.footprint_check_panel = QWidget()
-        self.footprint_check_panel.setObjectName('footprintCheckPanel')
-        check_panel = QHBoxLayout(self.footprint_check_panel)
+        self.check_panel = QWidget()
+        self.check_panel.setObjectName('checkPanel')
+        check_panel = QHBoxLayout(self.check_panel)
         check_panel.setContentsMargins(0, 0, 0, 0)
         check_panel.setSpacing(6)
+        self.footprint_check_chip = CheckChip(ui_text('封装校对'))
+        self.footprint_check_chip.setToolTip(ui_text('重新执行封装几何与 IPC 检查'))
+        self.footprint_check_chip.activated.connect(self.recheck_footprint)
+        self.footprint_check_chip.setVisible(False)
+        check_panel.addWidget(self.footprint_check_chip, 0, Qt.AlignVCenter)
+        self.model_check_chip = CheckChip(ui_text('3D 校对'))
+        self.model_check_chip.setToolTip(ui_text('重新执行 3D 模型与封装一致性检查'))
+        self.model_check_chip.activated.connect(self.recheck_model_check)
+        self.model_check_chip.setVisible(False)
+        check_panel.addWidget(self.model_check_chip, 0, Qt.AlignVCenter)
+        self.datasheet_chip = CheckChip(ui_text('手册核对'))
+        self.datasheet_chip.setToolTip(ui_text('打开 PDF 核对窗口并人工确认尺寸'))
+        self.datasheet_chip.activated.connect(self.open_datasheet_baseline)
+        self.datasheet_chip.setVisible(False)
+        check_panel.addWidget(self.datasheet_chip, 0, Qt.AlignVCenter)
         self.ai_review_button = QPushButton(ui_text('AI 复核'))
         self.ai_review_button.setAutoDefault(False)
         self.ai_review_button.clicked.connect(self.start_ai_review)
         self.ai_review_button.hide()
         check_panel.addWidget(self.ai_review_button)
-        self.footprint_check_slot = QStackedWidget()
-        self.footprint_check_slot.setObjectName('footprintCheckSlot')
-        self.footprint_check_slot.setFixedSize(88, 26)
-        self.footprint_check_badge = QLabel('')
-        self.footprint_check_badge.setObjectName('footprintCheckBadge')
-        self.footprint_check_badge.setAlignment(Qt.AlignCenter)
-        self.footprint_check_badge.setFixedSize(88, 26)
-        self.footprint_check_slot.addWidget(self.footprint_check_badge)
-        self.footprint_check_slot.setCurrentWidget(self.footprint_check_badge)
-        check_panel.addWidget(self.footprint_check_slot, 0, Qt.AlignVCenter)
-        self.footprint_check_button = QPushButton(ui_text('校对'))
-        self.footprint_check_button.setAutoDefault(False)
-        self.footprint_check_button.setToolTip(ui_text('重新执行封装几何与 IPC 检查'))
-        self.footprint_check_button.clicked.connect(self.recheck_footprint)
-        check_panel.addWidget(self.footprint_check_button)
-        self.footprint_check_panel.setVisible(False)
-        preview_head.addWidget(self.footprint_check_panel, 0, Qt.AlignVCenter)
-        self.model_check_panel = QWidget()
-        self.model_check_panel.setObjectName('modelCheckPanel')
-        model_check_layout = QHBoxLayout(self.model_check_panel)
-        model_check_layout.setContentsMargins(0, 0, 0, 0)
-        model_check_layout.setSpacing(6)
-        self.model_check_slot = QStackedWidget()
-        self.model_check_slot.setObjectName('modelCheckSlot')
-        self.model_check_slot.setFixedSize(88, 26)
-        self.model_check_badge = QLabel('')
-        self.model_check_badge.setObjectName('modelCheckBadge')
-        self.model_check_badge.setAlignment(Qt.AlignCenter)
-        self.model_check_badge.setFixedSize(88, 26)
-        self.model_check_slot.addWidget(self.model_check_badge)
-        self.model_check_slot.setCurrentWidget(self.model_check_badge)
-        model_check_layout.addWidget(self.model_check_slot, 0, Qt.AlignVCenter)
-        self.model_check_button = QPushButton(ui_text('校对'))
-        self.model_check_button.setAutoDefault(False)
-        self.model_check_button.setToolTip(ui_text('重新执行 3D 模型与封装一致性检查'))
-        self.model_check_button.clicked.connect(self.recheck_model_check)
-        model_check_layout.addWidget(self.model_check_button)
-        self.model_check_panel.setVisible(False)
-        preview_head.addWidget(self.model_check_panel, 0, Qt.AlignVCenter)
+        preview_head.addWidget(self.check_panel, 0, Qt.AlignVCenter)
         self.preview_top_layout.addWidget(self.preview_head_widget)
         preview_modes = QHBoxLayout()
         self.preview_mode_group = QButtonGroup(self)
@@ -1457,11 +1418,10 @@ class MainWindow(FramelessMainWindow):
         tokens = theme_manager().tokens
         scale = tokens['font_size'] / 13
         for button in (self.queue_button, self.clear_button, self.symbol_style_box,
-                       self.datasheet_button, self.footprint_check_button, self.model_check_button,
                        self.ai_review_button):
             button.ensurePolished()
         for widget in (self.preview_caption, self.preview_status, self.preview_legend,
-                       self.datasheet_badge, self.footprint_check_badge, self.model_check_badge):
+                       self.footprint_check_chip, self.model_check_chip, self.datasheet_chip):
             widget.ensurePolished()
         button_height = max(self.queue_button.sizeHint().height(), self.clear_button.sizeHint().height())
         self.input.setFixedHeight(max(78, self.input.fontMetrics().lineSpacing() * 3 + 24,
@@ -1476,8 +1436,13 @@ class MainWindow(FramelessMainWindow):
         head_height = max(self.preview_title.sizeHint().height(), self.queue_button.sizeHint().height())
         self.preview_head_widget.setFixedHeight(head_height)
         self.preview_top_layout.setSpacing(max(2, 2 + self.queue_button.sizeHint().height() - head_height))
-        self.sync_datasheet_badge_size()
-        self.sync_footprint_badge_size()
+        part = self.current_preview
+        if part:
+            self.update_datasheet_badge(part)
+            if self.preview_mode == 'footprint':
+                self.update_footprint_check_ui(part)
+            elif self.preview_mode == '3d':
+                self.update_model_check_ui(part)
         self.input_buttons.setFixedWidth(max(104, self.queue_button.sizeHint().width(),
                                              self.clear_button.sizeHint().width()))
         row_height = max(round(36 * scale), self.table.fontMetrics().height() + 14)
@@ -1970,14 +1935,14 @@ class MainWindow(FramelessMainWindow):
         for worker in (self.model_worker, self.library_worker, self.pdf_worker, self.footprint_worker):
             if worker:
                 worker.cancelled.set()
-        self.footprint_check_panel.setVisible(False)
+        self.footprint_check_chip.setVisible(False)
         self.footprint_scan_armed = ''
         self.footprint_scan_shown_for = ''
         self.footprint_scan_dismissed_for = ''
         self.footprint_scan_manual = False
         self.footprint_displayed_part = ''
         self.footprint_view.stop_scan()
-        self.model_check_panel.setVisible(False)
+        self.model_check_chip.setVisible(False)
         self.model_check_pending = None
         self.model_scan_dismissed_for = ''
         self.model_scan_manual = False
@@ -1985,7 +1950,7 @@ class MainWindow(FramelessMainWindow):
         if self.model_check_worker:
             self.model_check_worker.cancelled.set()
         self.ai_review_button.hide()
-        self.datasheet_panel.setVisible(False)
+        self.datasheet_chip.setVisible(False)
         self.pdf_preview.clear()
         self.web_model, self.web_error = None, ''
         self.web_state = ('empty', '')
@@ -2602,31 +2567,6 @@ class MainWindow(FramelessMainWindow):
         self.web.setContextMenuPolicy(Qt.NoContextMenu)
         self.preview_stack.addWidget(self.web)
 
-    def _sync_badge_size(self, slot, badge, button):
-        badge.ensurePolished()
-        button.ensurePolished()
-        text_width = badge.fontMetrics().horizontalAdvance(badge.text()) if badge.text() else 0
-        width = max(64, text_width + 20)
-        height = max(24, button.sizeHint().height())
-        for widget in (slot, badge):
-            if widget.width() != width or widget.height() != height:
-                widget.setFixedSize(width, height)
-
-    def sync_datasheet_badge_size(self):
-        self.datasheet_badge.ensurePolished()
-        self.datasheet_button.ensurePolished()
-        text_width = self.datasheet_badge.fontMetrics().horizontalAdvance(self.datasheet_badge.text()) if self.datasheet_badge.text() else 0
-        width = max(72, text_width + 20)
-        height = max(24, self.datasheet_button.sizeHint().height())
-        if self.datasheet_badge.width() != width or self.datasheet_badge.height() != height:
-            self.datasheet_badge.setFixedSize(width, height)
-
-    def sync_footprint_badge_size(self):
-        self._sync_badge_size(self.footprint_check_slot, self.footprint_check_badge, self.footprint_check_button)
-
-    def sync_model_badge_size(self):
-        self._sync_badge_size(self.model_check_slot, self.model_check_badge, self.model_check_button)
-
     def set_preview_mode(self, mode):
         self.preview_mode = mode
         self.update_symbol_style_controls()
@@ -2634,10 +2574,11 @@ class MainWindow(FramelessMainWindow):
         self.fit_button.setVisible(mode != 'pdf')
         self.preview_legend.setVisible(mode == 'footprint')
         if mode != '3d':
-            self.model_check_panel.setVisible(False)
+            self.model_check_chip.setVisible(False)
             self._reset_model_scan()
         if mode != 'footprint':
-            self.footprint_check_panel.setVisible(False)
+            self.footprint_check_chip.setVisible(False)
+            self.ai_review_button.hide()
             self.footprint_scan_armed = ''
             self.footprint_scan_shown_for = ''
             self.footprint_displayed_part = ''
@@ -2651,8 +2592,9 @@ class MainWindow(FramelessMainWindow):
             self.preview_stack.setCurrentWidget(self.preview_empty)
             self.set_preview_caption('')
             self.on_preview_state('empty', '')
-            self.footprint_check_panel.setVisible(False)
-            self.datasheet_panel.setVisible(False)
+            self.footprint_check_chip.setVisible(False)
+            self.model_check_chip.setVisible(False)
+            self.datasheet_chip.setVisible(False)
 
     @traced('preview.select', lambda self, part, *a, **kw: {'part': safe_part(part)})
     def show_preview(self, part, reload=False):
@@ -3188,52 +3130,33 @@ class MainWindow(FramelessMainWindow):
 
     def update_footprint_check_ui(self, part, loading=False):
         if self.preview_mode != 'footprint' or not part:
-            self.footprint_check_panel.setVisible(False)
+            self.footprint_check_chip.setVisible(False)
             self.ai_review_button.hide()
             return
         self.update_datasheet_badge(part)
-        self.footprint_check_panel.setVisible(True)
+        self.footprint_check_chip.setVisible(True)
         entry = self.footprint_cache.get(part)
         report = entry.get('report') if entry else None
         error = entry.get('error') if entry else ''
         flagged = False
         if entry is None:
-            self.footprint_check_badge.setText(ui_text('校对中'))
-            self.footprint_check_badge.setToolTip(ui_text('正在校对封装几何与 IPC 规则…'))
-            self.footprint_check_badge.setProperty('state', 'pending')
-            self.footprint_check_badge.style().unpolish(self.footprint_check_badge)
-            self.footprint_check_badge.style().polish(self.footprint_check_badge)
-            self.sync_footprint_badge_size()
-            self.footprint_check_slot.setCurrentWidget(self.footprint_check_badge)
-            self.footprint_check_button.setEnabled(False)
-            self.footprint_check_button.setToolTip(ui_text('正在校对封装几何与 IPC 规则…'))
+            self.footprint_check_chip.set_status(ui_text('核对中'), 'pending',
+                                                 ui_text('正在校对封装几何与 IPC 规则…'), busy=True)
             self.ai_review_button.hide()
             return
         if error or not report:
-            label_text = ui_text('异常')
-            state = 'error'
+            status_text, state = ui_text('异常'), 'error'
             tooltip = ui_message('封装检查暂不可用：{0}', error) if error else ui_text('封装检查暂不可用')
         else:
             flagged = bool(report.get('errors') or report.get('warnings'))
             if report.get('errors'):
-                label_text = ui_message('异常 · {0}', report['errors'])
-                state = 'error'
+                status_text, state = ui_text('异常') + ' ' + str(report['errors']), 'error'
             elif report.get('warnings'):
-                label_text = ui_message('存疑 · {0}', report['warnings'])
-                state = 'warning'
+                status_text, state = ui_text('存疑') + ' ' + str(report['warnings']), 'warning'
             else:
-                label_text = ui_text('通过')
-                state = 'ok'
+                status_text, state = ui_text('通过'), 'ok'
             tooltip = '\n'.join(f['message'] for f in report.get('findings', [])) or report.get('summary', '')
-        self.footprint_check_badge.setText(render(label_text))
-        self.footprint_check_badge.setToolTip(render(tooltip) if tooltip else '')
-        self.footprint_check_badge.setProperty('state', state)
-        self.footprint_check_badge.style().unpolish(self.footprint_check_badge)
-        self.footprint_check_badge.style().polish(self.footprint_check_badge)
-        self.sync_footprint_badge_size()
-        self.footprint_check_slot.setCurrentWidget(self.footprint_check_badge)
-        self.footprint_check_button.setEnabled(True)
-        self.footprint_check_button.setToolTip(ui_text('重新执行封装几何与 IPC 检查'))
+        self.footprint_check_chip.set_status(status_text, state, render(tooltip) if tooltip else '', busy=False)
         configured = configuration_state()[0]
         busy = self.ai_review_worker is not None
         self.ai_review_button.setVisible(bool(report) and flagged)
@@ -3474,92 +3397,75 @@ class MainWindow(FramelessMainWindow):
 
     def update_model_check_ui(self, part, loading=False):
         if self.preview_mode != '3d' or not part:
-            self.model_check_panel.setVisible(False)
+            self.model_check_chip.setVisible(False)
             return
         self.update_datasheet_badge(part)
-        self.model_check_panel.setVisible(True)
+        self.model_check_chip.setVisible(True)
         entry = self.model_check_cache.get(part)
         report = entry.get('report') if entry else None
         error = entry.get('error') if entry else ''
         if entry is None:
-            self.model_check_badge.setText(ui_text('校对中'))
-            self.model_check_badge.setToolTip(ui_text('正在校验 3D 模型尺寸、位置与封装几何…'))
-            self.model_check_badge.setProperty('state', 'pending')
-            self.model_check_badge.style().unpolish(self.model_check_badge)
-            self.model_check_badge.style().polish(self.model_check_badge)
-            self.sync_model_badge_size()
-            self.model_check_button.setEnabled(False)
-            self.model_check_button.setToolTip(ui_text('正在校验 3D 模型与封装一致性…'))
+            self.model_check_chip.set_status(ui_text('核对中'), 'pending',
+                                             ui_text('正在校验 3D 模型尺寸、位置与封装几何…'), busy=True)
             return
         if error or not report:
-            label_text = ui_text('异常')
-            state = 'error'
+            status_text, state = ui_text('异常'), 'error'
             tooltip = ui_message('3D 模型校对暂不可用：{0}', error) if error else ui_text('3D 模型校对暂不可用')
         else:
             warnings, errors = int(report.get('warnings', 0)), int(report.get('errors', 0))
             state = report.get('state') if report.get('state') in ('ok', 'warning', 'error') else (
                 'error' if errors else 'warning' if warnings else 'ok')
             if state == 'error':
-                label_text = ui_message('异常 · {0}', errors or len(report.get('findings', [])))
+                status_text = ui_text('异常') + ' ' + str(errors or len(report.get('findings', [])))
             elif state == 'warning':
-                label_text = ui_message('存疑 · {0}', warnings)
+                status_text = ui_text('存疑') + ' ' + str(warnings)
             else:
-                label_text = ui_text('通过')
+                status_text = ui_text('通过')
             findings = report.get('findings') or []
             tooltip = '\n'.join(str(item.get('message', '')) for item in findings if item.get('message')) \
                 or str(report.get('summary') or '')
-        self.model_check_badge.setText(render(label_text))
-        self.model_check_badge.setToolTip(render(tooltip) if tooltip else '')
-        self.model_check_badge.setProperty('state', state)
-        self.model_check_badge.style().unpolish(self.model_check_badge)
-        self.model_check_badge.style().polish(self.model_check_badge)
-        self.sync_model_badge_size()
-        self.model_check_button.setEnabled(True)
-        self.model_check_button.setToolTip(ui_text('重新执行 3D 模型与封装一致性检查'))
+        self.model_check_chip.set_status(status_text, state, render(tooltip) if tooltip else '', busy=False)
 
     def update_datasheet_badge(self, part=None):
         part = (part if part is not None else self.current_preview) or ''
         if not part or self.preview_mode not in ('footprint', '3d', 'pdf'):
-            self.datasheet_panel.setVisible(False)
+            self.datasheet_chip.setVisible(False)
             return
-        self.datasheet_panel.setVisible(True)
+        self.datasheet_chip.setVisible(True)
         baseline = load_baseline(part)
         if baseline is None:
-            label, state = ui_text('手册未核对'), 'warn'
-            tooltip = ui_text('尚未确认数据手册基准；点击「手册基准」提取候选并人工确认')
+            self.datasheet_chip.set_status(ui_text('未核对'), 'unchecked',
+                                           ui_text('尚未进行手册核对；点击打开 PDF 核对并人工确认'))
+            return
+        report = None
+        if self.preview_mode == 'footprint':
+            report = (self.footprint_cache.get(part) or {}).get('report')
+        elif self.preview_mode == '3d':
+            report = (self.model_check_cache.get(part) or {}).get('report')
+        flags = []
+        if isinstance(report, dict):
+            flags = [item for item in (report.get('findings') or [])
+                     if isinstance(item, dict) and str(item.get('code', '')).startswith('datasheet_')
+                     and item.get('severity') in ('warning', 'error')]
+        errors = [item for item in flags if item.get('severity') == 'error']
+        warnings = [item for item in flags if item.get('severity') == 'warning']
+        compared = isinstance(report, dict) and bool(report)
+        if errors:
+            status_text, state = ui_text('异常') + ' ' + str(len(errors)), 'error'
+        elif warnings:
+            status_text, state = ui_text('存疑') + ' ' + str(len(warnings)), 'warning'
+        elif self.preview_mode == 'pdf' or not compared:
+            status_text, state = ui_text('已确认'), 'ok'
         else:
-            report = None
-            if self.preview_mode == 'footprint':
-                report = (self.footprint_cache.get(part) or {}).get('report')
-            elif self.preview_mode == '3d':
-                report = (self.model_check_cache.get(part) or {}).get('report')
-            flags = []
-            if isinstance(report, dict):
-                flags = [item for item in (report.get('findings') or [])
-                         if isinstance(item, dict) and str(item.get('code', '')).startswith('datasheet_')
-                         and item.get('severity') in ('warning', 'error')]
-            errors = any(item.get('severity') == 'error' for item in flags)
-            warnings = any(item.get('severity') == 'warning' for item in flags)
-            if errors:
-                label, state = ui_text('手册异常'), 'error'
-            elif warnings:
-                label, state = ui_text('手册存疑'), 'warning'
-            else:
-                label, state = ui_text('手册已确认'), 'ok'
-            lines = [ui_text('数据手册基准已确认（本地规则提取，人工确认，不依赖 AI）')]
-            if baseline.source_file:
-                lines.append(ui_message('来源文件：{0}', baseline.source_file))
-            if baseline.source_pages:
-                lines.append(ui_message('来源页：{0}', '、'.join(str(page) for page in baseline.source_pages)))
-            lines.append(ui_message('判定容差 ±{0} mm', baseline.tolerance))
-            lines.extend(str(item.get('message', '')) for item in flags if item.get('message'))
-            tooltip = '\n'.join(lines)
-        self.datasheet_badge.setText(render(label))
-        self.datasheet_badge.setToolTip(render(tooltip))
-        self.datasheet_badge.setProperty('state', state)
-        self.datasheet_badge.style().unpolish(self.datasheet_badge)
-        self.datasheet_badge.style().polish(self.datasheet_badge)
-        self.sync_datasheet_badge_size()
+            status_text, state = ui_text('通过'), 'ok'
+        lines = [ui_text('手册核对已确认（本地规则提取，人工确认，不依赖 AI）')]
+        if baseline.source_file:
+            lines.append(ui_message('来源文件：{0}', baseline.source_file))
+        if baseline.source_pages:
+            lines.append(ui_message('来源页：{0}', '、'.join(str(page) for page in baseline.source_pages)))
+        lines.append(ui_message('判定容差 ±{0} mm', baseline.tolerance))
+        lines.extend(str(item.get('message', '')) for item in flags if item.get('message'))
+        self.datasheet_chip.set_status(status_text, state, '\n'.join(lines))
 
     def open_datasheet_baseline(self):
         part = self.current_preview
@@ -3569,7 +3475,7 @@ class MainWindow(FramelessMainWindow):
             self.datasheet_dialog.raise_()
             self.datasheet_dialog.activateWindow()
             return self.datasheet_dialog
-        dialog = DatasheetBaselineDialog(part, self)
+        dialog = DatasheetReviewDialog(part, self)
         dialog.saved.connect(self.datasheet_baseline_saved)
         dialog.cleared.connect(self.datasheet_baseline_cleared)
         dialog.finished.connect(lambda result, d=dialog: self._datasheet_dialog_finished(d))
@@ -3993,7 +3899,7 @@ class MainWindow(FramelessMainWindow):
             overlay.deleteLater()
         self.cancel_startup_update()
         if self.datasheet_dialog is not None and isValid(self.datasheet_dialog):
-            self.datasheet_dialog.close()
+            self.datasheet_dialog.force_close()
         self.product_preview.jobs.cancel_all()
         if self.favorites_dialog:
             self.favorites_dialog.shutdown()

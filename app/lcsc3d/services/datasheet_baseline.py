@@ -60,7 +60,7 @@ def save_baseline(baseline):
         raise ValueError('baseline')
     part = _normalize_part(baseline.part)
     if not baseline.has_any_fields:
-        raise DownloadError('数据手册基准至少需要一个字段')
+        raise DownloadError('手册核对至少需要一个字段')
     confirmed_at = baseline.confirmed_at or int(time.time())
     stored = DatasheetBaseline.from_mapping({**baseline.to_mapping(), 'part': part,
                                              'confirmed_at': confirmed_at})
@@ -142,7 +142,7 @@ def read_pdf_pages(path, cancelled=None):
             pass
 
 
-def extract_datasheet_candidates(part, cancelled=None, refresh=False):
+def extract_datasheet_candidates(part, cancelled=None, refresh=False, pdf_ready=None):
     """Fetch/cache the PDF, extract text pages and return candidate values only."""
     part = _normalize_part(part)
     result = ensure_datasheet(part, cancelled, refresh=refresh)
@@ -150,6 +150,9 @@ def extract_datasheet_candidates(part, cancelled=None, refresh=False):
              and isinstance(item.get('path'), str)]
     if not files:
         raise DownloadError('数据手册不可用')
+    viewer_files = [{'path': item['path'], 'name': Path(item['path']).name} for item in files]
+    if pdf_ready is not None:
+        pdf_ready({'title': result.get('title') or part, 'files': viewer_files})
     all_pages, file_infos = [], []
     combined_sha = ''
     for item in files:
@@ -173,6 +176,7 @@ def extract_datasheet_candidates(part, cancelled=None, refresh=False):
               candidates=len(extraction.candidates))
     return {
         'part': part, 'title': result.get('title') or part,
+        'files': viewer_files,
         'pages': extraction.pages,
         'source_file': ', '.join(info['name'] for info in file_infos)[:180],
         'source_sha256': combined_sha,

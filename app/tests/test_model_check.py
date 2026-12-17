@@ -139,40 +139,40 @@ class ModelCheckUiTests(unittest.TestCase):
         window = self.window
         window.model_check_cache.pop('C5879483', None)
         window.update_model_check_ui('C5879483')
-        self.assertTrue(window.model_check_panel.isVisibleTo(window))
-        self.assertEqual(window.model_check_badge.text(), '校对中')
-        self.assertEqual(window.model_check_badge.property('state'), 'pending')
-        self.assertFalse(window.model_check_button.isEnabled())
+        self.assertTrue(window.model_check_chip.isVisibleTo(window))
+        self.assertEqual(window.model_check_chip.text(), '● 3D 校对 · 核对中')
+        self.assertEqual(window.model_check_chip.property('state'), 'pending')
+        self.assertTrue(window.model_check_chip.busy)
         ok = {'state': 'ok', 'errors': 0, 'warnings': 0, 'passed': True,
               'summary': '当前 3D 模型与封装及名称标注范围相符', 'findings': []}
         window.model_check_cache['C5879483'] = {'report': ok, 'error': ''}
         window.update_model_check_ui('C5879483')
-        self.assertEqual(window.model_check_badge.text(), '通过')
-        self.assertEqual(window.model_check_badge.property('state'), 'ok')
-        self.assertEqual(window.model_check_badge.toolTip(), '当前 3D 模型与封装及名称标注范围相符')
-        self.assertTrue(window.model_check_button.isEnabled())
+        self.assertEqual(window.model_check_chip.text(), '● 3D 校对 · 通过')
+        self.assertEqual(window.model_check_chip.property('state'), 'ok')
+        self.assertEqual(window.model_check_chip.toolTip(), '当前 3D 模型与封装及名称标注范围相符')
+        self.assertFalse(window.model_check_chip.busy)
         warning = {'state': 'warning', 'errors': 0, 'warnings': 1, 'passed': False,
                    'summary': '3D 模型校对：1 项提醒',
                    'findings': [{'severity': 'warning', 'code': 'model_orientation', 'message': '方向可能相差 90°'}]}
         window.model_check_cache['C5879483'] = {'report': warning, 'error': ''}
         window.update_model_check_ui('C5879483')
-        self.assertEqual(window.model_check_badge.text(), '存疑 · 1')
-        self.assertEqual(window.model_check_badge.property('state'), 'warning')
-        self.assertIn('方向可能相差', window.model_check_badge.toolTip())
+        self.assertEqual(window.model_check_chip.text(), '● 3D 校对 · 存疑 1')
+        self.assertEqual(window.model_check_chip.property('state'), 'warning')
+        self.assertIn('方向可能相差', window.model_check_chip.toolTip())
         error = {'state': 'error', 'errors': 2, 'warnings': 0, 'passed': False,
                  'summary': '3D 模型校对：2 项异常',
                  'findings': [{'severity': 'error', 'code': 'model_scale_small', 'message': '模型远小于焊盘'}]}
         window.model_check_cache['C5879483'] = {'report': error, 'error': ''}
         window.update_model_check_ui('C5879483')
-        self.assertEqual(window.model_check_badge.text(), '异常 · 2')
-        self.assertEqual(window.model_check_badge.property('state'), 'error')
+        self.assertEqual(window.model_check_chip.text(), '● 3D 校对 · 异常 2')
+        self.assertEqual(window.model_check_chip.property('state'), 'error')
         window.model_check_cache['C5879483'] = {'report': None, 'error': 'network down'}
         window.update_model_check_ui('C5879483')
-        self.assertEqual(window.model_check_badge.text(), '异常')
-        self.assertIn('network down', window.model_check_badge.toolTip())
+        self.assertEqual(window.model_check_chip.text(), '● 3D 校对 · 异常')
+        self.assertIn('network down', window.model_check_chip.toolTip())
         window.preview_mode = 'photo'
         window.update_model_check_ui('C5879483')
-        self.assertFalse(window.model_check_panel.isVisibleTo(window))
+        self.assertFalse(window.model_check_chip.isVisibleTo(window))
 
     def test_recheck_discards_cached_report_and_starts_fresh_check(self):
         window = self.window
@@ -182,9 +182,9 @@ class ModelCheckUiTests(unittest.TestCase):
             window.recheck_model_check()
             start.assert_called_once_with('C5879483', True, True)
         self.assertNotIn('C5879483', window.model_check_cache)
-        self.assertEqual(window.model_check_badge.text(), '校对中')
-        self.assertEqual(window.model_check_badge.property('state'), 'pending')
-        self.assertFalse(window.model_check_button.isEnabled())
+        self.assertEqual(window.model_check_chip.text(), '● 3D 校对 · 核对中')
+        self.assertEqual(window.model_check_chip.property('state'), 'pending')
+        self.assertTrue(window.model_check_chip.busy)
 
     def test_model_scan_payload_diagram_and_retention_rules(self):
         from types import SimpleNamespace

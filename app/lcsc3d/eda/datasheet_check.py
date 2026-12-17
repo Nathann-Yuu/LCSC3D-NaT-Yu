@@ -522,7 +522,7 @@ def compare_footprint_datasheet(component, baseline):
     provided = [key for key in FOOTPRINT_FIELDS if getattr(baseline, key) is not None]
     if not provided:
         findings.append(DatasheetFinding('info', 'datasheet_footprint_fields_missing',
-                                         ui_text('数据手册基准未填写焊盘字段，未执行封装焊盘比对')))
+                                         ui_text('手册核对未填写焊盘字段，未执行封装焊盘比对')))
         return findings, _baseline_meta(baseline, provided, [], [])
     if not measurements:
         findings.append(DatasheetFinding('info', 'datasheet_no_pads',
@@ -538,7 +538,7 @@ def compare_footprint_datasheet(component, baseline):
                 mismatched.append('pad_count')
                 findings.append(DatasheetFinding(
                     'error', 'datasheet_pad_count_mismatch',
-                    ui_message('封装焊盘编号数 {0} 与数据手册基准引脚数 {1} 不一致',
+                    ui_message('封装焊盘编号数 {0} 与手册核对引脚数 {1} 不一致',
                                actual, baseline.pad_count)))
     for key in ('pitch', 'pad_width', 'pad_length', 'pad_span_x', 'pad_span_y'):
         expected = getattr(baseline, key)
@@ -554,17 +554,17 @@ def compare_footprint_datasheet(component, baseline):
         if difference > 2 * tolerance + 1e-9:
             findings.append(DatasheetFinding(
                 'error', f'datasheet_{key}_mismatch',
-                ui_message('封装{0} {1} mm 与数据手册基准 {2} mm 相差 {3} mm，严重超出容差 ±{4} mm',
+                ui_message('封装{0} {1} mm 与手册核对 {2} mm 相差 {3} mm，严重超出容差 ±{4} mm',
                            label, _mm(actual), _mm(expected), _mm(difference), _mm(tolerance))))
         else:
             findings.append(DatasheetFinding(
                 'warning', f'datasheet_{key}_deviation',
-                ui_message('封装{0} {1} mm 与数据手册基准 {2} mm 相差 {3} mm，超出容差 ±{4} mm',
+                ui_message('封装{0} {1} mm 与手册核对 {2} mm 相差 {3} mm，超出容差 ±{4} mm',
                            label, _mm(actual), _mm(expected), _mm(difference), _mm(tolerance))))
     matched = len(compared) - len(mismatched)
     findings.append(DatasheetFinding(
         'info', 'datasheet_footprint_checked',
-        ui_message('数据手册封装基准已核对：{0} 项字段在容差内，{1} 项存在偏差', matched, len(mismatched))))
+        ui_message('手册核对（封装）比对完成：{0} 项字段在容差内，{1} 项存在偏差', matched, len(mismatched))))
     return findings, _baseline_meta(baseline, provided, compared, mismatched)
 
 
@@ -576,12 +576,12 @@ def _datasheet_dimension_check(findings, axis, actual, expected, field_label, to
     if difference > 2 * tolerance + 1e-9:
         findings.append(DatasheetFinding(
             'error', 'datasheet_model_dimension_mismatch',
-            ui_message('3D 模型 {0} 方向尺寸 {1} mm 与数据手册基准 {2} {3} mm 相差 {4} mm，严重超出容差 ±{5} mm',
+            ui_message('3D 模型 {0} 方向尺寸 {1} mm 与手册核对 {2} {3} mm 相差 {4} mm，严重超出容差 ±{5} mm',
                        axis, _mm(actual), field_label, _mm(expected), _mm(difference), _mm(tolerance))))
     else:
         findings.append(DatasheetFinding(
             'warning', 'datasheet_model_dimension_deviation',
-            ui_message('3D 模型 {0} 方向尺寸 {1} mm 与数据手册基准 {2} {3} mm 相差 {4} mm，超出容差 ±{5} mm',
+            ui_message('3D 模型 {0} 方向尺寸 {1} mm 与手册核对 {2} {3} mm 相差 {4} mm，超出容差 ±{5} mm',
                        axis, _mm(actual), field_label, _mm(expected), _mm(difference), _mm(tolerance))))
     return False
 
@@ -592,11 +592,11 @@ def compare_model_datasheet(baseline, dimensions, center_offset=None):
     provided = [key for key in MODEL_FIELDS if getattr(baseline, key) is not None]
     if not provided:
         findings.append(DatasheetFinding('info', 'datasheet_model_fields_missing',
-                                         ui_text('数据手册基准未填写本体尺寸字段，未执行 3D 本体尺寸比对')))
+                                         ui_text('手册核对未填写本体尺寸字段，未执行 3D 本体尺寸比对')))
         return findings, _baseline_meta(baseline, provided, [], [])
     if not dimensions:
         findings.append(DatasheetFinding('info', 'datasheet_model_geometry_missing',
-                                         ui_text('3D 模型几何不可用或缺少有效放置，无法比对数据手册本体尺寸')))
+                                         ui_text('3D 模型几何不可用或缺少有效放置，无法比对手册本体尺寸')))
         return findings, _baseline_meta(baseline, provided, [], [])
     compared, mismatched = [], []
     tolerance = baseline.tolerance
@@ -644,7 +644,7 @@ def compare_model_datasheet(baseline, dimensions, center_offset=None):
     matched = len(compared) - len(mismatched)
     findings.append(DatasheetFinding(
         'info', 'datasheet_model_checked',
-        ui_message('数据手册 3D 基准已核对：{0} 项在容差内，{1} 项存在偏差', matched, len(mismatched))))
+        ui_message('手册核对（3D）比对完成：{0} 项在容差内，{1} 项存在偏差', matched, len(mismatched))))
     meta = _baseline_meta(baseline, provided, compared, mismatched)
     meta['swapped_lw'] = swapped
     return findings, meta

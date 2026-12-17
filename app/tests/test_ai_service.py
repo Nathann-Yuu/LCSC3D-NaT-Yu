@@ -337,27 +337,25 @@ class FootprintCheckUiTests(ServiceTestCase):
         window.footprint_cache.pop('C5879483', None)
         set_preferences(Preferences())
         window.update_footprint_check_ui('C5879483')
-        self.assertTrue(window.footprint_check_panel.isVisibleTo(window))
-        self.assertIs(window.footprint_check_slot.currentWidget(), window.footprint_check_badge)
-        self.assertEqual(window.footprint_check_badge.text(), '校对中')
-        self.assertEqual(window.footprint_check_badge.property('state'), 'pending')
+        self.assertTrue(window.footprint_check_chip.isVisibleTo(window))
+        
+        self.assertEqual(window.footprint_check_chip.text(), '● 封装校对 · 核对中')
+        self.assertEqual(window.footprint_check_chip.property('state'), 'pending')
         self.assertFalse(hasattr(window, 'footprint_check_progress'))
-        self.assertFalse(window.footprint_check_button.isEnabled())
-        self.assertFalse(window.ai_review_button.isVisibleTo(window.footprint_check_panel))
-        slot_size = window.footprint_check_slot.size()
+        self.assertTrue(window.footprint_check_chip.busy)
+        self.assertFalse(window.ai_review_button.isVisibleTo(window))
 
         flagged = dict(self.report)
         flagged.update({'warnings': 1, 'passed': False, 'summary': '封装检查：1 项提醒',
                         'findings': [{'severity': 'warning', 'code': 'ipc_chip_deviation', 'message': '封装偏离 IPC-7351'}]})
         window.footprint_cache['C5879483'] = {'report': flagged, 'error': ''}
         window.update_footprint_check_ui('C5879483')
-        self.assertIs(window.footprint_check_slot.currentWidget(), window.footprint_check_badge)
-        self.assertEqual(window.footprint_check_badge.text(), '存疑 · 1')
-        self.assertEqual(window.footprint_check_badge.property('state'), 'warning')
-        self.assertIn('封装偏离 IPC-7351', window.footprint_check_badge.toolTip())
-        self.assertTrue(window.footprint_check_button.isEnabled())
-        self.assertEqual(window.footprint_check_slot.size(), slot_size)
-        self.assertTrue(window.ai_review_button.isVisibleTo(window.footprint_check_panel))
+        
+        self.assertEqual(window.footprint_check_chip.text(), '● 封装校对 · 存疑 1')
+        self.assertEqual(window.footprint_check_chip.property('state'), 'warning')
+        self.assertIn('封装偏离 IPC-7351', window.footprint_check_chip.toolTip())
+        self.assertFalse(window.footprint_check_chip.busy)
+        self.assertTrue(window.ai_review_button.isVisibleTo(window))
         self.assertFalse(window.ai_review_button.isEnabled())
         self.assertIn('设置', window.ai_review_button.toolTip())
 
@@ -369,21 +367,20 @@ class FootprintCheckUiTests(ServiceTestCase):
         errors.update({'errors': 2, 'warnings': 1})
         window.footprint_cache['C5879483'] = {'report': errors, 'error': ''}
         window.update_footprint_check_ui('C5879483')
-        self.assertEqual(window.footprint_check_badge.text(), '异常 · 2')
-        self.assertEqual(window.footprint_check_badge.property('state'), 'error')
+        self.assertEqual(window.footprint_check_chip.text(), '● 封装校对 · 异常 2')
+        self.assertEqual(window.footprint_check_chip.property('state'), 'error')
 
         window.footprint_cache['C5879483'] = {'report': self.report, 'error': ''}
         window.update_footprint_check_ui('C5879483')
-        self.assertEqual(window.footprint_check_badge.property('state'), 'ok')
-        self.assertEqual(window.footprint_check_badge.text(), '通过')
-        self.assertFalse(window.ai_review_button.isVisibleTo(window.footprint_check_panel))
-        self.assertEqual(window.footprint_check_slot.size(), slot_size)
+        self.assertEqual(window.footprint_check_chip.property('state'), 'ok')
+        self.assertEqual(window.footprint_check_chip.text(), '● 封装校对 · 通过')
+        self.assertFalse(window.ai_review_button.isVisibleTo(window))
 
         window.footprint_cache['C5879483'] = {'report': None, 'error': 'network down'}
         window.update_footprint_check_ui('C5879483')
-        self.assertEqual(window.footprint_check_badge.text(), '异常')
-        self.assertEqual(window.footprint_check_badge.property('state'), 'error')
-        self.assertIn('network down', window.footprint_check_badge.toolTip())
+        self.assertEqual(window.footprint_check_chip.text(), '● 封装校对 · 异常')
+        self.assertEqual(window.footprint_check_chip.property('state'), 'error')
+        self.assertIn('network down', window.footprint_check_chip.toolTip())
 
     def test_footprint_badge_is_compact_and_preview_geometry_stays_stable(self):
         from PySide6.QtCore import QPoint
@@ -400,18 +397,16 @@ class FootprintCheckUiTests(ServiceTestCase):
             window.set_preview_mode('footprint')
             window.update_footprint_check_ui('C5879483')
             self.app.processEvents()
-        self.assertTrue(window.footprint_check_panel.isVisibleTo(window))
+        self.assertTrue(window.footprint_check_chip.isVisibleTo(window))
         checked = {name: getattr(window, name).geometry() for name in
                    ('preview_header', 'preview_stack', 'preview_options', 'preview_caption')}
         self.assertEqual(plain, checked)
-        badge = window.footprint_check_badge
-        self.assertIs(window.footprint_check_slot.currentWidget(), badge)
-        self.assertEqual(badge.size(), window.footprint_check_slot.size())
-        self.assertLessEqual(badge.width(), 96)
-        self.assertGreaterEqual(badge.width(), 64)
-        self.assertGreaterEqual(badge.height(), 24)
-        self.assertLessEqual(badge.height(), max(26, window.footprint_check_button.sizeHint().height()))
+        badge = window.footprint_check_chip
+        self.assertEqual(badge.height(), 26)
+        self.assertGreaterEqual(badge.width(), badge.fontMetrics().horizontalAdvance(badge.text()))
         self.assertEqual(badge.property('state'), 'ok')
+        self.assertEqual(badge.objectName(), 'checkChip')
+        self.assertTrue(window.datasheet_chip.isVisibleTo(window))
 
     def test_recheck_discards_cached_report_and_starts_a_new_check(self):
         window = self.window
@@ -420,10 +415,10 @@ class FootprintCheckUiTests(ServiceTestCase):
             window.recheck_footprint()
             start.assert_called_once_with('C5879483')
         self.assertNotIn('C5879483', window.footprint_cache)
-        self.assertIs(window.footprint_check_slot.currentWidget(), window.footprint_check_badge)
-        self.assertEqual(window.footprint_check_badge.text(), '校对中')
-        self.assertEqual(window.footprint_check_badge.property('state'), 'pending')
-        self.assertFalse(window.footprint_check_button.isEnabled())
+        
+        self.assertEqual(window.footprint_check_chip.text(), '● 封装校对 · 核对中')
+        self.assertEqual(window.footprint_check_chip.property('state'), 'pending')
+        self.assertTrue(window.footprint_check_chip.busy)
 
     def test_footprint_scan_payload_reflects_real_report_and_checks_canvas_script(self):
         window = self.window

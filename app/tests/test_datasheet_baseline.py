@@ -410,6 +410,25 @@ class DialogAndUiTests(IsolatedCase):
             QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_unified_check_chip_status_and_idle_activation(self):
+        from lcsc3d.ui.check_chip import CheckChip
+        chip = CheckChip('封装校对')
+        self.assertEqual(chip.objectName(), 'checkChip')
+        self.assertEqual(chip.height(), 26)
+        calls = []
+        chip.activated.connect(lambda: calls.append('click'))
+        chip.set_status('存疑 1', 'warning', '提示', busy=False)
+        self.assertEqual(chip.text(), '● 封装校对 · 存疑 1')
+        self.assertEqual(chip.property('state'), 'warning')
+        self.assertEqual(chip.toolTip(), '提示')
+        chip.click()
+        self.assertEqual(calls, ['click'])
+        chip.set_status('核对中', 'pending', '', busy=True)
+        chip.click()
+        self.assertEqual(calls, ['click'])
+        self.assertTrue(chip.busy)
+        self.assertEqual(chip.property('state'), 'pending')
+
     def extract_result(self):
         return {'part': 'C2040', 'title': 'Demo', 'pages': 2,
                 'source_file': 'demo.pdf', 'source_sha256': 'b' * 64, 'source_pages': [1],
@@ -420,16 +439,16 @@ class DialogAndUiTests(IsolatedCase):
                 }}
 
     def test_dialog_extracts_confirms_persists_reopens_and_clears(self):
-        from lcsc3d.ui.datasheet_baseline_ui import DatasheetBaselineDialog
+        from lcsc3d.ui.datasheet_baseline_ui import DatasheetReviewDialog
         from qt_wait import wait_until
         saved, cleared = [], []
         with patch('lcsc3d.ui.datasheet_baseline_ui.extract_datasheet_candidates',
                    return_value=self.extract_result()):
-            dialog = DatasheetBaselineDialog('C2040')
-            self.addCleanup(lambda: (dialog.close(), dialog.deleteLater()))
+            dialog = DatasheetReviewDialog('C2040')
+            self.addCleanup(lambda: (dialog.force_close(), dialog.deleteLater()))
             dialog.saved.connect(lambda part, value: saved.append((part, value)))
             dialog.cleared.connect(cleared.append)
-            self.assertEqual(dialog.state_badge.text(), '手册未核对')
+            self.assertEqual(dialog.state_badge.text(), '● 未核对')
             self.assertFalse(dialog.clear_button.isEnabled())
             dialog.extract_button.click()
             wait_until(lambda: dialog.worker is None, timeout=5,
@@ -438,9 +457,11 @@ class DialogAndUiTests(IsolatedCase):
         self.assertEqual(dialog.spin_fields['body_l'].value(), 7.0)
         self.assertEqual(dialog.spin_fields['pad_count'].value(), 56)
         self.assertEqual(dialog.spin_fields['pitch'].value(), 0.4)
-        self.assertIn('第 1 页', dialog.evidence_text.toPlainText())
-        self.assertIn('Body Length L = 7.00 mm', dialog.evidence_text.toPlainText())
+        self.assertTrue(dialog.evidence_buttons['body_l'].isVisibleTo(dialog))
+        self.assertIn('第 1 页', dialog.evidence_buttons['body_l'].text())
+        self.assertIn('Body Length L = 7.00 mm', dialog.evidence_labels['body_l'].text())
         self.assertIn('已解析 2 页', dialog.status.text())
+        self.assertEqual(dialog.state_badge.text(), '● 待确认')
         dialog.spin_fields['pitch'].setValue(0.45)
         self.assertTrue(dialog.save_current())
         self.assertEqual(len(saved), 1)
@@ -454,40 +475,41 @@ class DialogAndUiTests(IsolatedCase):
         self.assertEqual(stored.source_pages, (1, 2))
         dialog.deleteLater()
 
-        reopened = DatasheetBaselineDialog('C2040')
-        self.addCleanup(lambda: (reopened.close(), reopened.deleteLater()))
+        reopened = DatasheetReviewDialog('C2040')
+        self.addCleanup(lambda: (reopened.force_close(), reopened.deleteLater()))
         reopened.cleared.connect(cleared.append)
-        self.assertEqual(reopened.state_badge.text(), '手册已确认')
+        self.assertEqual(reopened.state_badge.text(), '● 已确认')
         self.assertEqual(reopened.spin_fields['body_l'].value(), 7.0)
         self.assertEqual(reopened.spin_fields['pitch'].value(), 0.45)
         self.assertTrue(reopened.clear_button.isEnabled())
-        self.assertIn('Body Length L = 7.00 mm', reopened.evidence_text.toPlainText())
+        self.assertIn('第 1 页', reopened.evidence_buttons['body_l'].text())
+        self.assertIn('Body Length L = 7.00 mm', reopened.evidence_labels['body_l'].text())
         self.assertTrue(reopened.clear_current())
         self.assertIsNone(load_baseline('C2040'))
         self.assertEqual(cleared, ['C2040'])
 
     def test_dialog_warns_when_datasheet_has_multiple_packages(self):
-        from lcsc3d.ui.datasheet_baseline_ui import DatasheetBaselineDialog
+        from lcsc3d.ui.datasheet_baseline_ui import DatasheetReviewDialog
         from qt_wait import wait_until
         result = self.extract_result()
         result.update({'pages': 357, 'packages': ['LQFP100', 'TFBGA100'],
                        'ambiguous_packages': True, 'candidates': {}})
-        dialog = DatasheetBaselineDialog('C730183')
-        self.addCleanup(lambda: (dialog.close(), dialog.deleteLater()))
+        dialog = DatasheetReviewDialog('C730183')
+        self.addCleanup(lambda: (dialog.force_close(), dialog.deleteLater()))
         with patch('lcsc3d.ui.datasheet_baseline_ui.extract_datasheet_candidates', return_value=result):
             dialog.extract_button.click()
             wait_until(lambda: dialog.worker is None, timeout=5,
                        message=lambda: dialog.status.text())
             self.app.processEvents()
         self.assertIn('多个封装版本', dialog.status.text())
-        self.assertIn('多个封装版本', dialog.evidence_text.toPlainText())
         self.assertEqual(dialog.spin_fields['body_l'].value(), 0.0)
+        self.assertFalse(dialog.evidence_buttons['body_l'].isVisibleTo(dialog))
 
     def test_dialog_requires_fields_and_reports_extract_error(self):
-        from lcsc3d.ui.datasheet_baseline_ui import DatasheetBaselineDialog
+        from lcsc3d.ui.datasheet_baseline_ui import DatasheetReviewDialog
         from qt_wait import wait_until
-        dialog = DatasheetBaselineDialog('C20197')
-        self.addCleanup(lambda: (dialog.close(), dialog.deleteLater()))
+        dialog = DatasheetReviewDialog('C20197')
+        self.addCleanup(lambda: (dialog.force_close(), dialog.deleteLater()))
         self.assertFalse(dialog.save_current())
         self.assertIn('至少填写', dialog.status.text())
         with patch('lcsc3d.ui.datasheet_baseline_ui.extract_datasheet_candidates',
@@ -498,6 +520,32 @@ class DialogAndUiTests(IsolatedCase):
             self.app.processEvents()
         self.assertIn('提取失败', dialog.status.text())
         self.assertIn('no datasheet', dialog.status.text())
+        self.assertEqual(dialog.state_badge.text(), '● 未核对')
+
+    def test_dialog_uses_in_app_confirm_bar_and_evidence_jump(self):
+        from lcsc3d.ui.datasheet_baseline_ui import DatasheetReviewDialog
+        from qt_wait import wait_until
+        with patch('lcsc3d.ui.datasheet_baseline_ui.extract_datasheet_candidates',
+                   return_value=self.extract_result()):
+            dialog = DatasheetReviewDialog('C2040')
+            self.addCleanup(lambda: (dialog.force_close(), dialog.deleteLater()))
+            dialog.show()
+            wait_until(lambda: dialog.worker is None and dialog.extraction is not None, timeout=5,
+                       message=lambda: dialog.status.text())
+            self.app.processEvents()
+        self.assertEqual(dialog.spin_fields['body_l'].value(), 7.0)
+        dialog.spin_fields['body_l'].setValue(7.1)
+        dialog.reject()
+        self.assertTrue(dialog.isVisible())
+        self.assertTrue(dialog.confirm_bar.isVisibleTo(dialog))
+        dialog.keep_button.click()
+        self.assertFalse(dialog.confirm_bar.isVisibleTo(dialog))
+        dialog.evidence_buttons['body_l'].click()
+        self.assertIn('尚未加载', dialog.status.text())
+        self.assertFalse(dialog._dirty is False and dialog.confirm_bar.isVisibleTo(dialog))
+        dialog.discard_button.click()
+        self.assertFalse(dialog.isVisible())
+        self.assertIsNone(load_baseline('C2040'))
 
     def setUpWindow(self):
         from lcsc3d.ui import main
@@ -514,36 +562,36 @@ class DialogAndUiTests(IsolatedCase):
         window.preview_mode = '3d'
         window.current_preview = 'C20197'
         window.update_datasheet_badge()
-        self.assertTrue(window.datasheet_panel.isVisibleTo(window))
-        self.assertEqual(window.datasheet_badge.text(), '手册未核对')
-        self.assertEqual(window.datasheet_badge.property('state'), 'warn')
+        self.assertTrue(window.datasheet_chip.isVisibleTo(window))
+        self.assertEqual(window.datasheet_chip.text(), '● 手册核对 · 未核对')
+        self.assertEqual(window.datasheet_chip.property('state'), 'unchecked')
         save_baseline(DatasheetBaseline.from_mapping({
             'part': 'C20197', 'body_l': 3.2, 'body_w': 1.6, 'body_h': 0.5,
             'source_file': 'demo.pdf', 'source_pages': [4]}))
         window.update_datasheet_badge()
-        self.assertEqual(window.datasheet_badge.text(), '手册已确认')
-        self.assertEqual(window.datasheet_badge.property('state'), 'ok')
-        self.assertIn('demo.pdf', window.datasheet_badge.toolTip())
+        self.assertEqual(window.datasheet_chip.text(), '● 手册核对 · 已确认')
+        self.assertEqual(window.datasheet_chip.property('state'), 'ok')
+        self.assertIn('demo.pdf', window.datasheet_chip.toolTip())
         window.model_check_cache['C20197'] = {'report': {
             'state': 'error', 'errors': 1, 'warnings': 0, 'findings': [
                 {'severity': 'error', 'code': 'datasheet_model_dimension_mismatch',
                  'message': '3D 模型高度不符'}], 'datasheet': {'status': 'confirmed'}}, 'error': ''}
         window.update_datasheet_badge()
-        self.assertEqual(window.datasheet_badge.text(), '手册异常')
-        self.assertEqual(window.datasheet_badge.property('state'), 'error')
-        self.assertIn('高度不符', window.datasheet_badge.toolTip())
+        self.assertEqual(window.datasheet_chip.text(), '● 手册核对 · 异常 1')
+        self.assertEqual(window.datasheet_chip.property('state'), 'error')
+        self.assertIn('高度不符', window.datasheet_chip.toolTip())
         window.model_check_cache['C20197'] = {'report': {
             'state': 'warning', 'errors': 0, 'warnings': 1, 'findings': [
                 {'severity': 'warning', 'code': 'datasheet_model_dimension_deviation',
                  'message': '尺寸偏差'}], 'datasheet': {'status': 'confirmed'}}, 'error': ''}
         window.update_datasheet_badge()
-        self.assertEqual(window.datasheet_badge.text(), '手册存疑')
+        self.assertEqual(window.datasheet_chip.text(), '● 手册核对 · 存疑 1')
         window.preview_mode = 'pdf'
         window.update_datasheet_badge()
-        self.assertEqual(window.datasheet_badge.text(), '手册已确认')
+        self.assertEqual(window.datasheet_chip.text(), '● 手册核对 · 已确认')
         window.preview_mode = 'photo'
         window.update_datasheet_badge()
-        self.assertFalse(window.datasheet_panel.isVisibleTo(window))
+        self.assertFalse(window.datasheet_chip.isVisibleTo(window))
 
     def test_refresh_datasheet_checks_and_dialog_signal(self):
         window = self.setUpWindow()

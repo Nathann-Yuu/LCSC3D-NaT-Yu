@@ -1,11 +1,11 @@
-"""Manual confirmation dialog for deterministic datasheet baselines."""
+"""Designed in-app PDF review dialog for manual datasheet verification."""
 from __future__ import annotations
 
 import threading
 
-from PySide6.QtCore import Qt, QThread, Signal
-from PySide6.QtWidgets import (QAbstractSpinBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QSpinBox,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QDoubleSpinBox, QFrame, QHBoxLayout,
+                               QSpinBox, QSplitter, QVBoxLayout, QWidget)
 
 from lcsc3d.core.app_logging import contextual, log_event, new_context, record_error, safe_part
 from lcsc3d.core.errors import Cancelled
@@ -14,7 +14,8 @@ from lcsc3d.eda.datasheet_check import (DEFAULT_TOLERANCE, MAX_TOLERANCE, MIN_TO
                                         DatasheetBaseline)
 from lcsc3d.services.datasheet_baseline import (clear_baseline, extract_datasheet_candidates,
                                                 load_baseline, save_baseline)
-from lcsc3d.ui.localized_widgets import QDialog, QLabel, QPlainTextEdit, QPushButton
+from lcsc3d.ui.localized_widgets import QDialog, QLabel, QPushButton
+from lcsc3d.ui.pdf_preview import PdfPreview
 from lcsc3d.ui.ui_components import scroll_page, surface, title_block
 
 DOUBLE_FIELDS = (
@@ -32,6 +33,7 @@ ALL_FIELDS = DOUBLE_FIELDS + INT_FIELDS
 
 
 class DatasheetExtractWorker(QThread):
+    pdf_ready = Signal(str, object)
     loaded = Signal(str, object)
     failed = Signal(str, str)
 
@@ -44,7 +46,12 @@ class DatasheetExtractWorker(QThread):
     @contextual
     def run(self):
         try:
-            result = extract_datasheet_candidates(self.part, self.cancelled, refresh=self.refresh)
+            def report_pdf(payload):
+                if not self.cancelled.is_set():
+                    self.pdf_ready.emit(self.part, payload)
+
+            result = extract_datasheet_candidates(self.part, self.cancelled, refresh=self.refresh,
+                                                  pdf_ready=report_pdf)
             if self.cancelled.is_set():
                 return
             self.loaded.emit(self.part, result)
@@ -57,7 +64,7 @@ class DatasheetExtractWorker(QThread):
             self.failed.emit(self.part, str(exc))
 
 
-class DatasheetBaselineDialog(QDialog):
+class DatasheetReviewDialog(QDialog):
     saved = Signal(str, object)
     cleared = Signal(str)
 
@@ -68,79 +75,96 @@ class DatasheetBaselineDialog(QDialog):
         self.baseline = load_baseline(self.part)
         self.worker = None
         self.spin_fields = {}
-        self.setWindowTitle(ui_message('数据手册基准 · {0}', self.part))
+        self.evidence_buttons = {}
+        self.evidence_labels = {}
+        self._evidence_pages = {}
+        self._loading_values = False
+        self._dirty = False
+        self._apply_candidates = False
+        self._shutting_down = False
+        self._badge_state = 'unchecked'
+        self.setObjectName('datasheetReviewDialog')
+        self.setWindowTitle(ui_message('手册核对 · {0}', self.part))
         self.setWindowModality(Qt.WindowModal)
-        available = (parent.screen() if parent is not None else None)
-        height_limit = available.availableGeometry().height() - 80 if available is not None else 780
-        self.resize(720, min(780, max(520, height_limit)))
+        screen = parent.screen() if parent is not None and hasattr(parent, 'screen') else None
+        available = (screen or QApplication.primaryScreen()).availableGeometry()
+        self.resize(min(1180, max(920, available.width() - 100)),
+                    min(760, max(560, available.height() - 100)))
+        self.setMinimumSize(min(760, max(560, available.width() - 40)),
+                            min(480, max(360, available.height() - 60)))
+
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(24, 22, 24, 18)
-        outer.setSpacing(14)
-        outer.addWidget(title_block(
-            ui_message('数据手册基准 · {0}', self.part),
-            ui_text('仅使用 PDF 文本规则提取候选，由人工确认；不调用 AI')))
+        outer.setContentsMargins(20, 18, 20, 16)
+        outer.setSpacing(10)
 
-        top = QHBoxLayout()
-        top.setSpacing(8)
+        header = QHBoxLayout()
+        header.setSpacing(12)
+        header.addWidget(title_block(
+            ui_message('手册核对 · {0}', self.part),
+            ui_text('对照数据手册 PDF 人工确认尺寸，再与封装与 3D 模型比对；本地规则提取，不调用 AI')), 1)
         self.state_badge = QLabel('')
-        self.state_badge.setObjectName('datasheetStatusBadge')
-        top.addWidget(self.state_badge, 0, Qt.AlignVCenter)
-        self.extract_button = QPushButton(ui_text('提取 PDF 候选'))
-        self.extract_button.setToolTip(ui_text('从立创商城数据手册提取页面文本候选值；结果需要人工确认'))
-        self.extract_button.clicked.connect(self.start_extract)
-        top.addWidget(self.extract_button)
-        top.addStretch(1)
-        outer.addLayout(top)
+        self.state_badge.setObjectName('checkChip')
+        self.state_badge.setAlignment(Qt.AlignCenter)
+        self.state_badge.setFixedHeight(26)
+        header.addWidget(self.state_badge, 0, Qt.AlignTop)
+        outer.addLayout(header)
 
-        self.status = QLabel('')
-        self.status.setWordWrap(True)
-        self.status.setTextFormat(Qt.PlainText)
-        outer.addWidget(self.status)
+        splitter = QSplitter(Qt.Horizontal)
+        splitter.setChildrenCollapsible(False)
+        splitter.setHandleWidth(10)
 
+        pdf_card, pdf_layout = surface()
+        pdf_layout.setContentsMargins(12, 12, 12, 12)
+        self.pdf = PdfPreview()
+        self.pdf.external_button.hide()
+        self.pdf.save_button.hide()
+        self.pdf.begin_part(self.part)
+        pdf_layout.addWidget(self.pdf, 1)
+        splitter.addWidget(pdf_card)
+
+        right = QWidget()
+        right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(8)
         content = QWidget()
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(0, 0, 10, 0)
-        layout.setSpacing(14)
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 8, 0)
+        content_layout.setSpacing(12)
 
-        evidence_card, evidence_layout = surface()
-        evidence_layout.addWidget(title_block(
-            ui_text('PDF 文本候选'),
-            ui_text('候选值仅作参考，请对照数据手册原文核对后再确认。')))
-        self.evidence_text = QPlainTextEdit()
-        self.evidence_text.setReadOnly(True)
-        self.evidence_text.setMinimumHeight(100)
-        self.evidence_text.setMaximumHeight(160)
-        self.evidence_text.setAccessibleName(ui_text('PDF 文本候选'))
-        evidence_layout.addWidget(self.evidence_text)
-        layout.addWidget(evidence_card)
+        guide_card, guide_layout = surface()
+        guide_layout.addWidget(title_block(
+            ui_text('核对步骤'),
+            ui_text('① 对照左侧 PDF 定位原文 ② 填写或确认尺寸 ③ 保存并重新核对')))
+        content_layout.addWidget(guide_card)
 
         fields_card, fields_layout = surface()
         fields_layout.addWidget(title_block(
             ui_text('确认字段'),
             ui_text('留空表示该项不作为核对基准；焊盘宽/长为单个焊盘的较短边/较长边中位数。')))
-        form = QFormLayout()
-        form.setSpacing(10)
-        for key, title in DOUBLE_FIELDS:
-            spin = QDoubleSpinBox()
-            spin.setButtonSymbols(QAbstractSpinBox.NoButtons)
-            spin.setDecimals(2)
-            spin.setRange(0.0, 500.0)
-            spin.setSingleStep(0.05)
-            spin.setSpecialValueText(ui_text('未设置'))
-            spin.setSuffix(ui_text(' mm'))
-            spin.setValue(0.0)
+        for index, (key, title) in enumerate(ALL_FIELDS):
+            if index:
+                fields_layout.addWidget(self._divider())
+            if key in dict(INT_FIELDS):
+                spin = QSpinBox()
+                spin.setButtonSymbols(QAbstractSpinBox.NoButtons)
+                spin.setRange(0, 2000)
+                spin.setSpecialValueText(ui_text('未设置'))
+                spin.setValue(0)
+            else:
+                spin = QDoubleSpinBox()
+                spin.setButtonSymbols(QAbstractSpinBox.NoButtons)
+                spin.setDecimals(2)
+                spin.setRange(0.0, 500.0)
+                spin.setSingleStep(0.05)
+                spin.setSpecialValueText(ui_text('未设置'))
+                spin.setSuffix(ui_text(' mm'))
+                spin.setValue(0.0)
             spin.setAccessibleName(ui_text(title))
+            spin.valueChanged.connect(self._mark_dirty)
             self.spin_fields[key] = spin
-            form.addRow(ui_text(title), spin)
-        for key, title in INT_FIELDS:
-            spin = QSpinBox()
-            spin.setButtonSymbols(QAbstractSpinBox.NoButtons)
-            spin.setRange(0, 2000)
-            spin.setSpecialValueText(ui_text('未设置'))
-            spin.setValue(0)
-            spin.setAccessibleName(ui_text(title))
-            self.spin_fields[key] = spin
-            form.addRow(ui_text(title), spin)
+            fields_layout.addWidget(self._field_row(key, title, spin))
+
+        fields_layout.addWidget(self._divider())
         self.tolerance_spin = QDoubleSpinBox()
         self.tolerance_spin.setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.tolerance_spin.setDecimals(2)
@@ -150,24 +174,62 @@ class DatasheetBaselineDialog(QDialog):
         self.tolerance_spin.setValue(DEFAULT_TOLERANCE)
         self.tolerance_spin.setAccessibleName(ui_text('判定容差（mm）'))
         self.tolerance_spin.setToolTip(ui_text('超过容差提醒，超过 2 倍容差异常'))
-        form.addRow(ui_text('判定容差（mm）'), self.tolerance_spin)
-        fields_layout.addLayout(form)
-        layout.addWidget(fields_card)
+        self.tolerance_spin.valueChanged.connect(self._mark_dirty)
+        fields_layout.addWidget(self._field_row('tolerance', '判定容差（mm）', self.tolerance_spin,
+                                                evidence=False))
+        content_layout.addWidget(fields_card)
 
-        note = QLabel(ui_text('说明：本页为本地确定性 PDF 文本规则提取与人工确认，不调用 AI，不保证自动识别覆盖所有封装；未确认基准时校对结果显示「手册未核对」。'))
+        note = QLabel(ui_text('说明：本页为本地确定性 PDF 文本规则提取与人工确认，不调用 AI，不保证自动识别覆盖所有封装；未确认时校对状态显示「手册核对 · 未核对」。'))
         note.setObjectName('muted')
         note.setWordWrap(True)
-        layout.addWidget(note)
+        content_layout.addWidget(note)
+        content_layout.addStretch(1)
 
         self.content_scroll = scroll_page(content)
-        outer.addWidget(self.content_scroll, 1)
+        right_layout.addWidget(self.content_scroll, 1)
+
+        self.confirm_bar = QFrame()
+        self.confirm_bar.setObjectName('reviewConfirmBar')
+        confirm_layout = QHBoxLayout(self.confirm_bar)
+        confirm_layout.setContentsMargins(12, 8, 12, 8)
+        confirm_layout.setSpacing(8)
+        self.confirm_label = QLabel(ui_text('有未保存的核对修改，是否放弃？'))
+        self.confirm_label.setWordWrap(True)
+        confirm_layout.addWidget(self.confirm_label, 1)
+        self.keep_button = QPushButton(ui_text('继续填写'))
+        self.keep_button.setAutoDefault(False)
+        self.keep_button.clicked.connect(self.confirm_bar.hide)
+        confirm_layout.addWidget(self.keep_button)
+        self.discard_button = QPushButton(ui_text('放弃修改并关闭'))
+        self.discard_button.setAutoDefault(False)
+        self.discard_button.clicked.connect(self._discard_and_close)
+        confirm_layout.addWidget(self.discard_button)
+        self.confirm_bar.hide()
+        right_layout.addWidget(self.confirm_bar)
+        splitter.addWidget(right)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
+        outer.addWidget(splitter, 1)
+
+        self.status = QLabel('')
+        self.status.setWordWrap(True)
+        self.status.setTextFormat(Qt.PlainText)
+        outer.addWidget(self.status)
 
         buttons = QHBoxLayout()
-        self.clear_button = QPushButton(ui_text('清除基准'))
+        buttons.setSpacing(8)
+        self.clear_button = QPushButton(ui_text('清除确认'))
+        self.clear_button.setAutoDefault(False)
         self.clear_button.clicked.connect(self.clear_current)
         buttons.addWidget(self.clear_button)
         buttons.addStretch(1)
+        self.extract_button = QPushButton(ui_text('提取 PDF 候选'))
+        self.extract_button.setAutoDefault(False)
+        self.extract_button.setToolTip(ui_text('重新从立创商城数据手册提取页面文本候选值；结果需要人工确认'))
+        self.extract_button.clicked.connect(self.start_extract)
+        buttons.addWidget(self.extract_button)
         self.cancel_button = QPushButton(ui_text('关闭'))
+        self.cancel_button.setAutoDefault(False)
         self.cancel_button.clicked.connect(self.reject)
         buttons.addWidget(self.cancel_button)
         self.save_button = QPushButton(ui_text('保存并重新核对'))
@@ -177,46 +239,227 @@ class DatasheetBaselineDialog(QDialog):
         outer.addLayout(buttons)
 
         self._load_existing()
+        self._auto_start_timer = QTimer(self)
+        self._auto_start_timer.setSingleShot(True)
+        self._auto_start_timer.timeout.connect(self._auto_start)
+        self._auto_start_timer.start(0)
 
-    def _load_existing(self):
-        baseline = self.baseline
-        if baseline is None:
-            self.state_badge.setText(ui_text('手册未核对'))
-            self.state_badge.setProperty('state', 'warn')
-            self.clear_button.setEnabled(False)
-            self.status.setText(ui_text('尚未确认数据手册基准；可点击「提取 PDF 候选」或手动填写。'))
-            self.evidence_text.setPlainText(ui_text('尚未提取 PDF 文本候选。'))
-        else:
-            self.state_badge.setText(ui_text('手册已确认'))
-            self.state_badge.setProperty('state', 'ok')
-            self.clear_button.setEnabled(True)
-            for key, spin in self.spin_fields.items():
-                value = getattr(baseline, key)
-                spin.setValue(0 if value is None else value)
-            self.tolerance_spin.setValue(baseline.tolerance)
-            pieces = [ui_message('已确认数据手册基准：{0} 个字段（判定容差 ±{1} mm）',
-                                 baseline.field_count, baseline.tolerance)]
-            if baseline.source_file:
-                pieces.append(ui_message('来源文件：{0}', baseline.source_file))
-            if baseline.source_pages:
-                pieces.append(ui_message('来源页：{0}', '、'.join(str(page) for page in baseline.source_pages)))
-            self.status.setText('\n'.join(pieces))
-            if baseline.evidence:
-                lines = []
-                labels = dict(ALL_FIELDS)
-                for key, item in baseline.evidence.items():
-                    label = ui_text(labels.get(key, key))
-                    lines.append(ui_message('{0}：{1}（第 {2} 页）原文：{3}',
-                                            label, self._format_value(key, getattr(baseline, key, '')),
-                                            item.get('page', ''), item.get('snippet', '')))
-                self.evidence_text.setPlainText('\n'.join(lines))
-            else:
-                self.evidence_text.setPlainText(ui_text('已保存的确认值没有候选证据片段（可能为手动填写）。'))
-        self._refresh_badge_style()
+    @staticmethod
+    def _divider():
+        divider = QFrame()
+        divider.setObjectName('reviewFieldDivider')
+        divider.setFixedHeight(1)
+        return divider
 
-    def _refresh_badge_style(self):
+    def _field_row(self, key, title, spin, *, evidence=True):
+        container = QWidget()
+        column = QVBoxLayout(container)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(3)
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        label = QLabel(ui_text(title))
+        label.setObjectName('reviewFieldLabel')
+        label.setMinimumWidth(178)
+        line.addWidget(label)
+        line.addWidget(spin)
+        button = QPushButton('')
+        button.setObjectName('evidenceLink')
+        button.setAutoDefault(False)
+        button.hide()
+        line.addWidget(button)
+        line.addStretch(1)
+        column.addLayout(line)
+        snippet = QLabel('')
+        snippet.setObjectName('reviewSnippet')
+        snippet.setWordWrap(True)
+        snippet.hide()
+        column.addWidget(snippet)
+        if evidence:
+            self.evidence_buttons[key] = button
+            self.evidence_labels[key] = snippet
+            button.clicked.connect(lambda checked=False, field=key: self.jump_to_evidence(field))
+        return container
+
+    def _set_badge(self, label_text, state):
+        self._badge_state = state
+        self.state_badge.setText(ui_text('● ') + label_text)
+        self.state_badge.setProperty('state', state)
         self.state_badge.style().unpolish(self.state_badge)
         self.state_badge.style().polish(self.state_badge)
+        self.state_badge.updateGeometry()
+
+    def _load_existing(self):
+        self._loading_values = True
+        try:
+            baseline = self.baseline
+            if baseline is None:
+                self._set_badge(ui_text('未核对'), 'unchecked')
+                self.clear_button.setEnabled(False)
+                self.status.setText(ui_text('尚未进行手册核对；正在加载数据手册与候选…'))
+            else:
+                self._set_badge(ui_text('已确认'), 'ok')
+                self.clear_button.setEnabled(True)
+                for key, spin in self.spin_fields.items():
+                    value = getattr(baseline, key)
+                    spin.setValue(0 if value is None else value)
+                self.tolerance_spin.setValue(baseline.tolerance)
+                pieces = [ui_message('已确认手册核对：{0} 个字段（判定容差 ±{1} mm）',
+                                     baseline.field_count, baseline.tolerance)]
+                if baseline.source_file:
+                    pieces.append(ui_message('来源文件：{0}', baseline.source_file))
+                if baseline.source_pages:
+                    pieces.append(ui_message('来源页：{0}', '、'.join(str(page) for page in baseline.source_pages)))
+                self.status.setText('\n'.join(pieces))
+                for key, item in (baseline.evidence or {}).items():
+                    if key not in self.spin_fields or not isinstance(item, dict):
+                        continue
+                    self._show_evidence(key, getattr(baseline, key, None), item.get('page'),
+                                        item.get('snippet', ''), saved=True)
+        finally:
+            self._loading_values = False
+            self._dirty = False
+
+    def _show_evidence(self, key, value, page, snippet, *, saved=False):
+        button = self.evidence_buttons.get(key)
+        label = self.evidence_labels.get(key)
+        if button is None or label is None:
+            return
+        if isinstance(page, int) and not isinstance(page, bool) and page > 0:
+            self._evidence_pages[key] = page
+            if saved:
+                text = ui_message('第 {0} 页 →', page)
+            else:
+                text = ui_message('候选 {0} · 第 {1} 页', self._format_value(key, value), page)
+            button.setText(text)
+            button.setAccessibleName(text)
+            button.setToolTip(ui_text('点击跳转到 PDF 对应页'))
+            button.show()
+        else:
+            self._evidence_pages.pop(key, None)
+            button.hide()
+        if snippet:
+            label.setText(ui_message('原文：{0}', snippet))
+            label.show()
+        else:
+            label.setText('')
+            label.hide()
+
+    def jump_to_evidence(self, key):
+        page = self._evidence_pages.get(key)
+        if not page:
+            return
+        if self.pdf.show_page(page - 1):
+            log_event('INFO', 'datasheet.evidence_page_opened', part=safe_part(self.part), page=int(page))
+            return
+        self.status.setText(ui_text('数据手册尚未加载，无法跳转页码。'))
+
+    def _mark_dirty(self, *_):
+        if self._loading_values:
+            return
+        self._dirty = True
+        if self.confirm_bar.isVisible():
+            self.confirm_bar.hide()
+
+    def _set_busy(self, busy):
+        self.extract_button.setEnabled(not busy)
+        self.save_button.setEnabled(not busy)
+        self.clear_button.setEnabled(not busy and self.baseline is not None)
+        if busy:
+            self.status.setText(ui_text('正在获取并解析 PDF 文本…'))
+            self._set_badge(ui_text('核对中'), 'pending')
+
+    def _auto_start(self):
+        if self._shutting_down or self.worker is not None:
+            return
+        self._begin_extract(self.baseline is None)
+
+    def start_extract(self):
+        self._auto_start_timer.stop()
+        self._begin_extract(True)
+
+    def _begin_extract(self, apply_candidates):
+        if self.worker is not None:
+            return
+        self._apply_candidates = bool(apply_candidates)
+        self._set_busy(True)
+        worker = DatasheetExtractWorker(self.part, parent=self)
+        self.worker = worker
+        worker.pdf_ready.connect(self._pdf_ready)
+        worker.loaded.connect(self._extract_loaded)
+        worker.failed.connect(self._extract_failed)
+        worker.finished.connect(self._extract_finished)
+        worker.start()
+
+    def _pdf_ready(self, part, payload):
+        if part != self.part or self._shutting_down:
+            return
+        self.pdf.show_result(self.part, payload)
+
+    def _extract_loaded(self, part, result):
+        if part != self.part or self._shutting_down:
+            return
+        self.extraction = result if isinstance(result, dict) else {}
+        candidates = self.extraction.get('candidates') or {}
+        files = self.extraction.get('files') or []
+        if files:
+            self.pdf.show_result(self.part, {'title': self.extraction.get('title') or self.part,
+                                             'files': files})
+        elif self.pdf.document is None:
+            self.pdf.show_error(ui_text('未加载到数据手册 PDF'))
+        self._loading_values = True
+        try:
+            for key, item in candidates.items():
+                if not isinstance(item, dict):
+                    continue
+                value = item.get('value')
+                spin = self.spin_fields.get(key)
+                if spin is not None and value is not None and self._apply_candidates:
+                    spin.setValue(value)
+                self._show_evidence(key, value, item.get('page'), item.get('snippet', ''))
+        finally:
+            self._loading_values = False
+        ambiguous = bool(self.extraction.get('ambiguous_packages'))
+        if ambiguous:
+            self.status.setText(ui_message('已解析 {0} 页，文档包含多个封装版本，请人工填写当前封装尺寸。',
+                                           self.extraction.get('pages', 0)))
+        elif candidates:
+            self.status.setText(ui_message('已解析 {0} 页，找到 {1} 个候选字段；请人工核对后保存。',
+                                           self.extraction.get('pages', 0), len(candidates)))
+        else:
+            self.status.setText(ui_message('已解析 {0} 页，未识别到候选字段；请对照 PDF 手动填写。',
+                                           self.extraction.get('pages', 0)))
+        if self.baseline is not None and not self._apply_candidates:
+            self._set_badge(ui_text('已确认'), 'ok')
+        else:
+            self._set_badge(ui_text('待确认'), 'warning')
+        log_event('INFO', 'datasheet.baseline_candidates_viewed', part=safe_part(self.part),
+                  pages=int(self.extraction.get('pages', 0) or 0), candidates=len(candidates))
+
+    def _extract_failed(self, part, message):
+        if part != self.part or self._shutting_down:
+            return
+        self.extraction = None
+        self.status.setText(ui_message('提取失败：{0}', message))
+        if self.pdf.document is None:
+            self.pdf.show_error(ui_message('提取失败：{0}', message))
+        if self.baseline is None:
+            self._set_badge(ui_text('未核对'), 'unchecked')
+        else:
+            self._set_badge(ui_text('已确认'), 'ok')
+
+    def _extract_finished(self):
+        worker, self.worker = self.worker, None
+        if worker is not None:
+            worker.deleteLater()
+        if self._shutting_down:
+            return
+        self._set_busy(False)
+        if self._badge_state == 'pending':
+            if self.baseline is None:
+                self._set_badge(ui_text('未核对'), 'unchecked')
+            else:
+                self._set_badge(ui_text('已确认'), 'ok')
 
     @staticmethod
     def _format_value(key, value):
@@ -225,94 +468,6 @@ class DatasheetBaselineDialog(QDialog):
         if key == 'pad_count':
             return str(int(value))
         return f'{float(value):.2f}'.rstrip('0').rstrip('.')
-
-    def _set_busy(self, busy):
-        self.extract_button.setEnabled(not busy)
-        self.save_button.setEnabled(not busy)
-        self.clear_button.setEnabled(not busy and self.baseline is not None)
-        if busy:
-            self.status.setText(ui_text('正在获取并解析 PDF 文本…'))
-            self.state_badge.setText(ui_text('解析中'))
-            self.state_badge.setProperty('state', 'warn')
-            self._refresh_badge_style()
-
-    def start_extract(self):
-        if self.worker is not None:
-            return
-        self._set_busy(True)
-        worker = DatasheetExtractWorker(self.part, parent=self)
-        self.worker = worker
-        worker.loaded.connect(self._extract_loaded)
-        worker.failed.connect(self._extract_failed)
-        worker.finished.connect(self._extract_finished)
-        worker.start()
-
-    def _extract_loaded(self, part, result):
-        if part != self.part:
-            return
-        self.extraction = result if isinstance(result, dict) else {}
-        candidates = self.extraction.get('candidates') or {}
-        labels = dict(ALL_FIELDS)
-        lines = []
-        for key, item in candidates.items():
-            if not isinstance(item, dict):
-                continue
-            value = item.get('value')
-            spin = self.spin_fields.get(key)
-            if spin is not None and value is not None:
-                spin.setValue(value)
-            label = ui_text(labels.get(key, key))
-            lines.append(ui_message('{0}：{1}（第 {2} 页）原文：{3}',
-                                    label, self._format_value(key, value),
-                                    item.get('page', ''), item.get('snippet', '')))
-        ambiguous = bool(self.extraction.get('ambiguous_packages'))
-        if ambiguous:
-            heading = ui_text('检测到文档包含多个封装版本，已跳过基于封装的自动提取，请按当前封装手动填写为准。')
-            self.evidence_text.setPlainText('\n'.join([heading] + lines))
-        elif lines:
-            self.evidence_text.setPlainText('\n'.join(lines))
-        else:
-            self.evidence_text.setPlainText(ui_text('未从 PDF 文本中识别到候选值，请对照 PDF 手动填写。'))
-        if ambiguous:
-            self.status.setText(ui_message('已解析 {0} 页，文档包含多个封装版本，请人工填写当前封装尺寸。',
-                                           self.extraction.get('pages', 0)))
-        elif lines:
-            self.status.setText(ui_message('已解析 {0} 页，找到 {1} 个候选字段；请人工核对后保存。',
-                                           self.extraction.get('pages', 0), len(candidates)))
-        else:
-            self.status.setText(ui_message('已解析 {0} 页，未识别到候选字段；请对照 PDF 手动填写。',
-                                           self.extraction.get('pages', 0)))
-        self.state_badge.setText(ui_text('待确认'))
-        self.state_badge.setProperty('state', 'warn')
-        self._refresh_badge_style()
-        log_event('INFO', 'datasheet.baseline_candidates_viewed', part=safe_part(self.part),
-                  pages=int(self.extraction.get('pages', 0) or 0), candidates=len(candidates))
-
-    def _extract_failed(self, part, message):
-        if part != self.part:
-            return
-        self.extraction = None
-        self.status.setText(ui_message('提取失败：{0}', message))
-        if self.baseline is None:
-            self.state_badge.setText(ui_text('手册未核对'))
-            self.state_badge.setProperty('state', 'warn')
-        else:
-            self.state_badge.setText(ui_text('手册已确认'))
-            self.state_badge.setProperty('state', 'ok')
-        self._refresh_badge_style()
-
-    def _extract_finished(self):
-        worker, self.worker = self.worker, None
-        if worker is not None:
-            worker.deleteLater()
-        self._set_busy(False)
-        if self.baseline is not None and self.state_badge.text() in (
-                ui_text('手册已确认'), ui_text('手册未核对')):
-            self.state_badge.setText(ui_text('手册已确认') if self.baseline is not None else ui_text('手册未核对'))
-            self._refresh_badge_style()
-        elif self.baseline is None and self.state_badge.text() == ui_text('解析中'):
-            self.state_badge.setText(ui_text('手册未核对'))
-            self._refresh_badge_style()
 
     def collect_baseline(self):
         values = {'part': self.part}
@@ -356,6 +511,7 @@ class DatasheetBaselineDialog(QDialog):
             self.status.setText(ui_message('保存失败：{0}', exc))
             return False
         self.baseline = stored
+        self._dirty = False
         self.status.setText(ui_text('已保存并重新核对。'))
         self.saved.emit(self.part, stored)
         self.accept()
@@ -369,17 +525,59 @@ class DatasheetBaselineDialog(QDialog):
             return False
         self.baseline = None
         self.extraction = None
-        for spin in self.spin_fields.values():
-            spin.setValue(0)
-        self.tolerance_spin.setValue(DEFAULT_TOLERANCE)
+        self._loading_values = True
+        try:
+            for spin in self.spin_fields.values():
+                spin.setValue(0)
+            self.tolerance_spin.setValue(DEFAULT_TOLERANCE)
+        finally:
+            self._loading_values = False
+        for key in list(self.evidence_buttons):
+            self._evidence_pages.pop(key, None)
+        self._dirty = False
         self.cleared.emit(self.part)
         self.accept()
         return True
 
-    def closeEvent(self, event):
-        worker = self.worker
+    def _discard_and_close(self):
+        self._dirty = False
+        self.confirm_bar.hide()
+        super().reject()
+
+    def reject(self):
+        if self._dirty and self.isVisible():
+            self.confirm_bar.show()
+            return
+        self._dirty = False
+        super().reject()
+
+    def accept(self):
+        self._dirty = False
+        super().accept()
+
+    def force_close(self):
+        self._dirty = False
+        self.confirm_bar.hide()
+        super().reject()
+
+    def _shutdown_worker(self):
+        self._shutting_down = True
+        self._auto_start_timer.stop()
+        worker, self.worker = self.worker, None
         if worker is not None:
             worker.cancelled.set()
             worker.wait(5000)
-            self.worker = None
+            worker.deleteLater()
+
+    def done(self, result):
+        self._shutdown_worker()
+        self.pdf.clear()
+        super().done(result)
+
+    def closeEvent(self, event):
+        if self._dirty and self.isVisible():
+            event.ignore()
+            self.confirm_bar.show()
+            return
+        self._dirty = False
         super().closeEvent(event)

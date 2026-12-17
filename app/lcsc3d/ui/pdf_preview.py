@@ -278,6 +278,16 @@ class PdfPreview(QWidget):
             self.view.pageNavigator().jump(target, QPointF(0, 0), 0.0)
             self.update_page_label()
 
+    def show_page(self, page):
+        count = self.page_count()
+        if not count:
+            return False
+        target = max(0, min(count - 1, int(page)))
+        if target != self.current_page():
+            self.view.pageNavigator().jump(target, QPointF(0, 0), 0.0)
+        self.update_page_label()
+        return True
+
     def update_page_label(self, *_):
         count = self.page_count()
         if count:
