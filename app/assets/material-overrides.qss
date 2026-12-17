@@ -33,9 +33,14 @@ QLabel#reviewSnippet { color:%(muted)s; font-size:%(small_font_size)spx; }
 QPushButton#evidenceLink { color:%(accent_ink)s; background:%(hover)s; border:1px solid %(accent_soft)s; border-radius:9px; padding:2px 10px; height:22px; font-weight:600; }
 QPushButton#evidenceLink:hover { border-color:%(accent)s; }
 QPushButton#evidenceLink:disabled { color:%(disabled)s; border-color:%(border)s; background:transparent; }
-QFrame#reviewConfirmBar { background:%(warning_soft)s; border:1px solid %(warning)s; border-radius:8px; }
+QFrame#reviewConfirmBar { background:%(surface)s; border:1px solid %(border)s; border-radius:8px; }
+QFrame#reviewConfirmBar QPushButton[variant="danger"] { color:%(error)s; border:1px solid %(border)s; }
+QFrame#reviewConfirmBar QPushButton[variant="danger"]:hover { border-color:%(error)s; background:%(error_soft)s; }
 QFrame#reviewFieldDivider { background:%(border)s; border:0; }
-QDialog#datasheetReviewDialog { background:%(bg)s; }
+QDialog#datasheetReviewDialog { background:%(window_border)s; border:0; }
+QFrame#reviewSurface { background:%(bg)s; border:0; }
+QFrame#reviewHeader { background:%(surface)s; border:0; border-bottom:1px solid %(border)s; }
+QLabel#reviewTitle { font-size:%(title_font_size)spx; font-weight:700; }
 QComboBox { combobox-popup:0; }
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox { color:%(text)s; background:%(field)s; border:1px solid %(border)s; border-radius:6px; padding:4px 10px; height:%(control_height)spx; selection-background-color:%(accent)s; selection-color:%(on_accent)s; }
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover { border-color:%(control_border)s; }

@@ -186,6 +186,50 @@ class ModelCheckUiTests(unittest.TestCase):
         self.assertEqual(window.model_check_chip.property('state'), 'pending')
         self.assertTrue(window.model_check_chip.busy)
 
+    def test_model_check_result_waits_for_model_view_ready(self):
+        from types import SimpleNamespace
+        window = self.window
+        original_web = window.web
+        self.addCleanup(setattr, window, 'web', original_web)
+        calls = []
+        page = SimpleNamespace(runJavaScript=lambda script, *args: calls.append(script))
+        window.web = SimpleNamespace(page=lambda: page)
+        window.viewer_ready = True
+        window.preview_mode = '3d'
+        window.current_preview = 'C20197'
+        window.current_3d = 'C20197'
+        window.web_state = ('loading', '正在获取 3D 模型…')
+        window.web_revision = 5
+        window.viewer_mesh_revision = None
+        window.viewer_displayed_revision = None
+        warning = {'state': 'warning', 'errors': 0, 'warnings': 1, 'passed': False,
+                   'summary': '3D 模型校对：1 项提醒',
+                   'findings': [{'severity': 'warning', 'code': 'model_orientation',
+                                 'message': '方向可能相差 90°'}]}
+        window.model_check_cache['C20197'] = {'report': warning, 'error': ''}
+        window.model_scan_shown_for = ''
+        window.model_scan_dismissed_for = ''
+        window.model_check_pending = None
+        window.model_check_ready_for = 'C20197'
+        window.model_scan_request = None
+        window.model_scan_result = None
+        window.model_scan_shown = False
+        window._present_model_check_result('C20197')
+        self.assertEqual(window.model_check_chip.property('state'), 'pending')
+        self.assertTrue(window.model_check_chip.busy)
+        self.assertFalse(any('updateModelScan' in call for call in calls))
+        window.model_scan_request = window.model_scan_payload('C20197')
+        window.model_scan_shown_for = 'C20197'
+        window._present_model_check_result('C20197')
+        self.assertFalse(any('updateModelScan' in call for call in calls))
+        self.assertTrue(window.model_check_chip.busy)
+        window._present_model_check_result('C20197')
+        window.viewer_mesh_revision = 5
+        window.on_web_preview_state(5, 'ready', 'C20197 · WebGL ready')
+        self.assertFalse(window.model_check_chip.busy)
+        self.assertEqual(window.model_check_chip.property('state'), 'warning')
+        self.assertTrue(any('updateModelScan' in call for call in calls))
+
     def test_model_scan_payload_diagram_and_retention_rules(self):
         from types import SimpleNamespace
         window = self.window
@@ -197,6 +241,9 @@ class ModelCheckUiTests(unittest.TestCase):
         window.viewer_ready = True
         window.preview_mode = '3d'
         window.current_preview = 'C20197'
+        window.current_3d = 'C20197'
+        window.web_state = ('ready', 'C20197 WebGL ready')
+        window.viewer_displayed_revision = window.web_revision
         scanning = window.model_scan_payload('C20197')
         self.assertEqual(scanning['state'], 'scanning')
         self.assertEqual([stage['label'] for stage in scanning['stages']],

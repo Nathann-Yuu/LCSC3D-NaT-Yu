@@ -497,6 +497,7 @@ class MainWindow(FramelessMainWindow):
         self.model_check_cache = OrderedDict()
         self.model_check_worker = None
         self.model_check_pending = None
+        self.model_check_ready_for = ''
         self.model_scan_shown_for = ''
         self.model_scan_dismissed_for = ''
         self.model_scan_manual = False
@@ -1944,6 +1945,7 @@ class MainWindow(FramelessMainWindow):
         self.footprint_view.stop_scan()
         self.model_check_chip.setVisible(False)
         self.model_check_pending = None
+        self.model_check_ready_for = ''
         self.model_scan_dismissed_for = ''
         self.model_scan_manual = False
         self._reset_model_scan()
@@ -2575,6 +2577,7 @@ class MainWindow(FramelessMainWindow):
         self.preview_legend.setVisible(mode == 'footprint')
         if mode != '3d':
             self.model_check_chip.setVisible(False)
+            self.model_check_ready_for = ''
             self._reset_model_scan()
         if mode != 'footprint':
             self.footprint_check_chip.setVisible(False)
@@ -2733,6 +2736,9 @@ class MainWindow(FramelessMainWindow):
         if self.preview_mode == '3d':
             self.fit_button.setEnabled(status == 'ready')
             self.on_preview_state(status, message)
+            if (token == self.web_revision and self.current_preview
+                    and self.current_preview == self.current_3d):
+                self._present_model_check_result(self.current_preview)
 
     @traced('preview.pdf_select', lambda self, part, *a, **kw: {'part': safe_part(part)})
     def show_pdf_preview(self, part, reload=False):
@@ -3320,16 +3326,8 @@ class MainWindow(FramelessMainWindow):
         self.model_scan_manual = manual
         if not refresh and part in self.model_check_cache:
             self.model_check_pending = None
-            entry = self.model_check_cache[part]
-            self.update_model_check_ui(part)
-            state = self._model_entry_state(entry)
-            if (state in ('warning', 'error') and self.model_scan_dismissed_for != part
-                    and self.model_scan_shown_for != part):
-                self.model_scan_request = None
-                self.model_scan_result = self.model_scan_payload(part, entry, persist=True)
-                self.model_scan_shown = False
-                self._flush_model_scan()
-                log_event('INFO', 'model.scan_restored', part=safe_part(part), state=state)
+            self.model_check_ready_for = part
+            self._present_model_check_result(part)
             return
         self.model_check_pending = (part, refresh, manual)
         self.update_model_check_ui(part)
@@ -3343,8 +3341,42 @@ class MainWindow(FramelessMainWindow):
             return
         self.start_model_check(part, refresh, manual)
 
+    def _model_view_settled(self, part):
+        if self.preview_mode != '3d' or part != self.current_preview or part != self.current_3d:
+            return False
+        status = self.web_state[0] if self.web_state else ''
+        return status in ('ready', 'error')
+
+    def _present_model_check_result(self, part):
+        if self.preview_mode != '3d' or part != self.current_preview:
+            return
+        if self.model_check_ready_for != part or part not in self.model_check_cache:
+            return
+        entry = self.model_check_cache[part]
+        if not self._model_view_settled(part):
+            self.update_datasheet_badge(part)
+            self.model_check_chip.setVisible(True)
+            self.model_check_chip.set_status(
+                ui_text('核对中'), 'pending', ui_text('正在等待 3D 模型加载完成…'), busy=True)
+            return
+        self.update_model_check_ui(part)
+        pending = self.model_check_pending
+        manual = bool(pending[2]) if pending and pending[0] == part else self.model_scan_manual
+        if self.model_scan_request is not None or self.model_scan_shown_for == part:
+            self._finish_model_scan(part, entry, manual)
+            return
+        state = self._model_entry_state(entry)
+        if (state in ('warning', 'error') and self.model_scan_dismissed_for != part
+                and self.model_scan_shown_for != part):
+            self.model_scan_request = None
+            self.model_scan_result = self.model_scan_payload(part, entry, persist=True)
+            self.model_scan_shown = False
+            self._flush_model_scan()
+            log_event('INFO', 'model.scan_restored', part=safe_part(part), state=state)
+
     def start_model_check(self, part, refresh=False, manual=False):
         self.model_scan_manual = manual
+        self.model_check_ready_for = ''
         with log_context(getattr(self, 'preview_diagnostic_context', {})):
             worker = ModelCheckWorker(part, refresh, self)
         self.model_check_worker = worker
@@ -3364,12 +3396,9 @@ class MainWindow(FramelessMainWindow):
         self.model_check_cache.move_to_end(part)
         while len(self.model_check_cache) > 32:
             self.model_check_cache.popitem(last=False)
+        self.model_check_ready_for = part
         if self.preview_mode == '3d' and part == self.current_preview:
-            self.update_model_check_ui(part)
-            pending = self.model_check_pending
-            manual = bool(pending[2]) if pending and pending[0] == part else self.model_scan_manual
-            if self.model_scan_shown_for == part or self.model_scan_request is not None:
-                self._finish_model_scan(part, self.model_check_cache[part], manual)
+            self._present_model_check_result(part)
 
     def model_check_finished(self):
         worker, self.model_check_worker = self.model_check_worker, None
@@ -3390,6 +3419,7 @@ class MainWindow(FramelessMainWindow):
             return
         self.model_scan_dismissed_for = ''
         self.model_scan_shown_for = ''
+        self.model_check_ready_for = ''
         self.model_check_cache.pop(part, None)
         self._reset_model_scan()
         log_event('INFO', 'model.check_requested', part=safe_part(part))

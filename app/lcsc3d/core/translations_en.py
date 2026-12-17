@@ -1472,5 +1472,6 @@ ENGLISH.update({
     "未加载到数据手册 PDF": "No datasheet PDF was loaded",
     "已确认的确认值": "Confirmed values",
     "3D 模型几何不可用或缺少有效放置，无法比对手册本体尺寸": "3D model geometry is unavailable or placement is invalid; cannot compare manually checked body dimensions",
+    "正在等待 3D 模型加载完成…": "Waiting for the 3D model to finish loading…",
 }
 )

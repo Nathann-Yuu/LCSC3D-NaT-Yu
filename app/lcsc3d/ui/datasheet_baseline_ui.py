@@ -4,6 +4,7 @@ from __future__ import annotations
 import threading
 
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QValidator
 from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QDoubleSpinBox, QFrame, QHBoxLayout,
                                QSpinBox, QSplitter, QVBoxLayout, QWidget)
 
@@ -16,7 +17,8 @@ from lcsc3d.services.datasheet_baseline import (clear_baseline, extract_datashee
                                                 load_baseline, save_baseline)
 from lcsc3d.ui.localized_widgets import QDialog, QLabel, QPushButton
 from lcsc3d.ui.pdf_preview import PdfPreview
-from lcsc3d.ui.ui_components import scroll_page, surface, title_block
+from lcsc3d.ui.ui_components import scroll_page, surface
+from lcsc3d.ui.window_chrome import WindowButton
 
 DOUBLE_FIELDS = (
     ('body_l', '本体长度 L（mm）'),
@@ -30,6 +32,64 @@ DOUBLE_FIELDS = (
 )
 INT_FIELDS = (('pad_count', '焊盘/引脚数量'),)
 ALL_FIELDS = DOUBLE_FIELDS + INT_FIELDS
+
+
+class OptionalDoubleSpinBox(QDoubleSpinBox):
+    """A spin box that shows a placeholder for 0 and accepts direct typing."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setButtonSymbols(QAbstractSpinBox.NoButtons)
+        self.setDecimals(2)
+        self.setRange(0.0, 500.0)
+        self.setSingleStep(0.05)
+        self.setValue(0.0)
+        self.lineEdit().setPlaceholderText(ui_text('未设置'))
+
+    def textFromValue(self, value):
+        return '' if abs(value) < 1e-12 else super().textFromValue(value)
+
+    def validate(self, text, pos):
+        if not str(text).strip():
+            return (QValidator.Acceptable, text, pos)
+        return super().validate(text, pos)
+
+    def valueFromText(self, text):
+        clean = str(text).strip().replace('mm', '').strip()
+        if not clean or clean == ui_text('未设置'):
+            return 0.0
+        try:
+            return super().valueFromText(clean)
+        except ValueError:
+            return self.value()
+
+
+class OptionalSpinBox(QSpinBox):
+    """An integer spin box that shows a placeholder for 0 and accepts direct typing."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setButtonSymbols(QAbstractSpinBox.NoButtons)
+        self.setRange(0, 2000)
+        self.setValue(0)
+        self.lineEdit().setPlaceholderText(ui_text('未设置'))
+
+    def textFromValue(self, value):
+        return '' if value == 0 else super().textFromValue(value)
+
+    def validate(self, text, pos):
+        if not str(text).strip():
+            return (QValidator.Acceptable, text, pos)
+        return super().validate(text, pos)
+
+    def valueFromText(self, text):
+        clean = str(text).strip()
+        if not clean or clean == ui_text('未设置'):
+            return 0
+        try:
+            return super().valueFromText(clean)
+        except ValueError:
+            return self.value()
 
 
 class DatasheetExtractWorker(QThread):
@@ -64,9 +124,28 @@ class DatasheetExtractWorker(QThread):
             self.failed.emit(self.part, str(exc))
 
 
+class ReviewHeader(QFrame):
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.setObjectName('reviewHeader')
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self.window().windowHandle():
+            self.window().windowHandle().startSystemMove()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
 class DatasheetReviewDialog(QDialog):
     saved = Signal(str, object)
     cleared = Signal(str)
+
+    def initialize_page(self, owner):
+        # The review stays a standalone popup instead of an embedded page.
+        self._page_owner = owner
+        self._page_host = None
+        self._page_finished = False
 
     def __init__(self, part, parent=None):
         super().__init__(parent)
@@ -83,38 +162,63 @@ class DatasheetReviewDialog(QDialog):
         self._apply_candidates = False
         self._shutting_down = False
         self._badge_state = 'unchecked'
+        self._positioned = False
         self.setObjectName('datasheetReviewDialog')
         self.setWindowTitle(ui_message('手册核对 · {0}', self.part))
         self.setWindowModality(Qt.WindowModal)
+        self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_StyledBackground, True)
         screen = parent.screen() if parent is not None and hasattr(parent, 'screen') else None
         available = (screen or QApplication.primaryScreen()).availableGeometry()
-        self.resize(min(1180, max(920, available.width() - 100)),
-                    min(760, max(560, available.height() - 100)))
-        self.setMinimumSize(min(760, max(560, available.width() - 40)),
-                            min(480, max(360, available.height() - 60)))
+        width = min(980, max(760, available.width() - 200))
+        height = min(620, max(480, available.height() - 160))
+        self.resize(width, height)
+        self.setMinimumSize(min(720, max(600, available.width() - 100)),
+                            min(460, max(400, available.height() - 100)))
 
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(20, 18, 20, 16)
-        outer.setSpacing(10)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(1, 1, 1, 1)
+        root.setSpacing(0)
+        surface_frame = QFrame()
+        surface_frame.setObjectName('reviewSurface')
+        inner = QVBoxLayout(surface_frame)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(0)
+        root.addWidget(surface_frame)
 
-        header = QHBoxLayout()
-        header.setSpacing(12)
-        header.addWidget(title_block(
-            ui_message('手册核对 · {0}', self.part),
-            ui_text('对照数据手册 PDF 人工确认尺寸，再与封装与 3D 模型比对；本地规则提取，不调用 AI')), 1)
+        header = ReviewHeader(self)
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(18, 6, 0, 6)
+        header_layout.setSpacing(10)
+        self.header_title = QLabel(ui_message('手册核对 · {0}', self.part))
+        self.header_title.setObjectName('reviewTitle')
+        header_layout.addWidget(self.header_title)
         self.state_badge = QLabel('')
         self.state_badge.setObjectName('checkChip')
         self.state_badge.setAlignment(Qt.AlignCenter)
-        self.state_badge.setFixedHeight(26)
-        header.addWidget(self.state_badge, 0, Qt.AlignTop)
-        outer.addLayout(header)
+        self.state_badge.setFixedHeight(24)
+        header_layout.addWidget(self.state_badge, 0, Qt.AlignVCenter)
+        header_layout.addStretch(1)
+        self.close_button = WindowButton('close', '关闭', header)
+        self.close_button.clicked.connect(self.reject)
+        header_layout.addWidget(self.close_button)
+        inner.addWidget(header)
+
+        body = QWidget()
+        body_layout = QVBoxLayout(body)
+        body_layout.setContentsMargins(16, 10, 16, 12)
+        body_layout.setSpacing(8)
+        subtitle = QLabel(ui_text('对照数据手册 PDF 人工确认尺寸，再与封装与 3D 模型比对；本地规则提取，不调用 AI'))
+        subtitle.setObjectName('muted')
+        subtitle.setWordWrap(True)
+        body_layout.addWidget(subtitle)
 
         splitter = QSplitter(Qt.Horizontal)
         splitter.setChildrenCollapsible(False)
-        splitter.setHandleWidth(10)
+        splitter.setHandleWidth(8)
 
         pdf_card, pdf_layout = surface()
-        pdf_layout.setContentsMargins(12, 12, 12, 12)
+        pdf_layout.setContentsMargins(10, 10, 10, 10)
         self.pdf = PdfPreview()
         self.pdf.external_button.hide()
         self.pdf.save_button.hide()
@@ -125,41 +229,30 @@ class DatasheetReviewDialog(QDialog):
         right = QWidget()
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.setSpacing(8)
+        right_layout.setSpacing(0)
         content = QWidget()
         content_layout = QVBoxLayout(content)
         content_layout.setContentsMargins(0, 0, 8, 0)
-        content_layout.setSpacing(12)
-
-        guide_card, guide_layout = surface()
-        guide_layout.addWidget(title_block(
-            ui_text('核对步骤'),
-            ui_text('① 对照左侧 PDF 定位原文 ② 填写或确认尺寸 ③ 保存并重新核对')))
-        content_layout.addWidget(guide_card)
+        content_layout.setSpacing(8)
 
         fields_card, fields_layout = surface()
-        fields_layout.addWidget(title_block(
-            ui_text('确认字段'),
-            ui_text('留空表示该项不作为核对基准；焊盘宽/长为单个焊盘的较短边/较长边中位数。')))
+        fields_layout.setContentsMargins(14, 12, 14, 12)
+        fields_layout.setSpacing(6)
+        steps = QLabel(ui_text('① 对照左侧 PDF 定位原文 ② 填写或确认尺寸 ③ 保存并重新核对'))
+        steps.setObjectName('muted')
+        steps.setWordWrap(True)
+        fields_layout.addWidget(steps)
+        hint = QLabel(ui_text('留空表示该项不作为核对基准；焊盘宽/长为单个焊盘的较短边/较长边中位数。'))
+        hint.setObjectName('muted')
+        hint.setWordWrap(True)
+        fields_layout.addWidget(hint)
         for index, (key, title) in enumerate(ALL_FIELDS):
             if index:
                 fields_layout.addWidget(self._divider())
-            if key in dict(INT_FIELDS):
-                spin = QSpinBox()
-                spin.setButtonSymbols(QAbstractSpinBox.NoButtons)
-                spin.setRange(0, 2000)
-                spin.setSpecialValueText(ui_text('未设置'))
-                spin.setValue(0)
-            else:
-                spin = QDoubleSpinBox()
-                spin.setButtonSymbols(QAbstractSpinBox.NoButtons)
-                spin.setDecimals(2)
-                spin.setRange(0.0, 500.0)
-                spin.setSingleStep(0.05)
-                spin.setSpecialValueText(ui_text('未设置'))
-                spin.setSuffix(ui_text(' mm'))
-                spin.setValue(0.0)
+            spin = OptionalSpinBox() if key in dict(INT_FIELDS) else OptionalDoubleSpinBox()
             spin.setAccessibleName(ui_text(title))
+            spin.setMinimumWidth(104)
+            spin.setMaximumWidth(136)
             spin.valueChanged.connect(self._mark_dirty)
             self.spin_fields[key] = spin
             fields_layout.addWidget(self._field_row(key, title, spin))
@@ -170,10 +263,11 @@ class DatasheetReviewDialog(QDialog):
         self.tolerance_spin.setDecimals(2)
         self.tolerance_spin.setRange(MIN_TOLERANCE, MAX_TOLERANCE)
         self.tolerance_spin.setSingleStep(0.05)
-        self.tolerance_spin.setSuffix(ui_text(' mm'))
         self.tolerance_spin.setValue(DEFAULT_TOLERANCE)
         self.tolerance_spin.setAccessibleName(ui_text('判定容差（mm）'))
         self.tolerance_spin.setToolTip(ui_text('超过容差提醒，超过 2 倍容差异常'))
+        self.tolerance_spin.setMinimumWidth(104)
+        self.tolerance_spin.setMaximumWidth(136)
         self.tolerance_spin.valueChanged.connect(self._mark_dirty)
         fields_layout.addWidget(self._field_row('tolerance', '判定容差（mm）', self.tolerance_spin,
                                                 evidence=False))
@@ -184,14 +278,18 @@ class DatasheetReviewDialog(QDialog):
         note.setWordWrap(True)
         content_layout.addWidget(note)
         content_layout.addStretch(1)
-
         self.content_scroll = scroll_page(content)
         right_layout.addWidget(self.content_scroll, 1)
+        splitter.addWidget(right)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
+        splitter.setSizes([600, 380])
+        body_layout.addWidget(splitter, 1)
 
         self.confirm_bar = QFrame()
         self.confirm_bar.setObjectName('reviewConfirmBar')
         confirm_layout = QHBoxLayout(self.confirm_bar)
-        confirm_layout.setContentsMargins(12, 8, 12, 8)
+        confirm_layout.setContentsMargins(12, 7, 10, 7)
         confirm_layout.setSpacing(8)
         self.confirm_label = QLabel(ui_text('有未保存的核对修改，是否放弃？'))
         self.confirm_label.setWordWrap(True)
@@ -201,22 +299,20 @@ class DatasheetReviewDialog(QDialog):
         self.keep_button.clicked.connect(self.confirm_bar.hide)
         confirm_layout.addWidget(self.keep_button)
         self.discard_button = QPushButton(ui_text('放弃修改并关闭'))
+        self.discard_button.setProperty('variant', 'danger')
         self.discard_button.setAutoDefault(False)
         self.discard_button.clicked.connect(self._discard_and_close)
         confirm_layout.addWidget(self.discard_button)
         self.confirm_bar.hide()
-        right_layout.addWidget(self.confirm_bar)
-        splitter.addWidget(right)
-        splitter.setStretchFactor(0, 3)
-        splitter.setStretchFactor(1, 2)
-        outer.addWidget(splitter, 1)
+        body_layout.addWidget(self.confirm_bar)
 
         self.status = QLabel('')
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.PlainText)
-        outer.addWidget(self.status)
+        body_layout.addWidget(self.status)
 
         buttons = QHBoxLayout()
+        buttons.setContentsMargins(0, 2, 0, 0)
         buttons.setSpacing(8)
         self.clear_button = QPushButton(ui_text('清除确认'))
         self.clear_button.setAutoDefault(False)
@@ -236,13 +332,38 @@ class DatasheetReviewDialog(QDialog):
         self.save_button.setObjectName('primary')
         self.save_button.clicked.connect(self.save_current)
         buttons.addWidget(self.save_button)
-        outer.addLayout(buttons)
+        body_layout.addLayout(buttons)
+        inner.addWidget(body, 1)
 
         self._load_existing()
         self._auto_start_timer = QTimer(self)
         self._auto_start_timer.setSingleShot(True)
         self._auto_start_timer.timeout.connect(self._auto_start)
         self._auto_start_timer.start(0)
+
+    def showEvent(self, event):
+        if not self._positioned:
+            self._positioned = True
+            self._center_on_parent()
+        super().showEvent(event)
+
+    def _center_on_parent(self):
+        parent = self.parentWidget()
+        screen = self.screen() or QApplication.primaryScreen()
+        area = screen.availableGeometry() if screen is not None else None
+        if parent is not None:
+            frame = parent.frameGeometry()
+            x = frame.x() + (frame.width() - self.width()) // 2
+            y = frame.y() + (frame.height() - self.height()) // 2
+        elif area is not None:
+            x = area.x() + (area.width() - self.width()) // 2
+            y = area.y() + (area.height() - self.height()) // 2
+        else:
+            x = y = 0
+        if area is not None:
+            x = max(area.left(), min(x, area.right() - self.width() + 1))
+            y = max(area.top(), min(y, area.bottom() - self.height() + 1))
+        self.move(x, y)
 
     @staticmethod
     def _divider():
@@ -255,21 +376,24 @@ class DatasheetReviewDialog(QDialog):
         container = QWidget()
         column = QVBoxLayout(container)
         column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(3)
+        column.setSpacing(2)
         line = QHBoxLayout()
         line.setSpacing(8)
         label = QLabel(ui_text(title))
         label.setObjectName('reviewFieldLabel')
-        label.setMinimumWidth(178)
         line.addWidget(label)
+        line.addStretch(1)
         line.addWidget(spin)
+        column.addLayout(line)
+        evidence_line = QHBoxLayout()
+        evidence_line.setSpacing(6)
         button = QPushButton('')
         button.setObjectName('evidenceLink')
         button.setAutoDefault(False)
         button.hide()
-        line.addWidget(button)
-        line.addStretch(1)
-        column.addLayout(line)
+        evidence_line.addWidget(button, 0, Qt.AlignLeft)
+        evidence_line.addStretch(1)
+        column.addLayout(evidence_line)
         snippet = QLabel('')
         snippet.setObjectName('reviewSnippet')
         snippet.setWordWrap(True)

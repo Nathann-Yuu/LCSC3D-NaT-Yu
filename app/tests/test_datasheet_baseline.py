@@ -410,6 +410,47 @@ class DialogAndUiTests(IsolatedCase):
             QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_review_dialog_is_standalone_popup_and_fields_accept_typing(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from lcsc3d.ui.datasheet_baseline_ui import DatasheetReviewDialog
+        dialog = DatasheetReviewDialog('C2040')
+        self.addCleanup(lambda: (dialog.force_close(), dialog.deleteLater()))
+        dialog._auto_start_timer.stop()
+        dialog.show()
+        self.app.processEvents()
+        self.assertTrue(dialog.isWindow())
+        self.assertEqual(dialog.windowFlags() & Qt.Dialog, Qt.Dialog)
+        self.assertIsNone(dialog._page_host)
+        self.assertLessEqual(dialog.width(), 1040)
+        self.assertLessEqual(dialog.height(), 660)
+        spin = dialog.spin_fields['body_l']
+        spin.setFocus()
+        self.app.processEvents()
+        QTest.keyClicks(spin, '3.2')
+        self.app.processEvents()
+        self.assertEqual(spin.value(), 3.2)
+        self.assertIn(spin.lineEdit().text(), ('3.2', '3.20'))
+        count = dialog.spin_fields['pad_count']
+        count.setFocus()
+        self.app.processEvents()
+        QTest.keyClicks(count, '12')
+        self.app.processEvents()
+        self.assertEqual(count.value(), 12)
+        self.assertEqual(dialog.spin_fields['body_h'].value(), 0.0)
+        self.assertEqual(dialog.spin_fields['body_h'].lineEdit().text(), '')
+        spin.lineEdit().selectAll()
+        QTest.keyClick(spin, Qt.Key_Delete)
+        self.app.processEvents()
+        self.assertEqual(spin.value(), 0.0)
+        self.assertEqual(spin.lineEdit().text(), '')
+        dialog.spin_fields['body_h'].setValue(0.5)
+        dialog.reject()
+        self.assertTrue(dialog.isVisible())
+        self.assertTrue(dialog.confirm_bar.isVisibleTo(dialog))
+        self.assertEqual(dialog.discard_button.property('variant'), 'danger')
+        self.assertFalse(dialog.keep_button.property('variant') == 'danger')
+
     def test_unified_check_chip_status_and_idle_activation(self):
         from lcsc3d.ui.check_chip import CheckChip
         chip = CheckChip('封装校对')
@@ -613,6 +654,9 @@ class DialogAndUiTests(IsolatedCase):
             dialog = window.open_datasheet_baseline()
             self.assertIsNotNone(dialog)
             self.assertEqual(dialog.part, 'C5879483')
+            self.assertTrue(dialog.isWindow())
+            self.assertIsNone(dialog._page_host)
+            dialog._auto_start_timer.stop()
             dialog.spin_fields['body_l'].setValue(3.2)
             self.assertTrue(dialog.save_current())
             recheck.assert_called_once_with()
