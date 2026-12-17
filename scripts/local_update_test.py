@@ -93,7 +93,7 @@ def main():
     parser.add_argument('--candidate-exe', type=Path, help='Optional replacement EXE; defaults to the same build')
     parser.add_argument('--target-version', help='Version advertised by the fixture; defaults to the repository version')
     parser.add_argument('--current-version', help='Simulated comparison version; does not change the EXE version')
-    parser.add_argument('--scenario', choices=('success', 'bad-checksum', 'no-update', 'check-failure'), default='success')
+    parser.add_argument('--scenario', choices=('success', 'bad-checksum', 'no-update', 'check-failure', 'api-failure'), default='success')
     parser.add_argument('--delay-ms', type=int, default=5, help='Delay per 256 KiB download chunk')
     parser.add_argument('--auto', action='store_true', help='Drive the real update buttons and verify the result')
     parser.add_argument('--startup', action='store_true', help='With --auto, verify the automatic startup check instead of clicking Check')
@@ -127,7 +127,7 @@ def main():
     data.mkdir(parents=True)
     settings = data / 'LCSC3D-settings.json'
     settings.write_text(json.dumps({'store_proxy': 'direct', 'update_proxy': 'system', 'log_level': 'DEBUG',
-                                    'destination': str(data / 'downloads'), 'step': True, 'obj': True}), encoding='utf-8')
+                                    'destination': str(data / 'custom-downloads'), 'step': True, 'obj': True}), encoding='utf-8')
     expected_settings = json.loads(settings.read_text(encoding='utf-8'))
     original_hash = file_hash(executable)
     environment = {key: value for key, value in os.environ.items()
@@ -168,7 +168,7 @@ def main():
                     print('UPDATE_RESULT', json.dumps(result, ensure_ascii=False), flush=True)
                     notified = True
                 if args.auto:
-                    if args.scenario == 'success' and result is not None:
+                    if args.scenario in ('success', 'api-failure') and result is not None:
                         assert result['status'] == 'success', result
                         assert ui and ui['outcome'] == 'prepared' and ui['sha256_verified'], ui
                         assert (ui['check_clicked'] or ui['startup_check'] and ui['notification_shown']) and ui['download_clicked'] and ui['local_source_visible']
@@ -178,10 +178,14 @@ def main():
                         saved = read_json(settings)
                         assert all(saved.get(key) == value for key, value in expected_settings.items())
                         assert {path.name for path in executable.parent.iterdir()} == {'LCSC3D.exe'}
+                        if args.scenario == 'api-failure':
+                            assert server.requests[:2] == ['/latest.json', '/releases/latest'], server.requests
+                            assert server.requests[2:] == [server.prefix + 'SHA256SUMS.txt', server.prefix + 'LCSC3D.exe'], server.requests
                         report.update(success=True, ui=ui, update=result, settings_preserved=True,
-                                      exe_directory_clean=True, downloaded_from_local_http=True)
+                                      exe_directory_clean=True, downloaded_from_local_http=True,
+                                      release_page_fallback_used=args.scenario == 'api-failure')
                         break
-                    if args.scenario != 'success' and ui and process.poll() is not None:
+                    if args.scenario not in ('success', 'api-failure') and ui and process.poll() is not None:
                         assert process.returncode == 0
                         expected = {'no-update': 'no_update', 'bad-checksum': 'download_failed', 'check-failure': 'check_failed'}[args.scenario]
                         if args.startup and args.scenario in ('no-update', 'check-failure'):
@@ -193,7 +197,7 @@ def main():
                             assert not list((data / 'updates').glob('.LCSC3D-update-*'))
                         report.update(success=True, ui=ui, original_preserved=True)
                         break
-                    expected_outcome = {'success': 'prepared', 'bad-checksum': 'download_failed', 'no-update': 'no_update', 'check-failure': 'check_failed'}[args.scenario]
+                    expected_outcome = {'success': 'prepared', 'api-failure': 'prepared', 'bad-checksum': 'download_failed', 'no-update': 'no_update', 'check-failure': 'check_failed'}[args.scenario]
                     if args.startup and args.scenario in ('no-update', 'check-failure'):
                         expected_outcome += '_silent'
                     if ui and ui['outcome'] != expected_outcome:

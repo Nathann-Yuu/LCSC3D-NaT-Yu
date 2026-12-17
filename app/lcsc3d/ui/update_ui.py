@@ -146,8 +146,7 @@ class UpdateDialog(QDialog):
         self.install.clicked.connect(self.perform_action)
 
         self.page = QPushButton(ui_text('打开发布页面'))
-        self.page.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self.release.page_url if self.release else
-            self.source.origin if self.source is not None else RELEASES_URL)))
+        self.page.clicked.connect(self.open_release_page)
         buttons.addWidget(self.page)
         buttons.addStretch()
         self.dismiss = QPushButton(ui_text('取消'))
@@ -176,6 +175,15 @@ class UpdateDialog(QDialog):
         worker.finished.connect(self.on_finished)
         worker.start()
 
+    def open_release_page(self):
+        url = self.release.page_url if self.release else (
+            self.source.origin if self.source is not None else RELEASES_URL)
+        opened = QDesktopServices.openUrl(QUrl(url))
+        log_event('INFO' if opened else 'WARNING', 'update.release_page_opened',
+                  has_release=self.release is not None, local_test=self.source is not None)
+        if not opened:
+            self.status.setText(ui_text('无法打开浏览器，请手动访问：') + url)
+
     def on_checked(self, release):
         self.release = release
         self.progress.hide()
@@ -184,8 +192,16 @@ class UpdateDialog(QDialog):
             self.notes.clear()
         else:
             suffix = '' if getattr(sys, 'frozen', False) else ui_text('\n源码运行请打开发布页面下载便携 EXE。')
-            self.status.setText(ui_message('发现新版本 {0}，下载约 {1:.1f} MiB。{2}', release.version, release.size / 1024**2, suffix))
-            self.notes.setPlainText(release.notes or ui_text('此版本没有附加发布说明。'))
+            if release.size is not None:
+                self.status.setText(ui_message('发现新版本 {0}，下载约 {1:.1f} MiB。{2}', release.version, release.size / 1024**2, suffix))
+            else:
+                self.status.setText(ui_message('发现新版本 {0}。{1}', release.version, suffix))
+            if release.notes:
+                self.notes.setPlainText(release.notes)
+            elif release.from_release_page:
+                self.notes.setPlainText(ui_text('已通过发布页面获取版本信息，详细说明请点击「打开发布页面」查看。'))
+            else:
+                self.notes.setPlainText(ui_text('此版本没有附加发布说明。'))
         self.dismiss.setText(ui_text('关闭'))
         from lcsc3d.ui.shell_ui import notify
         notify(self, ui_text('软件更新'), self.status.source_text(), severity='info')
@@ -204,9 +220,13 @@ class UpdateDialog(QDialog):
         self.start_worker(self.release)
 
     def on_progress(self, done, total):
-        self.progress.setRange(0, 100)
-        self.progress.setValue(int(done * 100 / total))
-        self.status.setText(ui_message('下载新版：{0:.1f} / {1:.1f} MiB；完成后校验并重启。', done / 1024**2, total / 1024**2))
+        if total > 0:
+            self.progress.setRange(0, 100)
+            self.progress.setValue(min(100, int(done * 100 / total)))
+            self.status.setText(ui_message('下载新版：{0:.1f} / {1:.1f} MiB；完成后校验并重启。', done / 1024**2, total / 1024**2))
+        else:
+            self.progress.setRange(0, 0)
+            self.status.setText(ui_message('正在下载新版：{0:.1f} MiB；完成后校验并重启。', done / 1024**2))
 
     def on_prepared(self, manifest):
         self.manifest = manifest

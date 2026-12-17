@@ -68,6 +68,21 @@ class LocalUpdateTests(unittest.TestCase):
         self.assertEqual(json.loads(plan.read_text())['local_test'], {'origin': server.origin, 'current_version': '2.1.0'})
         self.assertEqual(server.requests, ['/latest.json', server.prefix + 'SHA256SUMS.txt', server.prefix + 'LCSC3D.exe'])
 
+    def test_local_release_page_fallback_uses_same_tag_assets_and_hash(self):
+        server = self.server('api-failure')
+        source = updater.LocalUpdateSource(server.origin, '2.1.0')
+        client = updater.UpdateClient(source=source)
+        release = client.check('2.1.1')
+        self.assertEqual(release.version, '2.1.1')
+        self.assertTrue(release.from_release_page)
+        self.assertIsNone(release.size)
+        self.assertEqual(release.exe_url, server.origin + server.prefix + 'LCSC3D.exe')
+        plan = client.download(release, self.target)
+        self.assertEqual((plan.parent / 'new.exe').read_bytes(), self.candidate.read_bytes())
+        self.assertEqual(self.target.read_bytes(), b'MZoriginal')
+        self.assertEqual(server.requests, ['/latest.json', '/releases/latest',
+                                           server.prefix + 'SHA256SUMS.txt', server.prefix + 'LCSC3D.exe'])
+
     def test_restarted_comparison_uses_real_version_so_same_build_is_up_to_date(self):
         server = self.server()
         client = updater.UpdateClient(source=updater.LocalUpdateSource(server.origin))

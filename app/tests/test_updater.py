@@ -30,8 +30,10 @@ def release_data(version='2.1.0'):
 
 
 class Response(io.BytesIO):
-    status = 200
-    headers = {}
+    def __init__(self, payload=b'', *, status=200, headers=None):
+        super().__init__(payload)
+        self.status = status
+        self.headers = headers or {}
 
     def read(self, size=-1, decode_content=True):
         return super().read(size)
@@ -133,12 +135,73 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaises(updater.UpdateError):
             updater.parse_release(release_data(), '2.1.0-malformed')
 
-    def test_check_uses_release_api_and_rejects_malformed_responses(self):
+    def test_check_uses_release_api_and_falls_back_to_release_page_redirect(self):
         with patch.object(self.client, '_open', side_effect=self.open):
             self.assertEqual(self.client.check('2.0.0').version, '2.1.0')
-        with patch.object(self.client, '_open', return_value=Response(b'<html>error</html>')):
-            with self.assertRaises(updater.UpdateError):
-                self.client.check('2.0.0')
+        api_failure = Response(b'', status=503)
+        redirect = Response(b'', status=302, headers={
+            'Location': f'https://github.com/{updater.REPOSITORY}/releases/tag/v2.1.0'})
+        with patch.object(self.client, '_request', side_effect=[api_failure, redirect]) as request:
+            release = self.client.check('2.0.0')
+        self.assertEqual(release.version, '2.1.0')
+        self.assertIsNone(release.size)
+        self.assertTrue(release.from_release_page)
+        self.assertEqual(release.exe_url, PREFIX + 'LCSC3D.exe')
+        self.assertEqual(release.checksum_url, PREFIX + 'SHA256SUMS.txt')
+        self.assertEqual([call.args[0] for call in request.call_args_list], [updater.LATEST_API, updater.RELEASES_URL])
+        with patch.object(self.client, '_request', side_effect=[Response(b'', status=503), Response(b'', status=503)]), \
+                self.assertRaisesRegex(updater.UpdateError, '打开发布页面'):
+            self.client.check('2.0.0')
+
+    def test_release_page_fallback_rejects_untrusted_or_malformed_redirects(self):
+        for location in ('http://github.com/{0}/releases/tag/v2.1.0', 'https://evil.example/{0}/releases/tag/v2.1.0',
+                         'https://github.com/other/repo/releases/tag/v2.1.0',
+                         'https://github.com/{0}/releases/tag/2.1.0',
+                         'https://github.com/{0}/releases/tag/v2.1.0?x=1',
+                         'https://github.com/{0}/releases/tag/v2.1.0#x', '', None):
+            if location:
+                location = location.format(updater.REPOSITORY)
+            headers = {'Location': location} if location is not None else {}
+            with self.subTest(location=location):
+                responses = [Response(b'', status=503), Response(b'', status=302, headers=headers)]
+                with patch.object(self.client, '_request', side_effect=responses), \
+                        self.assertRaises(updater.UpdateError):
+                    self.client.check('2.0.0')
+
+    def test_release_page_fallback_accepts_relative_tag_redirect_and_respects_versions(self):
+        location = f'/{updater.REPOSITORY}/releases/tag/v2.1.0'
+        responses = [Response(b'', status=503), Response(b'', status=302, headers={'Location': location})]
+        with patch.object(self.client, '_request', side_effect=responses):
+            self.assertEqual(self.client.check('2.0.0').version, '2.1.0')
+        self.assertIsNone(updater.release_from_tag('v2.1.0', '2.1.0'))
+        self.assertIsNone(updater.release_from_tag('v2.1.0', '3.0.0'))
+        for tag in ('2.1.0', 'v2.1.0-rc1', None):
+            with self.subTest(tag=tag), self.assertRaises(updater.UpdateError):
+                updater.release_from_tag(tag, '2.0.0')
+
+    def test_fallback_download_uses_content_length_or_unknown_total(self):
+        release = updater.release_from_tag('v2.1.0', '2.0.0')
+        for content_length in (True, False):
+            with self.subTest(content_length=content_length):
+                def opened(url):
+                    if url.endswith('SHA256SUMS.txt'):
+                        return Response((SHA + '  LCSC3D.exe\n').encode())
+                    headers = {'Content-Length': str(len(NEW))} if content_length else {}
+                    return Response(NEW, headers=headers)
+                progress = []
+                with patch.object(self.client, '_open', side_effect=opened):
+                    manifest = self.client.download(release, self.target, lambda done, total: progress.append((done, total)))
+                self.assertEqual((manifest.parent / 'new.exe').read_bytes(), NEW)
+                self.assertEqual(progress[-1], (len(NEW), len(NEW) if content_length else 0))
+                updater.discard_update(manifest)
+        def truncated(url):
+            if url.endswith('SHA256SUMS.txt'):
+                return Response((SHA + '  LCSC3D.exe\n').encode())
+            return Response(NEW[:-1])
+        with patch.object(self.client, '_open', side_effect=truncated), self.assertRaises(updater.UpdateError):
+            self.client.download(release, self.target)
+        self.assertEqual(self.target.read_bytes(), OLD)
+        self.assertEqual(list(self.update_directory.glob(updater.STAGE_PREFIX + '*')), [])
 
     def test_redirect_cannot_downgrade_https_or_change_to_an_untrusted_host(self):
         for location in ('http://github.com/file', 'https://unrelated.example/file'):

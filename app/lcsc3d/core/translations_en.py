@@ -901,6 +901,15 @@ ENGLISH.update({
     'SHA256SUMS.txt 中缺少唯一的 LCSC3D.exe 校验值': 'Missing or ambiguous LCSC3D.exe checksum in SHA256SUMS.txt',
     'SHA256SUMS.txt 编码无效': 'Invalid SHA256SUMS.txt encoding',
     '发行校验文件与 GitHub 附件 SHA-256 不一致': 'Release checksum does not match the GitHub asset digest',
+    '更新发布页版本号无效，请打开发布页面': 'Invalid version on the releases page. Open the releases page.',
+    '更新发布页返回了不受支持的版本地址': 'Unsupported release page address',
+    '更新发布页返回了无效的版本地址': 'Invalid version address on the releases page',
+    '更新发布页没有返回有效的版本地址': 'The releases page did not return a valid version address',
+    '更新发布页未返回版本跳转': 'The releases page did not redirect to a release version',
+    '无法检查更新，请稍后重试或点击「打开发布页面」手动下载。': 'Could not check for updates. Retry later or click Open releases to download manually.',
+    '发现新版本 {0}。{1}': 'Version {0} is available.{1}',
+    '已通过发布页面获取版本信息，详细说明请点击「打开发布页面」查看。': 'Version information was loaded from the releases page. Click Open releases for full notes.',
+    '正在下载新版：{0:.1f} MiB；完成后校验并重启。': 'Downloading update: {0:.1f} MiB; verify and restart when complete.',
     '自更新适用于 Windows 便携 EXE；源码运行请从发布页面下载': 'Self-update requires the Windows portable EXE. From source, download from the releases page.',
 })
 

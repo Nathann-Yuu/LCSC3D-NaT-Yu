@@ -77,15 +77,13 @@ class Release:
     page_url: str
     exe_url: str
     checksum_url: str
-    size: int
+    size: int | None
     notes: str = ''
     digest: str = ''
+    from_release_page: bool = False
 
 
-def parse_release(data, current_version: str, *, source: LocalUpdateSource | None = None) -> Release | None:
-    if not isinstance(data, dict) or data.get('draft') or data.get('prerelease'):
-        raise UpdateError('更新接口没有返回正式发行版本')
-    tag = data.get('tag_name')
+def _compare_release_version(tag, current_version: str):
     version = version_order(tag)
     demo = isinstance(current_version, str) and re.fullmatch(r'v?\d+\.\d+\.\d+-demo\.\d+', current_version)
     current = version_order(current_version.split('-')[0] if demo else current_version)
@@ -93,6 +91,26 @@ def parse_release(data, current_version: str, *, source: LocalUpdateSource | Non
     log_event('INFO', 'update.version_compared', current_version=current_version, release_version=tag,
               current_order=current, release_order=version,
               outcome='available' if available else 'same_version' if version == current else 'older_release')
+    return version, available
+
+
+def release_from_tag(tag, current_version: str, *, source: LocalUpdateSource | None = None) -> Release | None:
+    if not isinstance(tag, str) or not re.fullmatch(r'v\d+\.\d+\.\d+', tag):
+        raise UpdateError('更新发布页版本号无效，请打开发布页面')
+    _, available = _compare_release_version(tag, current_version)
+    if not available:
+        return None
+    base = source.origin if source is not None else f'https://github.com/{REPOSITORY}'
+    prefix = f'{base}/releases/download/{quote(tag, safe="")}/'
+    return Release(tag[1:], f'{base}/releases/tag/{quote(tag, safe="")}',
+                   prefix + 'LCSC3D.exe', prefix + 'SHA256SUMS.txt', None, '', '', True)
+
+
+def parse_release(data, current_version: str, *, source: LocalUpdateSource | None = None) -> Release | None:
+    if not isinstance(data, dict) or data.get('draft') or data.get('prerelease'):
+        raise UpdateError('更新接口没有返回正式发行版本')
+    tag = data.get('tag_name')
+    _, available = _compare_release_version(tag, current_version)
     if not available:
         return None
     base = source.origin if source is not None else f'https://github.com/{REPOSITORY}'
@@ -142,24 +160,28 @@ class UpdateClient:
         if self.cancelled.is_set():
             raise Cancelled()
 
+    def _request(self, url):
+        self.check_cancelled()
+        parsed = urlsplit(url)
+        allowed = (self.source.permits(url) if self.source is not None else
+                   parsed.scheme == 'https' and parsed.hostname in DOWNLOAD_HOSTS and not parsed.username)
+        if not allowed:
+            raise UpdateError('更新服务器返回了不受支持的下载地址')
+        proxy = None if self.source is not None else proxy_for_url(url, 'update')
+        log_event('DEBUG', 'update.request_started',
+                  source_kind='local_test' if self.source is not None else 'github',
+                  proxy_mode='direct' if self.source is not None else proxy_mode('update'), using_proxy=proxy is not None)
+        response = connection_pool(proxy).request('GET', url, preload_content=False, redirect=False,
+            headers={'User-Agent': 'LCSC3D-updater/2.2.1', 'Accept': 'application/vnd.github+json',
+                     'Accept-Encoding': 'identity'}, timeout=Timeout(connect=6, read=18), pool_timeout=18,
+            retries=Retry(total=1, connect=1, read=0, status=0, redirect=0))
+        log_event('DEBUG', 'update.response_received', status=response.status)
+        return response
+
     @traced('update.http', lambda self, url: {'host': network_target(url)})
     def _open(self, url):
         for _ in range(6):
-            self.check_cancelled()
-            parsed = urlsplit(url)
-            allowed = (self.source.permits(url) if self.source is not None else
-                       parsed.scheme == 'https' and parsed.hostname in DOWNLOAD_HOSTS and not parsed.username)
-            if not allowed:
-                raise UpdateError('更新服务器返回了不受支持的下载地址')
-            proxy = None if self.source is not None else proxy_for_url(url, 'update')
-            log_event('DEBUG', 'update.request_started',
-                      source_kind='local_test' if self.source is not None else 'github',
-                      proxy_mode='direct' if self.source is not None else proxy_mode('update'), using_proxy=proxy is not None)
-            response = connection_pool(proxy).request('GET', url, preload_content=False, redirect=False,
-                headers={'User-Agent': 'LCSC3D-updater/2.2.1', 'Accept': 'application/vnd.github+json',
-                         'Accept-Encoding': 'identity'}, timeout=Timeout(connect=6, read=18), pool_timeout=18,
-                retries=Retry(total=1, connect=1, read=0, status=0, redirect=0))
-            log_event('DEBUG', 'update.response_received', status=response.status)
+            response = self._request(url)
             if response.status in (301, 302, 303, 307, 308):
                 location = response.headers.get('Location')
                 response.close()
@@ -177,6 +199,47 @@ class UpdateClient:
                 raise UpdateError(f'更新服务器返回 HTTP {status}，请稍后重试')
             return response
         raise UpdateError('更新下载重定向次数过多')
+
+    def _release_tag_from_redirect(self, url):
+        parsed = urlsplit(url)
+        if parsed.query or parsed.fragment or parsed.username or parsed.password:
+            raise UpdateError('更新发布页返回了不受支持的版本地址')
+        if self.source is not None:
+            if not self.source.permits(url):
+                raise UpdateError('更新发布页返回了不受支持的版本地址')
+            prefix = '/releases/tag/'
+        else:
+            if parsed.scheme != 'https' or parsed.netloc != 'github.com':
+                raise UpdateError('更新发布页返回了不受支持的版本地址')
+            prefix = f'/{REPOSITORY}/releases/tag/'
+        tag = parsed.path.removeprefix(prefix) if parsed.path.startswith(prefix) else ''
+        if not re.fullmatch(r'v\d+\.\d+\.\d+', tag):
+            raise UpdateError('更新发布页返回了无效的版本地址')
+        return tag
+
+    @traced('update.fallback_page', lambda self: {'host': network_target(self.source.origin if self.source is not None else RELEASES_URL)})
+    def _latest_tag_from_release_page(self):
+        url = self.source.origin + '/releases/latest' if self.source is not None else RELEASES_URL
+        response = None
+        try:
+            response = self._request(url)
+            if response.status in (301, 302, 303, 307, 308):
+                location = response.headers.get('Location')
+                if not location:
+                    raise UpdateError('更新发布页没有返回有效的版本地址')
+                return self._release_tag_from_redirect(urljoin(url, location))
+            if response.status == 200:
+                raise UpdateError('更新发布页未返回版本跳转')
+            if response.status in (403, 429):
+                raise UpdateError('更新服务器请求受限，请稍后重试或打开发布页面')
+            raise UpdateError(f'更新服务器返回 HTTP {response.status}，请稍后重试')
+        except (urllib3.exceptions.HTTPError, OSError) as exc:
+            self.check_cancelled()
+            raise UpdateError(f'更新请求失败：{exc}') from exc
+        finally:
+            if response is not None:
+                response.close()
+                response.release_conn()
 
     @traced('update.read', lambda self, url, *a, **kw: {'host': network_target(url)})
     def _read(self, url, maximum=1024*1024):
@@ -205,12 +268,32 @@ class UpdateClient:
 
     @traced('update.check', lambda self, current_version: {'current_version': current_version}, level='INFO')
     def check(self, current_version):
-        try:
-            data = json.loads(self._read(self.source.origin + '/latest.json' if self.source is not None else LATEST_API))
-        except (ValueError, UnicodeDecodeError) as exc:
-            raise UpdateError('更新接口返回了无法识别的数据') from exc
         comparison = self.source.current_version if self.source is not None and self.source.current_version is not None else current_version
-        result = parse_release(data, comparison, source=self.source)
+        api_url = self.source.origin + '/latest.json' if self.source is not None else LATEST_API
+        try:
+            data = json.loads(self._read(api_url))
+            result = parse_release(data, comparison, source=self.source)
+        except Cancelled:
+            raise
+        except Exception as exc:
+            record_error(exc, 'update.api_check_failed', level='WARNING',
+                         source_kind='local_test' if self.source is not None else 'github')
+            log_event('INFO', 'update.fallback_started',
+                      source_kind='local_release_page' if self.source is not None else 'release_page')
+            try:
+                tag = self._latest_tag_from_release_page()
+                result = release_from_tag(tag, comparison, source=self.source)
+            except Cancelled:
+                raise
+            except Exception as fallback_exc:
+                record_error(fallback_exc, 'update.fallback_check_failed')
+                raise UpdateError('无法检查更新，请稍后重试或点击「打开发布页面」手动下载。') from fallback_exc
+            log_event('INFO', 'update.source_selected',
+                      source_kind='local_release_page' if self.source is not None else 'release_page',
+                      actual_version=current_version, compared_version=comparison)
+            log_event('INFO', 'update.check_result', available=result is not None,
+                      release_version=tag, target_version=result.version if result else None)
+            return result
         log_event('INFO', 'update.source_selected', source_kind='local_test' if self.source is not None else 'github',
                   actual_version=current_version, compared_version=comparison)
         log_event('INFO', 'update.check_result', available=result is not None,
@@ -232,9 +315,16 @@ class UpdateClient:
                 log_event('ERROR', 'update.checksum_metadata_mismatch')
                 raise UpdateError('发行校验文件与 GitHub 附件 SHA-256 不一致')
             response = self._open(release.exe_url)
+            size = release.size
+            if size is None:
+                header = response.headers.get('Content-Length')
+                if header is not None and re.fullmatch(r'[0-9]+', str(header).strip()) and int(header) > 0:
+                    if int(header) > MAX_EXE_SIZE:
+                        raise UpdateError('更新文件大小无效')
+                    size = int(header)
             digest, count = hashlib.sha256(), 0
             new = stage / 'new.exe'
-            progress(0, release.size)
+            progress(0, size or 0)
             with new.open('xb') as stream:
                 while True:
                     self.check_cancelled()
@@ -242,18 +332,19 @@ class UpdateClient:
                     if not block:
                         break
                     count += len(block)
-                    if count > release.size:
-                        log_event('ERROR', 'update.size_exceeded', received_bytes=count, expected_bytes=release.size)
-                        raise UpdateError('下载文件超出了发行记录中的大小')
+                    if count > MAX_EXE_SIZE or size is not None and count > size:
+                        log_event('ERROR', 'update.size_exceeded', received_bytes=count, expected_bytes=size)
+                        raise UpdateError('下载文件超出了发行记录中的大小' if size is not None else '更新文件大小无效')
                     stream.write(block)
                     digest.update(block)
-                    progress(count, release.size)
+                    progress(count, size or 0)
                 stream.flush()
                 os.fsync(stream.fileno())
             self.check_cancelled()
-            if count != release.size or digest.hexdigest() != expected:
-                log_event('ERROR', 'update.integrity_failed', received_bytes=count, expected_bytes=release.size,
-                          size_matches=count == release.size, digest_matches=digest.hexdigest() == expected)
+            size_matches = None if size is None else count == size
+            if count == 0 or size_matches is False or digest.hexdigest() != expected:
+                log_event('ERROR', 'update.integrity_failed', received_bytes=count, expected_bytes=size,
+                          size_matches=size_matches, digest_matches=digest.hexdigest() == expected)
                 raise UpdateError('更新文件不完整或 SHA-256 校验失败，原程序已保留')
             with new.open('rb') as stream:
                 if stream.read(2) != b'MZ':

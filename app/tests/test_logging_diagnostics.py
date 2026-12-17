@@ -485,11 +485,33 @@ faulthandler._sigsegv()
                 self.assertEqual(row['release_order'], list(updater.version_order(target)))
                 self.assertEqual(row['outcome'], outcome)
                 self.assertEqual(self.entries('update.check_result')[-1]['release_version'], 'v' + target)
-        with patch.object(client, '_read', return_value=b'{invalid'), self.assertRaises(updater.UpdateError):
-            client.check('2.4.5')
+        with patch.object(client, '_read', return_value=b'{invalid'), \
+                patch.object(client, '_latest_tag_from_release_page', side_effect=updater.UpdateError('fallback failed')):
+            with self.assertRaises(updater.UpdateError):
+                client.check('2.4.5')
+        api_row = self.entries('update.api_check_failed')[-1]
+        self.assertEqual(api_row['level'], 'WARNING')
+        self.assert_cause(api_row, 'JSONDecodeError')
         row = self.entries('update.check.failed')[-1]
-        self.assert_cause(row, 'JSONDecodeError')
+        self.assertEqual(row['error'], 'UpdateError')
         self.assertEqual(row['current_version'], '2.4.5')
+        self.assertTrue(self.entries('update.fallback_check_failed'))
+
+    def test_update_logs_api_fallback_and_release_page_source_selection(self):
+        client = updater.UpdateClient()
+        with patch.object(client, '_read', return_value=b'{invalid'), \
+                patch.object(client, '_latest_tag_from_release_page', return_value='v2.4.6'):
+            release = client.check('2.4.5')
+        self.assertEqual(release.version, '2.4.6')
+        self.assertTrue(release.from_release_page)
+        api_row = self.entries('update.api_check_failed')[-1]
+        self.assertEqual(api_row['level'], 'WARNING')
+        self.assertEqual(api_row['source_kind'], 'github')
+        self.assert_cause(api_row, 'JSONDecodeError')
+        self.assertTrue(self.entries('update.fallback_started'))
+        self.assertEqual(self.entries('update.source_selected')[-1]['source_kind'], 'release_page')
+        self.assertEqual(self.entries('update.check_result')[-1]['release_version'], 'v2.4.6')
+        self.assertFalse(self.entries('update.check.failed'))
 
     def test_update_helper_logs_phases_and_rollback_with_parent_correlation(self):
         manifest,target = self.stage_update()

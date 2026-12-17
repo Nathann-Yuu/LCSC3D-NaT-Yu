@@ -15,7 +15,7 @@ REQUIRED_CASES = {
     'settings-logs', 'pdf-downloads', 'backups', 'export-controls', 'kicad-ad', 'store',
     'material-ui', 'live-resources', 'live-catalog', 'verify_commerce_delivery',
     'verify_progress_delivery', 'verify_model_delivery', 'verify_portable', 'verify_app_data',
-    'update-success', 'update-bad-checksum', 'update-no-update', 'update-check-failure',
+    'update-success', 'update-bad-checksum', 'update-no-update', 'update-check-failure', 'update-api-failure',
     'update-startup', 'package_source', 'verify_bundle',
 }
 

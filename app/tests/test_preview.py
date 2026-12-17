@@ -932,6 +932,46 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
         self.assertTrue(dialog.page.isEnabled())
         dialog.close()
 
+    def test_fallback_release_without_size_updates_status_progress_and_release_hint(self):
+        release = Release('2.1.0', 'https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/tag/v2.1.0',
+                          'https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/download/v2.1.0/LCSC3D.exe',
+                          'https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/download/v2.1.0/SHA256SUMS.txt',
+                          None, '', '', True)
+        self.window.show()
+        with patch('lcsc3d.ui.update_ui.UpdateClient', return_value=SimpleNamespace(check=lambda version: release)):
+            self.window.settings_button.click()
+            self.window.settings_dialog.update_button.click()
+            self.wait_for_update_check()
+        dialog = self.window.update_dialog
+        self.assertIn('2.1.0', dialog.status.text())
+        self.assertNotIn('MiB', dialog.status.text())
+        self.assertIn('打开发布页面', dialog.notes.toPlainText())
+        dialog.on_progress(1024 * 1024, 0)
+        self.assertEqual((dialog.progress.minimum(), dialog.progress.maximum()), (0, 0))
+        self.assertIn('正在下载新版', dialog.status.text())
+        dialog.on_progress(1024 * 1024, 2 * 1024 * 1024)
+        self.assertEqual((dialog.progress.minimum(), dialog.progress.maximum(), dialog.progress.value()), (0, 100, 50))
+        dialog.close()
+
+    def test_update_check_failure_keeps_manual_release_page_fallback_enabled(self):
+        from lcsc3d.services import updater
+        from lcsc3d.ui.update_ui import UpdateDialog
+        opened = []
+        self.window.show()
+        with patch('lcsc3d.ui.update_ui.UpdateClient', side_effect=updater.UpdateError(
+                '无法检查更新，请稍后重试或点击「打开发布页面」手动下载。')):
+            self.window.settings_button.click()
+            self.window.settings_dialog.update_button.click()
+            self.wait_for_update_check()
+        dialog = self.window.update_dialog
+        self.assertIsInstance(dialog, UpdateDialog)
+        self.assertIn('打开发布页面', dialog.status.text())
+        self.assertTrue(dialog.page.isEnabled())
+        with patch('lcsc3d.ui.update_ui.QDesktopServices.openUrl', side_effect=lambda url: opened.append(url) or True):
+            dialog.page.click()
+        self.assertEqual(opened[0].toString(), updater.RELEASES_URL)
+        dialog.close()
+
     def test_local_source_is_visible_and_reaches_the_update_worker(self):
         from lcsc3d.services.updater import LocalUpdateSource
         source = LocalUpdateSource('http://127.0.0.1:8765', '2.1.0')

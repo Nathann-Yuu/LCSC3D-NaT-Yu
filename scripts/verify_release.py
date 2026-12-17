@@ -166,7 +166,7 @@ def main():
         attempt('models', models)
         attempt('portable', lambda: script('verify_portable', '--output-dir', outputs, '--verify-dir', work / '便携验证'))
         attempt('app-data', lambda: script('verify_app_data', '--output-dir', outputs, '--verify-dir', work / 'app-data'))
-        for scenario in ('success', 'bad-checksum', 'no-update', 'check-failure'):
+        for scenario in ('success', 'bad-checksum', 'no-update', 'check-failure', 'api-failure'):
             attempt('update-' + scenario, lambda: run('update-' + scenario,
                 [sys.executable, str(ROOT / 'scripts/local_update_test.py'), '--exe', str(executable), '--auto', '--scenario', scenario]))
         attempt('update-startup', lambda: run('update-startup', [sys.executable, str(ROOT / 'scripts/local_update_test.py'),
