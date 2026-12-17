@@ -221,9 +221,9 @@ def start(window, destination):
             verify_font_popup(dialog, 'light')
             assert dialog.grab().save(str(destination / '设置.png'))
             assert window.grab().save(str(destination / '主窗口.png'))
-            dialog.section_buttons[2].click()
-            assert dialog.pages.widget(2).isVisible()
             dialog.section_buttons[3].click()
+            assert dialog.pages.widget(3).isVisible()
+            dialog.section_buttons[4].click()
             assert dialog.star_button.isVisible() and dialog.feedback_button.isVisible()
             assert dialog.sponsor_button.isVisible() and not hasattr(dialog, 'sponsorship_dialog')
             assert dialog.sponsor_button.text() == '帮作者喂点Token~'
@@ -422,7 +422,7 @@ def start(window, destination):
                 (get_log_directory() / name).write_text('synthetic diagnostic\n', encoding='utf-8')
             window.settings_button.click()
             dialog = window.settings_dialog
-            dialog.section_buttons[1].click()
+            dialog.section_buttons[2].click()
             assert dialog.package_log_button.isVisible() and dialog.clear_log_button.isVisible()
             dialog.package_log_button.click()
             assert not dialog.clear_log_button.isEnabled()

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication
 
 from lcsc3d.core.app_logging import (configure_logging, install_exception_hooks, log_event, log_runtime)
 from lcsc3d.core.app_paths import configure_runtime_paths, updates_directory
-from lcsc3d.core.app_settings import initial_log_level
+from lcsc3d.core.app_settings import initial_log_level, diagnostic_mapping
 from lcsc3d.core.i18n import text as ui_text
 from lcsc3d.core.versions import APP_NAME
 from lcsc3d.services.backend import parse_part_numbers
@@ -108,7 +108,7 @@ def main():
     window = MainWindow(settings_enabled=not bool(test_destination), update_source=update_source)
     if test_destination:
         window.symbol_style_box.setCurrentIndex(window.symbol_style_box.findData(args.self_test_symbol_style))
-    log_event('INFO', 'application.started', **window.preferences.to_mapping())
+    log_event('INFO', 'application.started', **diagnostic_mapping(window.preferences))
     window.show()
     if args.self_test_local_update:
         from lcsc3d.selftests.update_selftest import start

@@ -13,7 +13,7 @@ import zipfile
 from lcsc3d.core.app_logging import (diagnostic_status, locked_log_files, reset_active_log,
                          log_event, record_error, traced)
 from lcsc3d.core.app_paths import data_directory
-from lcsc3d.core.app_settings import get_preferences
+from lcsc3d.core.app_settings import get_preferences, diagnostic_mapping
 
 
 LOG_NAME = re.compile(r'LCSC3D(?:-update)?\.log(?:\.[1-9][0-9]*)?|LCSC3D-crash-[0-9]+\.log')
@@ -75,7 +75,7 @@ def package_logs():
     from PySide6.QtCore import qVersion
     created = datetime.now().astimezone()
     metadata = {'schema_version': 1, 'created_at': created.isoformat(timespec='seconds'),
-                'application': diagnostic_status(), 'preferences': get_preferences().to_mapping(),
+                'application': diagnostic_status(), 'preferences': diagnostic_mapping(get_preferences()),
                 'environment': {'system': platform.system(), 'release': platform.release(),
                                 'os_version': platform.version(), 'architecture': platform.machine(),
                                 'python': platform.python_version(), 'qt': qVersion(),

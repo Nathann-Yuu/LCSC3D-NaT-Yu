@@ -55,6 +55,11 @@ class PreviewWindowTests(unittest.TestCase):
         self.model_patch = patch.object(main.ModelPreviewWorker, 'run', new=lambda worker: None)
         self.model_patch.start()
         self.addCleanup(self.model_patch.stop)
+        # Footprint geometry checks have their own unit tests; keep these
+        # preview regressions on the SVG rendering path without extra requests.
+        self.footprint_patch = patch.object(main.FootprintCheckWorker, 'run', new=lambda worker: None)
+        self.footprint_patch.start()
+        self.addCleanup(self.footprint_patch.stop)
         self.window = main.MainWindow(settings_enabled=False)
         root = Path(self.directory.name)
         (root / 'viewer.html').write_text('''<!doctype html><html><body>
@@ -93,6 +98,11 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
             self.window.model_pending = None
             self.window.model_worker.cancelled.set()
             self.window.model_worker.wait(5000)
+            self.app.processEvents()
+        if self.window.footprint_worker is not None:
+            self.window.footprint_pending = None
+            self.window.footprint_worker.cancelled.set()
+            self.window.footprint_worker.wait(5000)
             self.app.processEvents()
         self.root_patch.stop()
         self.window.close()
@@ -147,7 +157,8 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
                           'kicad_library_mode', 'kicad_append_targets', 'keep_kicad_symbols', 'keep_kicad_footprints',
                           'keep_schlib', 'keep_pcblib', 'schlib_target', 'pcblib_target', 'project_path',
                           'library_mode', 'symbol_style', 'keep_individual', 'individual_directory', 'project_model_directory',
-                          'project_schlib_directory', 'project_pcblib_directory', 'project_schlib_name', 'project_pcblib_name'})
+                          'project_schlib_directory', 'project_pcblib_directory', 'project_schlib_name', 'project_pcblib_name',
+                          'ai_service_type', 'ai_base_url', 'ai_model', 'ai_api_key', 'ai_thinking_level'})
 
     def assert_stable(self, hwnd, events, geometry, maximized=False):
         self.assertEqual(int(self.window.winId()), hwnd, 'Preview recreated the native window')
@@ -1026,7 +1037,8 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
                           'kicad_library_mode', 'kicad_append_targets', 'keep_kicad_symbols', 'keep_kicad_footprints',
                           'keep_schlib', 'keep_pcblib', 'schlib_target', 'pcblib_target', 'project_path',
                           'library_mode', 'symbol_style', 'keep_individual', 'individual_directory', 'project_model_directory',
-                          'project_schlib_directory', 'project_pcblib_directory', 'project_schlib_name', 'project_pcblib_name'})
+                          'project_schlib_directory', 'project_pcblib_directory', 'project_schlib_name', 'project_pcblib_name',
+                          'ai_service_type', 'ai_base_url', 'ai_model', 'ai_api_key', 'ai_thinking_level'})
         self.window.path_input.setText(str(Path(self.directory.name) / 'models'))
         captured = []
         def download(part, options, api, progress, **kwargs):

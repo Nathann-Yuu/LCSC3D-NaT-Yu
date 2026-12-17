@@ -128,6 +128,7 @@ ICON_PATHS = {
     'parent-folder': '<path d="M12 20V4m-7 7 7-7 7 7"/>',
     'list-view': '<rect x="3" y="4" width="5" height="5" rx="1"/><rect x="3" y="15" width="5" height="5" rx="1"/><path d="M12 6.5h9M12 17.5h9"/>',
     'detail-view': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M14 9v11"/>',
+    'ai': '<path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9Z"/>',
 }
 
 

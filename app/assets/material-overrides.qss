@@ -15,6 +15,14 @@ QLabel#section { font-size:%(section_font_size)spx; font-weight:600; }
 QLabel#muted, QLabel#previewHint { color:%(muted)s; font-size:%(small_font_size)spx; }
 QLabel#eyebrow { color:%(accent_ink)s; font-size:%(small_font_size)spx; font-weight:600; }
 QLabel#badge { color:%(accent_ink)s; background:%(hover)s; padding:5px 10px; border-radius:10px; font-weight:600; }
+QLabel#aiStatusBadge { color:%(muted)s; background:%(field)s; border:1px solid %(border)s; border-radius:11px; padding:3px 10px; font-weight:600; }
+QLabel#aiStatusBadge[state="ok"] { color:%(success)s; border-color:%(success)s; }
+QLabel#aiStatusBadge[state="warn"] { color:%(warning)s; border-color:%(warning)s; }
+QLabel#aiStatusBadge[state="error"] { color:%(error)s; border-color:%(error)s; }
+QLabel#footprintCheck { color:%(success)s; font-size:%(small_font_size)spx; }
+QLabel#footprintCheck[state="warning"] { color:%(warning)s; }
+QLabel#footprintCheck[state="error"] { color:%(error)s; }
+QLabel#footprintCheck[state="muted"] { color:%(muted)s; }
 QComboBox { combobox-popup:0; }
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox { color:%(text)s; background:%(field)s; border:1px solid %(border)s; border-radius:6px; padding:4px 10px; height:%(control_height)spx; selection-background-color:%(accent)s; selection-color:%(on_accent)s; }
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover { border-color:%(control_border)s; }

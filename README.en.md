@@ -16,7 +16,7 @@
 [![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 
-**A portable Windows part-library tool for hardware and PCB design.** Find parts through the LCSC storefront or by C-number, preview 3D models, symbols, footprints, product photos and PDF datasheets directly, and batch-export Altium Designer / KiCad libraries with 3D models plus STEP / OBJ / PDF files.
+**A portable Windows part-library tool for hardware and PCB design.** Find parts through the LCSC storefront or by C-number, preview 3D models, symbols, footprints, product photos and PDF datasheets directly, and batch-export Altium Designer / KiCad libraries with 3D models plus STEP / OBJ / PDF files. Built-in footprint geometry checks and IPC-7351 nominal comparison for passive chips, plus optional AI review through an OpenAI- or Anthropic-compatible service.
 
 Run `LC-Lib.Conversion.Tools.exe` directly; no Python installation or target EDA installation is required. STEP models are attached to footprints by default (embedded in AD PcbLib and KiCad 9/10, external models for KiCad 8).
 
@@ -54,6 +54,7 @@ The software is named **LC-Lib Conversion Tools** and uses the "chip cube" mark.
 - **LCSC storefront**: **product search, category filters, favorites, cart, orders** and **import to download list**; paging, cross-page selection, click-to-copy part numbers and image/description previews; mainland storefront in Chinese and LCSC International in English.
 - **Five previews**: 3D models (WebGL), symbols, footprints, product photos and **in-app PDF datasheet preview** with paging, zoom, fit-to-width and save; aligned two-column parameter tables.
 - **Export and 3D**: Altium Designer `.SchLib` / `.PcbLib` and KiCad 8 / 9 / 10 symbol and footprint libraries with merge, append and project-library import; usable 2D footprints remain available when a 3D model is missing.
+- **Footprint check and AI review**: automatic deterministic checks in the footprint preview and during export for symbol pin vs. pad numbers, pad overlap, drills and annular rings, slots, multi-layer pads, abnormal extents and silkscreen presence; two-terminal SMD resistors, capacitors and inductors are compared with IPC-7351 nominal density (B) reference pads for pitch, length and width with graded warnings (manufacturer datasheet land patterns take precedence over IPC references); configure the service type (auto detect / OpenAI-compatible / Anthropic-compatible), endpoint, model, API key and thinking level in **Settings → AI service**, test the connection, and run **AI review** on flagged items in the footprint preview; the key is encrypted at rest with Windows DPAPI and never written to logs or diagnostic bundles.
 - **Reliability and diagnostics**: network retries, task cancellation and stale-response filtering; log levels, diagnostic packaging and continued logging after clearing; settings, logs and caches live under `%LOCALAPPDATA%\LCSC3D\`.
 
 ## Quick start

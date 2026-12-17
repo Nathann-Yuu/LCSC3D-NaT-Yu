@@ -109,11 +109,11 @@ class SingleWindowTests(unittest.TestCase):
         self.assertTrue(hasattr(settings, 'sponsor_button'))
         self.assertFalse(hasattr(settings, 'sponsorship_dialog'))
         self.assertEqual(settings.sponsor_button.text(), '帮作者喂点Token~')
-        settings.section_buttons[2].click()
-        help_groups = [group.title() for group in settings.pages.widget(2).findChildren(QGroupBox)]
+        settings.section_buttons[3].click()
+        help_groups = [group.title() for group in settings.pages.widget(3).findChildren(QGroupBox)]
         self.assertIn('快速上手', help_groups)
         self.assertIn('来源与许可', help_groups)
-        settings.section_buttons[3].click()
+        settings.section_buttons[4].click()
         self.assertTrue(settings.sponsor_button.isVisible())
         settings.sponsor_button.click()
         self.assertTrue(settings.sponsor_popup.isVisible())

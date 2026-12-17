@@ -16,7 +16,7 @@
 [![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6)](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 
-**面向硬件开发与 PCB 设计的 Windows 便携元件库工具。** 通过立创商城或 C 编号获取元件，直接预览 3D 模型、符号、封装、商品图片和 PDF 数据手册，并批量导出带 3D 模型的 Altium Designer / KiCad 元件库及 STEP / OBJ / PDF 文件。
+**面向硬件开发与 PCB 设计的 Windows 便携元件库工具。** 通过立创商城或 C 编号获取元件，直接预览 3D 模型、符号、封装、商品图片和 PDF 数据手册，并批量导出带 3D 模型的 Altium Designer / KiCad 元件库及 STEP / OBJ / PDF 文件。内置封装几何检查与阻容感 IPC-7351 标称比对，并支持接入 OpenAI / Anthropic 兼容 AI 服务对检查结果进行复核。
 
 下载 `LC-Lib.Conversion.Tools.exe` 即可运行，无需安装 Python 或目标 EDA 软件；默认将 STEP 模型关联到封装（AD PcbLib 与 KiCad 9/10 内嵌，KiCad 8 使用外置模型）。
 
@@ -54,6 +54,7 @@
 - **立创商城**：覆盖 **搜索商品、分类筛选、我的收藏、购物车、我的订单** 及 **导入下载列表**；支持分页、跨页勾选、商品编号点击复制与图文预览；中文使用立创商城，English 切换 LCSC International。
 - **五类预览**：3D 模型（WebGL）、符号、封装、商品图片与应用内 **PDF 数据手册在线预览**；支持翻页、缩放、适应宽度与保存；商品参数双栏自动对齐。
 - **导出与 3D**：支持 Altium Designer `.SchLib` / `.PcbLib` 与 KiCad 8 / 9 / 10 符号库、封装库，支持合并、追加及工程库导入；缺少模型时仍导出可用的二维封装。
+- **封装检查与 AI 复核**：在封装预览与导出时自动检查符号引脚与焊盘编号一致性、焊盘重叠、钻孔与孔环、槽孔、多层焊盘、异常范围和丝印提示；两脚贴片阻容感按 IPC-7351 标称密度（B）参考焊盘比对间距、长宽并分级提醒（原厂数据手册推荐焊盘优先于 IPC 参考值）；在 **设置 → AI 服务** 配置服务类型（自动判断 / OpenAI 兼容 / Anthropic 兼容）、接口地址、模型、API Key 与思考等级，可测试连接，并在封装预览中对提醒项执行 **AI 复核**；密钥使用 Windows DPAPI 加密保存在本机，不写入日志与诊断包。
 - **稳定与诊断**：网络重试、任务取消与旧响应过滤；日志等级调整、诊断打包与清除后继续记录；配置、日志与缓存统一位于 `%LOCALAPPDATA%\LCSC3D\`。
 
 ## 快速开始

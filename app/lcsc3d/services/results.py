@@ -16,6 +16,7 @@ class Result:
     completed_formats: list[str] = field(default_factory=list)
     export_errors: list[str] = field(default_factory=list)
     model_diagnostics: list[dict] = field(default_factory=list)
+    footprint_report: dict = field(default_factory=dict)
     brand: str = ''
     pdf_status: str = ''
     pdf_report: str = ''

@@ -11,12 +11,18 @@ import threading
 import urllib.request
 from urllib.parse import urlsplit
 from lcsc3d.core.app_logging import traced, log_event, record_error
+from lcsc3d.core.secret_store import protect_secret, reveal_secret
 
 
 PROXY_OPTIONS = (('使用系统代理', 'system'), ('不使用系统代理', 'direct'))
 LOG_LEVELS = ('DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL')
 LANGUAGES = (('简体中文', 'zh_CN'), ('English', 'en_US'))
 THEME_MODES = (('跟随系统', 'system'), ('浅色', 'light'), ('深色', 'dark'))
+AI_SERVICE_TYPES = (('自动判断', 'auto'), ('OpenAI 兼容', 'openai'), ('Anthropic 兼容', 'anthropic'))
+AI_THINKING_LEVELS = (('关闭（普通对话）', 'off'), ('低', 'low'), ('中', 'medium'), ('高', 'high'))
+AI_BASE_URL_LIMIT = 512
+AI_MODEL_LIMIT = 200
+AI_API_KEY_LIMIT = 4096
 CLOSE_ACTIONS = ('ask', 'tray', 'exit')
 ACCENT_COLORS = (('品牌蓝', '#087af5'), ('青绿', '#168878'), ('蓝色', '#2563eb'), ('紫色', '#7c3aed'),
                  ('玫红', '#be185d'), ('橙色', '#c2410c'))
@@ -28,6 +34,15 @@ MIN_FONT_SIZE, MAX_FONT_SIZE = 10, 24
 
 def color_value(value, default):
     return value.lower() if isinstance(value, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', value) else default
+
+
+def clean_text(value, limit):
+    if not isinstance(value, str):
+        return ''
+    value = value.strip()
+    if not value or len(value) > limit or any(ord(c) < 32 or ord(c) == 127 for c in value):
+        return ''
+    return value
 
 
 @dataclass(frozen=True)
@@ -43,6 +58,11 @@ class Preferences:
     font_size: int = DEFAULT_FONT_SIZE
     auto_backup: bool = True
     close_action: str = 'ask'
+    ai_service_type: str = 'auto'
+    ai_base_url: str = ''
+    ai_model: str = ''
+    ai_api_key: str = ''
+    ai_thinking_level: str = 'off'
 
     @classmethod
     def from_mapping(cls, values):
@@ -60,7 +80,12 @@ class Preferences:
                    font_size=values['font_size'] if type(values.get('font_size')) is int
                    and MIN_FONT_SIZE <= values['font_size'] <= MAX_FONT_SIZE else DEFAULT_FONT_SIZE,
                    auto_backup=values.get('auto_backup') if type(values.get('auto_backup')) is bool else True,
-                   close_action=values.get('close_action') if values.get('close_action') in CLOSE_ACTIONS else 'ask')
+                   close_action=values.get('close_action') if values.get('close_action') in CLOSE_ACTIONS else 'ask',
+                   ai_service_type=values.get('ai_service_type') if values.get('ai_service_type') in ('auto', 'openai', 'anthropic') else 'auto',
+                   ai_base_url=clean_text(values.get('ai_base_url'), AI_BASE_URL_LIMIT),
+                   ai_model=clean_text(values.get('ai_model'), AI_MODEL_LIMIT),
+                   ai_api_key=clean_text(values.get('ai_api_key'), AI_API_KEY_LIMIT),
+                   ai_thinking_level=values.get('ai_thinking_level') if values.get('ai_thinking_level') in ('off', 'low', 'medium', 'high') else 'off')
 
     def to_mapping(self):
         return asdict(self)
@@ -73,6 +98,26 @@ _preferences = Preferences()
 def get_preferences():
     with _LOCK:
         return _preferences
+
+
+def stored_mapping(preferences):
+    """Mapping for the settings file: the API key is protected at rest."""
+    values = preferences.to_mapping()
+    values['ai_api_key'] = protect_secret(preferences.ai_api_key)
+    return values
+
+
+def preferences_from_stored(values):
+    values = values if isinstance(values, dict) else {}
+    return Preferences.from_mapping({**values, 'ai_api_key': reveal_secret(values.get('ai_api_key'))})
+
+
+def diagnostic_mapping(preferences):
+    """Never expose the API key to logs or diagnostic bundles."""
+    values = preferences.to_mapping()
+    if values.get('ai_api_key'):
+        values['ai_api_key'] = '<configured>'
+    return values
 
 
 def set_preferences(value):

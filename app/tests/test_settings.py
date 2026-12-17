@@ -325,7 +325,7 @@ class SettingsWindowTests(PreferencesTestCase):
         self.assertTrue(dialog.isVisible())
         self.assertEqual(dialog.windowTitle(), '设置')
         self.assertEqual([button.text() for button in dialog.section_buttons],
-                         ['外观与网络', '日志与诊断', '帮助', '关于与支持'])
+                         ['外观与网络', 'AI 服务', '日志与诊断', '帮助', '关于与支持'])
         self.assertFalse(hasattr(dialog, 'save_button'))
         self.assertFalse(hasattr(dialog, 'cancel_button'))
         self.assertTrue(dialog.pages.widget(0).isAncestorOf(dialog.store_proxy_combo))
@@ -351,9 +351,9 @@ class SettingsWindowTests(PreferencesTestCase):
                    message=lambda: f'settings_dialog={self.window.settings_dialog!r}')
         self.app.processEvents()
         dialog = self.window.settings_dialog
-        self.assertEqual(dialog.pages.currentIndex(), 3)
+        self.assertEqual(dialog.pages.currentIndex(), 4)
         self.assertEqual(dialog.page_title.text(), '关于与支持')
-        self.assertTrue(dialog.section_buttons[3].isChecked())
+        self.assertTrue(dialog.section_buttons[4].isChecked())
         saved = json.loads(self.settings_path.read_text(encoding='utf-8'))
         self.assertIs(saved['welcome_about_seen'], True)
         self.assertIn('navigation.welcome_about_shown', [row['event'] for row in self.log_entries()])

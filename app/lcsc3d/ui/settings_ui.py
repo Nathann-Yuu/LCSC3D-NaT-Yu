@@ -1,14 +1,18 @@
 """Preferences, diagnostics and project support in the settings window."""
 from lcsc3d.core.i18n import text as ui_text, message as ui_message, render
 
-from PySide6.QtCore import Qt, QUrl, QThread, QEvent, QPoint
+from PySide6.QtCore import Qt, QUrl, QThread, QEvent, QPoint, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QPixmap, QIcon, QFontDatabase
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QVBoxLayout, QGridLayout, QWidget, QSpinBox, QAbstractSpinBox, QStackedWidget, QButtonGroup, QSizePolicy)
-from lcsc3d.ui.localized_widgets import (QComboBox, QDialog, QFormLayout, QGroupBox, QLabel, QPushButton)
+from lcsc3d.ui.localized_widgets import (QComboBox, QDialog, QFormLayout, QGroupBox, QLabel, QLineEdit, QPushButton)
 
 from lcsc3d.core.app_settings import (LOG_LEVELS, PROXY_OPTIONS, Preferences, LANGUAGES,
                           THEME_MODES, ACCENT_COLORS, DEFAULT_ACCENT, DEFAULT_FONT_FAMILY,
-                          DEFAULT_FONT_SIZE, MIN_FONT_SIZE, MAX_FONT_SIZE)
+                          DEFAULT_FONT_SIZE, MIN_FONT_SIZE, MAX_FONT_SIZE,
+                          AI_SERVICE_TYPES, AI_THINKING_LEVELS, AI_BASE_URL_LIMIT,
+                          AI_MODEL_LIMIT, AI_API_KEY_LIMIT)
+from lcsc3d.services.ai_service import (AIServiceError, configuration_state, normalize_base_url,
+                                        resolve as resolve_ai_service, service_label, test_connection)
 from lcsc3d.ui.app_theme import effective_font_family, foreground, ui_font
 from lcsc3d.ui.ui_components import IconButton, scroll_page
 from lcsc3d.ui.window_chrome import WindowButton
@@ -40,6 +44,10 @@ HELP_SECTIONS = (
      ui_text('可下载官方 STEP、OBJ 模型，并导出原生 AD SchLib / PcbLib 或 KiCad 符号库、封装库；支持合并、追加、逐器件导出以及追加到 PCB 工程。<br>'
              '「封装关联 3D 模型」默认开启，保留 STEP 原始尺寸并按官方位置和角度放置；模型不可用时跳过模型、保留二维封装并提醒。<br>'
              '预览区可切换 3D 模型、符号、封装、商品图片和数据手册：拖动旋转、滚轮缩放、右键平移；数据手册支持翻页、缩放、系统打开与保存。')),
+    (ui_text('封装检查与 AI 服务'),
+     ui_text('封装预览与导出时会自动执行确定性几何检查：符号引脚与焊盘编号一致性、焊盘重叠、钻孔与孔环、槽孔、多层焊盘、异常范围与丝印提示。<br>'
+             '两脚贴片阻容感按 IPC-7351 标称密度（B）参考焊盘比对焊盘间距、长宽，偏离会分级提醒；原厂数据手册推荐焊盘优先于 IPC 参考值。<br>'
+             '可在「设置 → AI 服务」配置 OpenAI 兼容或 Anthropic 兼容接口、模型、API Key 与思考等级，并在封装预览中对提醒项执行「AI 复核」；密钥加密保存，不写入日志与诊断包。')),
     (ui_text('更新与诊断'),
      ui_text('启动时会后台检查新版本，也可在「关于与支持」中手动检查；便携 EXE 支持下载、SHA-256 校验并重启更新。<br>'
              '「外观与网络」可设置主题、界面字体、关闭窗口行为与代理；「日志与诊断」可调整日志等级、打开日志目录、打包或清除日志。')),
@@ -164,6 +172,31 @@ class LogPackageWorker(QThread):
             self.error = type(exc).__name__
 
 
+class AITestWorker(QThread):
+    completed = Signal(object, str)
+
+    def __init__(self, preferences, parent):
+        super().__init__(parent)
+        self.preferences = preferences
+        self.log_context = new_context(feature='ai_service')
+
+    @contextual
+    def run(self):
+        try:
+            result = test_connection(self.preferences)
+        except AIServiceError as exc:
+            log_event('WARNING', 'ai.test_failed', code=getattr(exc, 'ai_code', 'ai_error'),
+                      service=getattr(exc, 'service_kind', ''), model=self.preferences.ai_model)
+            self.completed.emit(None, str(exc))
+        except Exception as exc:
+            record_error(exc, 'ai.test_failed_unexpected')
+            self.completed.emit(None, str(ui_text('连接测试失败：') + type(exc).__name__))
+        else:
+            log_event('INFO', 'ai.test_succeeded', service=result['kind'], model=result['model'],
+                      latency_ms=result['latency_ms'], reply_chars=result['reply_chars'])
+            self.completed.emit(result, '')
+
+
 class SettingsHeader(QFrame):
     def __init__(self, owner):
         super().__init__(owner)
@@ -180,6 +213,7 @@ class SettingsHeader(QFrame):
 class SettingsDialog(QDialog):
     PAGE_META = (
         ('外观与网络', '主题、配色、界面字体与代理方式'),
+        ('AI 服务', '模型接口、密钥与思考等级'),
         ('日志与诊断', '日志等级与诊断文件'),
         ('帮助', '快速上手与功能说明'),
         ('关于与支持', '版本、更新与项目反馈'),
@@ -195,6 +229,7 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.save = save
         self.worker = None
+        self.ai_worker = None
         self._positioned = False
         self._applying = False
         self._save_error = False
@@ -247,6 +282,7 @@ class SettingsDialog(QDialog):
         self.section_group = QButtonGroup(self)
         page_layouts = []
         for index, (title, symbol) in enumerate(((ui_text('外观与网络'), 'workspace'),
+                                                 (ui_text('AI 服务'), 'ai'),
                                                  (ui_text('日志与诊断'), 'settings'),
                                                  (ui_text('帮助'), 'help'),
                                                  (ui_text('关于与支持'), 'info'))):
@@ -443,6 +479,79 @@ class SettingsDialog(QDialog):
         proxy_grid.addWidget(hint, 1, 0, 1, 2)
         page_layouts[0].addWidget(proxy_group)
 
+        ai_group = QGroupBox(ui_text('AI 服务'))
+        ai_layout = QVBoxLayout(ai_group)
+        ai_layout.setContentsMargins(16, 26, 16, 18)
+        ai_layout.setSpacing(10)
+        self.ai_badge = QLabel('')
+        self.ai_badge.setObjectName('aiStatusBadge')
+        badge_row = QHBoxLayout()
+        badge_row.setSpacing(8)
+        badge_row.addWidget(self.ai_badge, 0, Qt.AlignVCenter)
+        badge_row.addStretch(1)
+        ai_layout.addLayout(badge_row)
+
+        def ai_field(caption, widget):
+            box = QWidget()
+            column = QVBoxLayout(box)
+            column.setContentsMargins(0, 0, 0, 0)
+            column.setSpacing(5)
+            caption_label = QLabel(caption)
+            caption_label.setObjectName('muted')
+            column.addWidget(caption_label)
+            column.addWidget(widget)
+            return box
+
+        self.ai_service_combo = QComboBox()
+        for title, value in AI_SERVICE_TYPES:
+            self.ai_service_combo.addItem(ui_text(title), value)
+        self.ai_base_url_input = QLineEdit()
+        self.ai_base_url_input.setPlaceholderText('https://api.openai.com/v1')
+        self.ai_base_url_input.setClearButtonEnabled(True)
+        self.ai_base_url_input.setMaxLength(AI_BASE_URL_LIMIT)
+        self.ai_model_input = QLineEdit()
+        self.ai_model_input.setPlaceholderText(ui_text('例如 gpt-4.1-mini 或 claude-sonnet-4-5'))
+        self.ai_model_input.setClearButtonEnabled(True)
+        self.ai_model_input.setMaxLength(AI_MODEL_LIMIT)
+        self.ai_key_input = QLineEdit()
+        self.ai_key_input.setEchoMode(QLineEdit.Password)
+        self.ai_key_input.setMaxLength(AI_API_KEY_LIMIT)
+        self.ai_key_input.setClearButtonEnabled(True)
+        self.ai_thinking_combo = QComboBox()
+        for title, value in AI_THINKING_LEVELS:
+            self.ai_thinking_combo.addItem(ui_text(title), value)
+        for caption, widget in (
+                (ui_text('服务类型'), self.ai_service_combo),
+                (ui_text('接口地址'), self.ai_base_url_input),
+                (ui_text('模型'), self.ai_model_input),
+                (ui_text('API Key'), self.ai_key_input),
+                (ui_text('思考等级'), self.ai_thinking_combo)):
+            ai_layout.addWidget(ai_field(caption, widget))
+        self.ai_hint = QLabel('')
+        self.ai_hint.setObjectName('muted')
+        self.ai_hint.setWordWrap(True)
+        ai_layout.addWidget(self.ai_hint)
+        ai_buttons = QHBoxLayout()
+        ai_buttons.setSpacing(8)
+        self.ai_save_button = QPushButton(ui_text('保存配置'))
+        self.ai_save_button.setObjectName('primary')
+        self.ai_save_button.setAutoDefault(False)
+        self.ai_save_button.clicked.connect(self.save_ai_settings)
+        self.ai_test_button = QPushButton(ui_text('测试连接'))
+        self.ai_test_button.setAutoDefault(False)
+        self.ai_test_button.clicked.connect(self.test_ai_connection)
+        self.ai_clear_key_button = QPushButton(ui_text('清除已保存的密钥'))
+        self.ai_clear_key_button.setProperty('variant', 'danger')
+        self.ai_clear_key_button.setAutoDefault(False)
+        self.ai_clear_key_button.clicked.connect(self.clear_ai_key)
+        ai_buttons.addWidget(self.ai_save_button)
+        ai_buttons.addWidget(self.ai_test_button)
+        ai_buttons.addStretch(1)
+        ai_buttons.addWidget(self.ai_clear_key_button)
+        ai_layout.addLayout(ai_buttons)
+        page_layouts[1].addWidget(ai_group)
+        self._populate_ai(self._preferences)
+
         log_group = QGroupBox(ui_text('日志'))
         log_grid = QGridLayout(log_group)
         log_grid.setContentsMargins(16, 26, 16, 18)
@@ -468,7 +577,7 @@ class SettingsDialog(QDialog):
             log_buttons.addWidget(button)
         log_buttons.addStretch(1)
         log_grid.addLayout(log_buttons, 1, 0, 1, 2)
-        page_layouts[1].addWidget(log_group)
+        page_layouts[2].addWidget(log_group)
 
         for title, content in HELP_SECTIONS:
             help_group = QGroupBox(title)
@@ -481,7 +590,7 @@ class SettingsDialog(QDialog):
             help_text.setOpenExternalLinks(True)
             help_text.setTextInteractionFlags(Qt.TextBrowserInteraction)
             help_layout.addWidget(help_text)
-            page_layouts[2].addWidget(help_group)
+            page_layouts[3].addWidget(help_group)
 
         update_group = QGroupBox(ui_text('软件更新'))
         update_layout = QHBoxLayout(update_group)
@@ -502,7 +611,7 @@ class SettingsDialog(QDialog):
         self.update_button.setAutoDefault(False)
         self.update_button.clicked.connect(parent.check_updates)
         update_layout.addWidget(self.update_button, 0, Qt.AlignVCenter)
-        page_layouts[3].addWidget(update_group)
+        page_layouts[4].addWidget(update_group)
 
         support_group = QGroupBox(ui_text('项目与支持'))
         support_layout = QHBoxLayout(support_group)
@@ -519,14 +628,14 @@ class SettingsDialog(QDialog):
             button.setAutoDefault(False)
             support_layout.addWidget(button)
         support_layout.addStretch(1)
-        page_layouts[3].addWidget(support_group)
+        page_layouts[4].addWidget(support_group)
         self.sponsor_popup = SponsorQrPopup(self.sponsor_button)
         credit = QLabel(APP_NAME + ' · AGPL-3.0 · Based on <a href="' + UPSTREAM_URL + '">Travelerrrrrr/LCSC3D</a>'
                         '<br>UI: <a href="https://github.com/UN-GCPDS/qt-material">UN-GCPDS / qt-material</a> · BSD-2-Clause')
         credit.setObjectName('muted')
         credit.setOpenExternalLinks(True)
         credit.setWordWrap(True)
-        page_layouts[3].addWidget(credit)
+        page_layouts[4].addWidget(credit)
 
         for page_layout in page_layouts:
             page_layout.addStretch(1)
@@ -564,6 +673,7 @@ class SettingsDialog(QDialog):
             self.store_proxy_combo.setCurrentIndex(max(0, self.store_proxy_combo.findData(preferences.store_proxy)))
             self.update_proxy_combo.setCurrentIndex(max(0, self.update_proxy_combo.findData(preferences.update_proxy)))
             self.log_level_combo.setCurrentIndex(max(0, self.log_level_combo.findData(preferences.log_level)))
+            self._populate_ai(preferences)
             self._save_error = False
             self.status.hide()
             self.update_color_preview()
@@ -712,7 +822,12 @@ class SettingsDialog(QDialog):
                            font_family=self.font_combo.currentData() or DEFAULT_FONT_FAMILY,
                            font_size=self.font_size_spin.value(),
                            auto_backup=self._preferences.auto_backup,
-                           close_action=self.close_action_combo.currentData())
+                           close_action=self.close_action_combo.currentData(),
+                           ai_service_type=self._preferences.ai_service_type,
+                           ai_base_url=self._preferences.ai_base_url,
+                           ai_model=self._preferences.ai_model,
+                           ai_api_key=self._preferences.ai_api_key,
+                           ai_thinking_level=self._preferences.ai_thinking_level)
 
     def apply_live_preferences(self, *_):
         if self._applying:
@@ -823,13 +938,142 @@ class SettingsDialog(QDialog):
         self.status.show()
         notify(self, ui_text('清除日志'), self.status.source_text(), severity=severity)
 
+    def _populate_ai(self, preferences):
+        self.ai_service_combo.setCurrentIndex(max(0, self.ai_service_combo.findData(preferences.ai_service_type)))
+        self.ai_base_url_input.setText(preferences.ai_base_url)
+        self.ai_model_input.setText(preferences.ai_model)
+        self.ai_key_input.clear()
+        self.ai_key_input.setPlaceholderText(
+            ui_text('已保存密钥，留空保持不变') if preferences.ai_api_key else ui_text('输入 API Key'))
+        self.ai_thinking_combo.setCurrentIndex(max(0, self.ai_thinking_combo.findData(preferences.ai_thinking_level)))
+        self.refresh_ai_status(preferences)
+
+    def refresh_ai_status(self, preferences):
+        configured, kind, auto_detected = configuration_state(preferences)
+        if configured:
+            self.ai_badge.setText(ui_message('已配置 · {0}', preferences.ai_model))
+            state = 'ok'
+            if auto_detected:
+                hint = ui_message('配置已生效，可用于封装检查结果的 AI 复核；当前按端点判断为 {0}。', service_label(kind))
+            else:
+                hint = ui_message('配置已生效，可用于封装检查结果的 AI 复核；当前使用 {0} 接口。', service_label(kind))
+        elif preferences.ai_base_url or preferences.ai_model or preferences.ai_api_key:
+            self.ai_badge.setText(ui_text('配置不完整'))
+            state = 'warn'
+            hint = ui_text('请完整填写接口地址、模型名称和 API Key 后保存配置；封装几何与 IPC 检查无需 AI 即可运行。')
+        else:
+            self.ai_badge.setText(ui_text('未配置'))
+            state = 'off'
+            hint = ui_text('配置后可在封装预览中对检查结果执行 AI 复核；封装几何与 IPC 检查无需 AI 即可运行。API Key 使用 Windows DPAPI 加密保存在本机，不写入日志与诊断包。')
+        self.ai_badge.setProperty('state', state)
+        self.ai_badge.style().unpolish(self.ai_badge)
+        self.ai_badge.style().polish(self.ai_badge)
+        self.ai_hint.setText(hint)
+        if hasattr(self, 'ai_clear_key_button'):
+            self.ai_clear_key_button.setEnabled(bool(preferences.ai_api_key))
+
+    def _with_ai_fields(self, preferences):
+        api_key = self.ai_key_input.text().strip() or preferences.ai_api_key
+        return Preferences.from_mapping({
+            **preferences.to_mapping(),
+            'ai_service_type': self.ai_service_combo.currentData(),
+            'ai_base_url': self.ai_base_url_input.text().strip(),
+            'ai_model': self.ai_model_input.text().strip(),
+            'ai_api_key': api_key,
+            'ai_thinking_level': self.ai_thinking_combo.currentData()})
+
+    def _ai_feedback(self, message, severity):
+        self.status.setText(message)
+        self.status.show()
+        notify(self, ui_text('AI 服务'), message, severity=severity)
+
+    def set_ai_busy(self, busy):
+        for widget in (self.ai_service_combo, self.ai_base_url_input, self.ai_model_input,
+                       self.ai_key_input, self.ai_thinking_combo, self.ai_save_button,
+                       self.ai_test_button):
+            widget.setEnabled(not busy)
+        if not busy:
+            self.ai_clear_key_button.setEnabled(bool(self._preferences.ai_api_key))
+
+    def save_ai_settings(self):
+        if self.ai_worker is not None:
+            return
+        preferences = self._with_ai_fields(self.current_preferences())
+        if preferences.ai_base_url:
+            try:
+                normalized = normalize_base_url(preferences.ai_base_url)
+            except AIServiceError as exc:
+                self._ai_feedback(str(exc), 'error')
+                return
+            if normalized != preferences.ai_base_url:
+                preferences = Preferences.from_mapping({**preferences.to_mapping(), 'ai_base_url': normalized})
+        if not self.save(preferences):
+            self._ai_feedback(ui_text('无法保存设置，请检查本机应用数据目录的写入权限后重试。'), 'error')
+            return
+        self._preferences = preferences
+        self.ai_base_url_input.setText(preferences.ai_base_url)
+        self.ai_key_input.clear()
+        self.ai_key_input.setPlaceholderText(
+            ui_text('已保存密钥，留空保持不变') if preferences.ai_api_key else ui_text('输入 API Key'))
+        self.refresh_ai_status(preferences)
+        configured, kind, _ = configuration_state(preferences)
+        log_event('INFO', 'ai.settings_saved', service=preferences.ai_service_type, configured=configured,
+                  kind=kind or '', thinking=preferences.ai_thinking_level)
+        self._ai_feedback(ui_text('配置已保存。'), 'success')
+
+    def test_ai_connection(self):
+        if self.ai_worker is not None:
+            return
+        preferences = self._with_ai_fields(self.current_preferences())
+        try:
+            resolve_ai_service(preferences)
+        except AIServiceError as exc:
+            self._ai_feedback(str(exc), 'error')
+            return
+        self.set_ai_busy(True)
+        self.status.setText(ui_text('正在测试 AI 连接…'))
+        self.status.show()
+        log_event('INFO', 'ai.test_started', service=preferences.ai_service_type,
+                  model=preferences.ai_model, thinking=preferences.ai_thinking_level)
+        worker = AITestWorker(preferences, self)
+        self.ai_worker = worker
+        worker.completed.connect(self.finish_ai_test)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def finish_ai_test(self, result, error):
+        worker, self.ai_worker = self.ai_worker, None
+        self.set_ai_busy(False)
+        if result is None:
+            self._ai_feedback(ui_message('连接失败：{0}', error), 'error')
+            return
+        self._ai_feedback(ui_message('连接成功：{0} · 模型 {1} · 响应 {2} ms。',
+                                     service_label(result['kind']), result['model'], result['latency_ms']), 'success')
+
+    def clear_ai_key(self):
+        if self.ai_worker is not None:
+            return
+        preferences = Preferences.from_mapping({**self.current_preferences().to_mapping(), 'ai_api_key': ''})
+        if not self.save(preferences):
+            self._ai_feedback(ui_text('无法保存设置，请检查本机应用数据目录的写入权限后重试。'), 'error')
+            return
+        self._preferences = preferences
+        self.ai_key_input.clear()
+        self.ai_key_input.setPlaceholderText(ui_text('输入 API Key'))
+        self.refresh_ai_status(preferences)
+        log_event('INFO', 'ai.key_cleared')
+        self._ai_feedback(ui_text('已清除保存的 API Key。'), 'info')
+
     def done(self, result):
-        if self.worker is None:
+        if self.worker is None and self.ai_worker is None:
             self._page_finished = True
             super().done(result)
 
     def closeEvent(self, event):
-        if self.worker is not None:
+        if self.worker is not None or self.ai_worker is not None:
+            if self.ai_worker is not None:
+                self.status.setText(ui_text('正在测试 AI 连接，请等待完成后再关闭…'))
+                self.status.show()
             event.ignore()
         else:
             self._page_finished = True

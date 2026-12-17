@@ -38,6 +38,7 @@ from lcsc3d.eda.altium import (export_schlib, export_pcblib, export_linked_schli
 from lcsc3d.eda.library_merge import read_library, append_library
 from lcsc3d.eda.altium_project import commit_user_file, add_libraries_to_project, read_project
 from lcsc3d.eda.easyeda_import import parse_component
+from lcsc3d.eda.footprint_check import check_footprint
 from lcsc3d.eda.kicad import FORMATS as KICAD_FORMATS, library_name as kicad_library_name
 from lcsc3d.eda.kicad_export import export_batch as export_kicad_batch
 import zlib
@@ -801,6 +802,15 @@ def download_part(part: str, options: Options, api: NetworkApi,
               model_layout='component' if model_folder == folder else 'library',
               individual_formats=[fmt for fmt in options.merged_paths() if options.keeps_individual(fmt)])
     completed, errors, notes = [], [], []
+    if component is not None and component.footprint is not None:
+        report = check_footprint(component)
+        result.footprint_report = report.to_dict()
+        if not report.passed:
+            notes.append(str(report.summary()))
+        log_event('INFO' if report.passed else 'WARNING', 'footprint.check_completed',
+                  part=safe_part(part), family=report.family, pads=report.pad_count,
+                  pins=report.pin_count, errors=report.errors, warnings=report.warnings,
+                  codes=[finding.code for finding in report.findings if finding.severity != 'info'])
     model, model_error = None, ''
     try:
         model = model_reference(data)
@@ -963,6 +973,7 @@ def download_batch(parts, options, cancelled=None, progress=None, on_result=None
                 result.completed_formats.clear()
                 result.pending_formats.clear()
                 result.model_diagnostics.clear()
+                result.footprint_report = {}
                 result.pdf_status = result.pdf_report = ''
                 result.message = ('取消清理未完成，保留无法恢复或已被修改的文件；恢复资料：' + str(transaction.recovery)
                                   if failures else '任务已取消；本次下载的文件已删除，原有文件已恢复')

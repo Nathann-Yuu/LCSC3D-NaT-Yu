@@ -29,10 +29,14 @@ from lcsc3d.ui.library_preview import build_library_preview, styled_symbol, Vect
 from lcsc3d.eda.symbol_style import SYMBOL_STYLES, normalize_symbol_style
 from lcsc3d.eda.altium import MODEL_LAYERS
 from lcsc3d.eda.kicad import ELECTRICAL_TYPES, ELECTRICAL_POLICIES
+from lcsc3d.eda.easyeda_import import parse_component
+from lcsc3d.eda.footprint_check import check_footprint
+from lcsc3d.services.ai_service import AIServiceError, chat as ai_chat, configuration_state, review_messages
 from lcsc3d.ui.update_ui import UpdateDialog, StartupUpdateCheck
 from lcsc3d.services.updater import acknowledge_update, cleanup_updates, launch_update
 from lcsc3d.ui.favorites import FavoritesDialog, normalize_items
-from lcsc3d.core.app_settings import Preferences, set_preferences, write_settings, read_settings, initial_log_level
+from lcsc3d.core.app_settings import (Preferences, get_preferences, set_preferences, write_settings, read_settings,
+                                      initial_log_level, preferences_from_stored, stored_mapping, diagnostic_mapping)
 from lcsc3d.ui.app_theme import theme_manager, colors, stylesheet, ui_font
 from lcsc3d.core.i18n import set_language, render
 from lcsc3d.core.app_logging import (configure_logging, log_event, set_log_level, record_error, traced,
@@ -52,7 +56,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.7.6'
+VERSION = '2.8.0'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -276,6 +280,63 @@ class LibraryPreviewWorker(QThread):
             self.failed.emit(self.part, str(exc))
 
 
+class FootprintCheckWorker(QThread):
+    loaded = Signal(str, object, str)
+
+    def __init__(self, part, parent=None):
+        super().__init__(parent)
+        self.part = part
+        self.cancelled = threading.Event()
+        self.log_context = new_context(feature='preview', part=safe_part(part), viewer='footprint_check')
+
+    @contextual
+    def run(self):
+        try:
+            log_event('DEBUG', 'footprint.check_started')
+            api = NetworkApi(self.cancelled)
+            data = api.get_cad_data_of_component(self.part)
+            api.check_cancelled()
+            component = parse_component(data, self.part, api.check_cancelled, domains=('symbol', 'footprint'))
+            api.check_cancelled()
+            report = check_footprint(component)
+            log_event('INFO' if report.passed else 'WARNING', 'footprint.preview_check_completed',
+                      family=report.family, pads=report.pad_count, pins=report.pin_count,
+                      errors=report.errors, warnings=report.warnings,
+                      codes=[finding.code for finding in report.findings if finding.severity != 'info'])
+            self.loaded.emit(self.part, report.to_dict(), '')
+        except Cancelled:
+            log_event('INFO', 'footprint.check_cancelled')
+        except Exception as exc:
+            if not self.cancelled.is_set():
+                record_error(exc, 'footprint.check_failed')
+                self.loaded.emit(self.part, None, str(exc))
+
+
+class AIReviewWorker(QThread):
+    completed = Signal(str, str, str)
+
+    def __init__(self, part, preferences, messages, parent=None):
+        super().__init__(parent)
+        self.part, self.preferences, self.messages = part, preferences, messages
+        self.log_context = new_context(feature='ai_review', part=safe_part(part))
+
+    @contextual
+    def run(self):
+        try:
+            text = ai_chat(self.preferences, self.messages, max_tokens=1200, timeout=90)
+        except AIServiceError as exc:
+            kind = getattr(exc, 'service_kind', '')
+            log_event('WARNING', 'ai.review_failed', code=getattr(exc, 'ai_code', 'ai_error'),
+                      service=kind, model=self.preferences.ai_model)
+            self.completed.emit(self.part, '', str(exc))
+        except Exception as exc:
+            record_error(exc, 'ai.review_failed_unexpected')
+            self.completed.emit(self.part, '', str(ui_text('AI 复核失败：') + type(exc).__name__))
+        else:
+            log_event('INFO', 'ai.review_completed', model=self.preferences.ai_model, chars=len(text))
+            self.completed.emit(self.part, text, '')
+
+
 class ModelPreviewWorker(QThread):
     loaded = Signal(str, int, object)
     failed = Signal(str, int, str)
@@ -366,6 +427,10 @@ class MainWindow(FramelessMainWindow):
         self.library_cache = OrderedDict()
         self.library_worker = None
         self.library_pending = None
+        self.footprint_cache = OrderedDict()
+        self.footprint_worker = None
+        self.footprint_pending = None
+        self.ai_review_worker = None
         self.pdf_worker = None
         self.pdf_pending = None
         self.pdf_revision = 0
@@ -937,6 +1002,22 @@ class MainWindow(FramelessMainWindow):
         self.preview_legend.setToolTip(str(ui_text('顶层焊盘：红色；底层焊盘：蓝色；丝印：黄色；多层：灰色')))
         self.preview_legend.setVisible(self.preview_mode == 'footprint')
         options_layout.addWidget(self.preview_legend, 0, Qt.AlignVCenter)
+        self.footprint_check_row = QWidget()
+        check_row = QHBoxLayout(self.footprint_check_row)
+        check_row.setContentsMargins(0, 0, 0, 0)
+        check_row.setSpacing(8)
+        self.footprint_check_label = QLabel('')
+        self.footprint_check_label.setObjectName('footprintCheck')
+        self.footprint_check_label.setWordWrap(False)
+        self.footprint_check_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        check_row.addWidget(self.footprint_check_label, 1)
+        self.ai_review_button = QPushButton(ui_text('AI 复核'))
+        self.ai_review_button.setAutoDefault(False)
+        self.ai_review_button.clicked.connect(self.start_ai_review)
+        self.ai_review_button.hide()
+        check_row.addWidget(self.ai_review_button)
+        self.footprint_check_row.setVisible(self.preview_mode == 'footprint')
+        options_layout.addWidget(self.footprint_check_row, 0, Qt.AlignVCenter)
         preview_header_layout.addWidget(self.preview_options)
         self.preview_caption = label('', 'muted')
         self.preview_caption.setWordWrap(False)
@@ -1131,7 +1212,7 @@ class MainWindow(FramelessMainWindow):
         # Migrate removed library/WRL-only selections to the default model format.
         if not self.selected_formats():
             self.step_box.setChecked(True)
-        self.preferences = Preferences.from_mapping(settings)
+        self.preferences = preferences_from_stored(settings)
         set_preferences(self.preferences)
         set_log_level(self.preferences.log_level)
         set_language(self.preferences.language)
@@ -1167,7 +1248,7 @@ class MainWindow(FramelessMainWindow):
                 'symbol_style': self.symbol_style_box.currentData(),
                 'welcome_about_seen': self.welcome_about_seen is True,
                 **self.export_targets,
-                **preferences.to_mapping()})
+                **stored_mapping(preferences)})
             return True
         except OSError as exc:
             record_error(exc, 'settings.save_failed', level='WARNING')
@@ -1183,6 +1264,8 @@ class MainWindow(FramelessMainWindow):
         set_log_level(preferences.log_level)
         set_language(preferences.language)
         theme_manager().apply(preferences)
+        if self.preview_mode == 'footprint' and self.current_preview:
+            self.update_footprint_check_ui(self.current_preview)
         if region_changed:
             if self.favorites_dialog is not None:
                 dialog, self.favorites_dialog = self.favorites_dialog, None
@@ -1194,7 +1277,7 @@ class MainWindow(FramelessMainWindow):
                 self.product_preview.select(self.current_preview)
             self.refresh_store_account()
             self.store_activity_finished()
-        log_event('INFO', 'settings.saved', **preferences.to_mapping())
+        log_event('INFO', 'settings.saved', **diagnostic_mapping(preferences))
         return True
 
     def refresh_theme_toggle(self):
@@ -1309,7 +1392,7 @@ class MainWindow(FramelessMainWindow):
         self.welcome_about_seen = True
         self.save_settings()
         log_event('INFO', 'navigation.welcome_about_shown')
-        self.open_settings(initial_section=3)
+        self.open_settings(initial_section=4)
 
     def input_changed(self):
         self.update_start_button()
@@ -1700,9 +1783,12 @@ class MainWindow(FramelessMainWindow):
         self.current_preview = self.current_3d = ''
         self.web_revision += 1
         self.model_pending = self.library_pending = self.pdf_pending = None
-        for worker in (self.model_worker, self.library_worker, self.pdf_worker):
+        self.footprint_pending = None
+        for worker in (self.model_worker, self.library_worker, self.pdf_worker, self.footprint_worker):
             if worker:
                 worker.cancelled.set()
+        self.footprint_check_label.clear()
+        self.ai_review_button.hide()
         self.pdf_preview.clear()
         self.web_model, self.web_error = None, ''
         self.web_state = ('empty', '')
@@ -2174,6 +2260,8 @@ class MainWindow(FramelessMainWindow):
         item.setForeground(QColor(theme_manager().tokens[role]))
         if result.model_diagnostics and any(d.get('severity') == 'warning' for d in result.model_diagnostics):
             item.setForeground(QColor(theme_manager().tokens['warning']))
+        if isinstance(result.footprint_report, dict) and (result.footprint_report.get('errors') or result.footprint_report.get('warnings')):
+            item.setForeground(QColor(theme_manager().tokens['warning']))
         info = self.component_info.get(result.part, {})
         title = result.title or info.get('title', '')
         model = result.model or info.get('model', '')
@@ -2224,6 +2312,16 @@ class MainWindow(FramelessMainWindow):
                 ui_message('本批 {0} 个元件需要核对 3D 模型，具体原因见器件结果。', len(affected)),
                 severity='warning', actions=((ui_text('复制元件编号'), lambda: QApplication.clipboard().setText(numbers)),
                                             (ui_text('复制详情'), lambda: QApplication.clipboard().setText(details))), details=details)
+        flagged_footprints = [r for r in results if isinstance(r.footprint_report, dict)
+                              and (r.footprint_report.get('errors') or r.footprint_report.get('warnings'))]
+        if flagged_footprints:
+            details = '\n'.join(r.part + ' · ' + str(r.footprint_report.get('summary', '')) for r in flagged_footprints)
+            numbers = '\n'.join(r.part for r in flagged_footprints)
+            self._footprint_toast = notify(self, ui_text('封装检查提醒'),
+                ui_message('本批 {0} 个元件的封装检查发现需要核对的项目，已在器件结果中标出。', len(flagged_footprints)),
+                severity='warning', actions=((ui_text('复制元件编号'), lambda value=numbers: QApplication.clipboard().setText(value)),
+                                            (ui_text('复制详情'), lambda value=details: QApplication.clipboard().setText(value))),
+                details=details)
         self.batch_done.emit()
 
     def worker_finished(self):
@@ -2298,6 +2396,7 @@ class MainWindow(FramelessMainWindow):
         self.preview_mode_buttons[mode].setChecked(True)
         self.fit_button.setVisible(mode != 'pdf')
         self.preview_legend.setVisible(mode == 'footprint')
+        self.footprint_check_row.setVisible(mode == 'footprint')
         self.symbol_unit_box.setVisible(mode == 'symbol' and self.symbol_unit_box.count() > 1)
         part = self.current_preview or self.selected_part()
         if part:
@@ -2307,6 +2406,7 @@ class MainWindow(FramelessMainWindow):
             self.preview_stack.setCurrentWidget(self.preview_empty)
             self.set_preview_caption('')
             self.on_preview_state('empty', '')
+            self.footprint_check_row.setVisible(False)
 
     @traced('preview.select', lambda self, part, *a, **kw: {'part': safe_part(part)})
     def show_preview(self, part, reload=False):
@@ -2536,6 +2636,9 @@ class MainWindow(FramelessMainWindow):
         self.preview_diagnostic_context = current_context()
         if reload:
             self.library_cache.pop(part, None)
+            self.footprint_cache.pop(part, None)
+        if self.preview_mode == 'footprint':
+            self.request_footprint_check(part)
         if part in self.library_cache:
             self.library_cache.move_to_end(part)
             self.display_library_preview(part, self.library_cache[part])
@@ -2607,6 +2710,7 @@ class MainWindow(FramelessMainWindow):
             view, label = self.symbol_view, ui_text('符号')
         else:
             self.symbol_unit_box.hide()
+            self.update_footprint_check_ui(part)
             document = preview.footprint
             view, label = self.footprint_view, ui_text('封装')
         self.set_preview_caption(part + ' · ' + label + (' · ' + document.name if document.name else ''))
@@ -2633,6 +2737,127 @@ class MainWindow(FramelessMainWindow):
                                      ui_text({'ad': 'AD 风格', 'kicad': 'KiCad 风格'}.get(view.document.symbol_style, '嘉立创风格')),
                                      view.document.count)
         self.on_preview_state(status, message)
+
+    def request_footprint_check(self, part):
+        if part in self.footprint_cache:
+            self.footprint_pending = None
+            self.update_footprint_check_ui(part)
+            return
+        self.footprint_pending = part
+        self.update_footprint_check_ui(part)
+        if self.footprint_worker is not None:
+            if self.footprint_worker.part != part:
+                self.footprint_worker.cancelled.set()
+            return
+        self.start_footprint_check(part)
+
+    def start_footprint_check(self, part):
+        with log_context(getattr(self, 'preview_diagnostic_context', {})):
+            worker = FootprintCheckWorker(part, self)
+        self.footprint_worker = worker
+        worker.loaded.connect(self.footprint_check_loaded)
+        worker.finished.connect(self.footprint_check_finished)
+        worker.start()
+
+    def footprint_check_loaded(self, part, report, error):
+        worker = self.footprint_worker
+        if worker is not None and worker.cancelled.is_set():
+            return
+        self.footprint_cache[part] = {'report': report, 'error': error}
+        self.footprint_cache.move_to_end(part)
+        while len(self.footprint_cache) > 32:
+            self.footprint_cache.popitem(last=False)
+        if self.preview_mode == 'footprint' and part == self.current_preview:
+            self.update_footprint_check_ui(part)
+
+    def footprint_check_finished(self):
+        worker, self.footprint_worker = self.footprint_worker, None
+        if worker:
+            worker.deleteLater()
+        pending, self.footprint_pending = self.footprint_pending, None
+        if self.close_when_finished:
+            return
+        if pending and self.preview_mode == 'footprint' and pending == self.current_preview:
+            if pending in self.footprint_cache:
+                self.update_footprint_check_ui(pending)
+            else:
+                self.start_footprint_check(pending)
+
+    def update_footprint_check_ui(self, part, loading=False):
+        if self.preview_mode != 'footprint' or not part:
+            self.footprint_check_row.setVisible(False)
+            self.ai_review_button.hide()
+            return
+        self.footprint_check_row.setVisible(True)
+        entry = self.footprint_cache.get(part)
+        report = entry.get('report') if entry else None
+        error = entry.get('error') if entry else ''
+        flagged = False
+        if entry is None:
+            text, state, tooltip = ui_text('正在检查封装几何与 IPC 规则…'), 'muted', ''
+        elif error or not report:
+            text = ui_message('封装检查暂不可用：{0}', error) if error else ui_text('封装检查暂不可用')
+            state, tooltip, flagged = 'muted', error, False
+        else:
+            text = report['summary']
+            flagged = bool(report.get('errors') or report.get('warnings'))
+            state = 'error' if report.get('errors') else 'warning' if report.get('warnings') else 'ok'
+            tooltip = '\n'.join(f['message'] for f in report.get('findings', [])) or text
+        self.footprint_check_label.setText(render(text))
+        self.footprint_check_label.setToolTip(render(tooltip) if tooltip else '')
+        self.footprint_check_label.setProperty('state', state)
+        self.footprint_check_label.style().unpolish(self.footprint_check_label)
+        self.footprint_check_label.style().polish(self.footprint_check_label)
+        configured = configuration_state()[0]
+        busy = self.ai_review_worker is not None
+        self.ai_review_button.setVisible(bool(report) and flagged)
+        self.ai_review_button.setEnabled(bool(report) and flagged and configured and not busy)
+        self.ai_review_button.setText(ui_text('AI 复核中…') if busy else ui_text('AI 复核'))
+        self.ai_review_button.setToolTip(
+            ui_text('使用已配置的 AI 服务解读封装检查结果') if configured
+            else ui_text('请先在「设置 → AI 服务」中配置接口地址、模型和 API Key'))
+
+    def start_ai_review(self):
+        if self.ai_review_worker is not None:
+            return
+        part = self.current_preview
+        entry = self.footprint_cache.get(part)
+        report = entry.get('report') if entry else None
+        if not report:
+            return
+        preferences = get_preferences()
+        if not configuration_state(preferences)[0]:
+            notify(self, ui_text('AI 服务'), ui_text('请先在「设置 → AI 服务」中配置接口地址、模型和 API Key。'), severity='warning')
+            return
+        info = self.component_info.get(part, {})
+        findings = report.get('findings', [])
+        context = {'part': part, 'title': str(info.get('title') or ''), 'model': str(info.get('model') or ''),
+                   'package': report.get('package', ''), 'summary': report.get('summary', ''),
+                   'ipc': report.get('ipc'),
+                   'findings': [f for f in findings if f.get('severity') != 'info'] or findings[:6]}
+        worker = AIReviewWorker(part, preferences, review_messages(part, context), self)
+        self.ai_review_worker = worker
+        worker.completed.connect(self.ai_review_completed)
+        worker.finished.connect(self.ai_review_finished)
+        log_event('INFO', 'ai.review_started', model=preferences.ai_model)
+        self.update_footprint_check_ui(part)
+        worker.start()
+
+    def ai_review_completed(self, part, text, error):
+        if error:
+            notify(self, ui_text('AI 复核'), ui_message('AI 复核失败：{0}', error), severity='error')
+            return
+        summary = ' '.join(text.split())
+        preview = summary if len(summary) <= 160 else summary[:160] + '…'
+        notify(self, ui_text('AI 封装复核建议'), preview, severity='info', details=text,
+               actions=((ui_text('复制建议'), lambda value=text: QApplication.clipboard().setText(value)),))
+
+    def ai_review_finished(self):
+        worker, self.ai_review_worker = self.ai_review_worker, None
+        if worker:
+            worker.deleteLater()
+        if not self.close_when_finished and self.preview_mode == 'footprint' and self.current_preview:
+            self.update_footprint_check_ui(self.current_preview)
 
     def update_symbol_style_controls(self):
         kicad = self.export_target_box.currentData() == 'kicad'
@@ -2790,7 +3015,8 @@ class MainWindow(FramelessMainWindow):
         if preview_jobs is not None and preview_jobs.workers:
             active = True
             lines.append(ui_text('元件预览资源仍在加载'))
-        workers = [worker for worker in (self.info_worker, self.model_worker, self.library_worker, self.pdf_worker)
+        workers = [worker for worker in (self.info_worker, self.model_worker, self.library_worker, self.pdf_worker,
+                                         self.footprint_worker, self.ai_review_worker)
                    if worker is not None and worker.isRunning()]
         if workers:
             active = True
@@ -2811,6 +3037,10 @@ class MainWindow(FramelessMainWindow):
         if log_worker is not None:
             active = True
             lines.append(ui_text('日志收集或诊断打包仍在进行'))
+        ai_worker = getattr(self.settings_dialog, 'ai_worker', None) if self.settings_dialog is not None else None
+        if ai_worker is not None:
+            active = True
+            lines.append(ui_text('AI 连接测试仍在进行'))
         return active, lines
 
     def ensure_tray(self):
@@ -2977,19 +3207,28 @@ class MainWindow(FramelessMainWindow):
         store_running = (self.favorites_dialog and self.favorites_dialog.has_jobs()) or any(d.has_jobs() for d in self.retired_stores)
         update_worker = self.update_dialog.worker if self.update_dialog else None
         log_worker = self.settings_dialog.worker if self.settings_dialog else None
-        if self.product_preview.jobs.workers or store_running or update_worker is not None or log_worker is not None or self.model_worker is not None or self.library_worker is not None or self.pdf_worker is not None or self.info_worker is not None or self.worker and self.worker.isRunning():
+        ai_test_worker = getattr(self.settings_dialog, 'ai_worker', None) if self.settings_dialog else None
+        if (self.product_preview.jobs.workers or store_running or update_worker is not None or log_worker is not None
+                or ai_test_worker is not None or self.model_worker is not None or self.library_worker is not None
+                or self.pdf_worker is not None or self.info_worker is not None or self.footprint_worker is not None
+                or self.ai_review_worker is not None or self.worker and self.worker.isRunning()):
             if update_worker is not None and not self.close_when_finished:
                 self.update_dialog.closing = True
                 update_worker.cancelled.set()
                 update_worker.finished.connect(self.close)
             if log_worker is not None and not self.close_when_finished:
                 log_worker.finished.connect(self.close)
+            if ai_test_worker is not None and not self.close_when_finished:
+                ai_test_worker.finished.connect(self.close)
+            if self.ai_review_worker is not None and not self.close_when_finished:
+                self.ai_review_worker.finished.connect(self.close)
             self.close_when_finished = True
             self.info_pending = None
             self.library_pending = None
             self.model_pending = None
             self.pdf_pending = None
-            for worker in (self.info_worker, self.library_worker, self.model_worker, self.pdf_worker):
+            self.footprint_pending = None
+            for worker in (self.info_worker, self.library_worker, self.model_worker, self.pdf_worker, self.footprint_worker):
                 if worker is not None:
                     worker.cancelled.set()
             self.setEnabled(False)
