@@ -1,7 +1,7 @@
 """Stable release validation and ordering, shared with the standalone test launcher."""
 import re
 
-APP_NAME = 'LCSC3D NaT Yu'
+APP_NAME = 'LC-Lib Conversion Tools'
 
 
 class UpdateError(Exception):

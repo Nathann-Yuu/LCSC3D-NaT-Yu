@@ -249,8 +249,8 @@ class KiCadTests(unittest.TestCase):
         options = backend.Options(root, FORMATS, kicad_merge=True, bind_3d_models=False)
         rows = backend.download_batch(['C23922','C8734'], options, api=self.api)
         self.assertTrue(all(r.status == '成功' for r in rows))
-        old = list((root/'LCSC3D.pretty').glob('*.kicad_mod'))
-        stale = root/'LCSC3D.pretty/unused/old.kicad_mod'
+        old = list((root/'LC-Lib Conversion Tools.pretty').glob('*.kicad_mod'))
+        stale = root/'LC-Lib Conversion Tools.pretty/unused/old.kicad_mod'
         stale.parent.mkdir()
         stale.write_bytes(b'old member')
         unrelated = root/'Other.pretty/keep.kicad_mod'
@@ -258,12 +258,12 @@ class KiCadTests(unittest.TestCase):
         unrelated.write_bytes(b'other library')
         again = backend.download_part('C5879483', options, self.api)
         self.assertEqual(again.status, '成功', again.message)
-        symbols = children(sexpr((root/'LCSC3D.kicad_sym').read_bytes()), 'symbol')
+        symbols = children(sexpr((root/'LC-Lib Conversion Tools.kicad_sym').read_bytes()), 'symbol')
         self.assertEqual(len(symbols),1)
         self.assertEqual({p[1]:p[2] for p in children(symbols[0],'property')}['SupplierPart'], 'C5879483')
         self.assertFalse(any(p.exists() for p in old))
         self.assertFalse(stale.parent.exists())
-        self.assertEqual(len(list((root/'LCSC3D.pretty').iterdir())),1)
+        self.assertEqual(len(list((root/'LC-Lib Conversion Tools.pretty').iterdir())),1)
         self.assertEqual(unrelated.read_bytes(),b'other library')
 
     def test_via_footprints_export_merge_reuse_and_ad_append_without_losing_holes(self):

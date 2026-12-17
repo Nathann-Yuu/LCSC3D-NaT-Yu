@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title description">
-<title id="title">LCSC3D icon</title>
-<desc id="description">A white isometric chip cube with six leads on a rounded blue tile. Blue for LCSC3D, cube for 3D preview, leads for electronic components. Transparent background, scalable vector paths.</desc>
+<title id="title">LC-Lib Conversion Tools icon</title>
+<desc id="description">A white isometric chip cube with six leads on a rounded blue tile. Blue for LC-Lib Conversion Tools, cube for 3D preview, leads for electronic components. Transparent background, scalable vector paths.</desc>
 <defs>
   <linearGradient id="tile" x1="72" y1="40" x2="448" y2="484" gradientUnits="userSpaceOnUse">
     <stop offset="0" stop-color="#1D8DFF"/>

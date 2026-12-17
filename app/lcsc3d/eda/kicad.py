@@ -400,7 +400,7 @@ def footprint_definition(component, name, check=lambda: None, *, model_assets=No
             rotation = [[float(model.transform[i*4+j])/float(model.scale[j]) for j in range(3)] for i in range(3)]
             angles = euler_xyz(rotation)
             filename = model.asset_id + '.step'
-            path = ('kicad-embed://' if model_mode == 'embedded' else 'LCSC3D.3dshapes/') + filename
+            path = ('kicad-embed://' if model_mode == 'embedded' else 'LC-Lib Conversion Tools.3dshapes/') + filename
             result.append(f'(model {q(path)} (offset (xyz {" ".join(n(model.transform[i*4+3]) for i in range(3))})) '
                           f'(scale (xyz {" ".join(model_number(v) for v in model.scale)})) '
                           f'(rotate (xyz {" ".join(n(-v) for v in angles)})))')
@@ -489,7 +489,7 @@ def build_library(components, requested, name, check=lambda: None, *, electrical
             footprint_names[component.part] = PurePosixPath(library).name + ':' + target
             if model_assets is not None and model_mode == 'external':
                 for model,asset,raw in resolved_models(component,model_assets):
-                    path = library + '.pretty/LCSC3D.3dshapes/' + model.asset_id + '.step'
+                    path = library + '.pretty/LC-Lib Conversion Tools.3dshapes/' + model.asset_id + '.step'
                     index = next((i for i,a in enumerate(artifacts) if a.path == path),None)
                     if index is None:
                         artifacts.append(Artifact(path,raw,'KICAD_MODEL',(component.part,)))

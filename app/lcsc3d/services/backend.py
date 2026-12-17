@@ -493,8 +493,8 @@ class Options:
     formats: tuple[str, ...] = ('STEP',)
     merge_schlib: bool = False
     merge_pcblib: bool = False
-    schlib_name: str = 'LCSC3D'
-    pcblib_name: str = 'LCSC3D'
+    schlib_name: str = 'LC-Lib Conversion Tools'
+    pcblib_name: str = 'LC-Lib Conversion Tools'
     keep_schlib: bool = False
     keep_pcblib: bool = False
     schlib_target: str = ''
@@ -511,7 +511,7 @@ class Options:
     individual_directory: str = ''
     symbol_style: str = 'jlc'
     kicad_merge: bool = False
-    kicad_library_name: str = 'LCSC3D'
+    kicad_library_name: str = 'LC-Lib Conversion Tools'
     kicad_merge_symbols: bool | None = None
     kicad_merge_footprints: bool | None = None
     kicad_electrical_policy: str = 'source'

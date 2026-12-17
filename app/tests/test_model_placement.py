@@ -511,7 +511,7 @@ class ModelPlacementTests(unittest.TestCase):
         model = next(Path(p) for a,p in written if a.format=='KICAD_MODEL')
         footprint = next(Path(p) for a,p in written if a.format=='KICAD_FOOTPRINT')
         self.assertEqual(model.read_bytes(),self.step)
-        self.assertIn('LCSC3D.3dshapes/'+model.name,footprint.read_text('utf-8'))
+        self.assertIn('LC-Lib Conversion Tools.3dshapes/'+model.name,footprint.read_text('utf-8'))
         self.assertIn('(version 20240108)',footprint.read_text('utf-8'))
         self.assertEqual(model.parent.parent,footprint.parent)
 

@@ -1,6 +1,6 @@
-# LCSC3D NaT Yu 使用说明
+# LC-Lib Conversion Tools 使用说明
 
-LCSC3D NaT Yu 是面向硬件开发与 PCB 设计的 Windows 便携工具：从立创商城或 C 编号获取元件，预览 3D 模型、符号、封装、商品图片和数据手册，并批量导出带 3D 模型的 Altium Designer / KiCad 元件库及 STEP / OBJ / PDF 文件。程序和数据保存在 `%LOCALAPPDATA%\LCSC3D\`，用户选择的导出目录单独设置。
+LC-Lib Conversion Tools 是面向硬件开发与 PCB 设计的 Windows 便携工具：从立创商城或 C 编号获取元件，预览 3D 模型、符号、封装、商品图片和数据手册，并批量导出带 3D 模型的 Altium Designer / KiCad 元件库及 STEP / OBJ / PDF 文件。程序和数据保存在 `%LOCALAPPDATA%\LCSC3D\`，用户选择的导出目录单独设置。
 
 ## 本分支优化升级
 

@@ -61,12 +61,12 @@ from lcsc3d.eda.eda_ir import Pin
 from lcsc3d.eda.kicad import pin_electrical_type
 assert schematic((root/'ad-layout/lcsc3d_v2_3_0_hb.SchLib').read_bytes())[0]['COMPCOUNT'] == '12'
 assert schematic((root/'ad-replace/lcsc3d_v2_3_0_hb.SchLib').read_bytes())[0]['COMPCOUNT'] == '1'
-assert len(children(sexpr((root/'replace/LCSC3D.kicad_sym').read_bytes()),'symbol')) == 1
+assert len(children(sexpr((root/'replace/LC-Lib Conversion Tools.kicad_sym').read_bytes()),'symbol')) == 1
 via_ad = pcb((root/'via-ad/lcsc3d_v2_3_0_hb.PcbLib').read_bytes())
 assert len(via_ad[1]) == 9 and sum(kind==3 for kind,_ in via_ad[2]) == 4
 import struct
 assert all(struct.unpack_from('<iiBB',data,21)==(240000,120000,1,32) for kind,data in via_ad[2] if kind==3)
-via_fp = next((root/'via-kicad/LCSC3D.pretty').glob('*.kicad_mod'))
+via_fp = next((root/'via-kicad/LC-Lib Conversion Tools.pretty').glob('*.kicad_mod'))
 via_pads = children(sexpr(via_fp.read_bytes()),'pad')
 assert len(via_pads)==13 and sum(p[2]=='thru_hole' for p in via_pads)==4
 report['via_geometry_verified'] = True
@@ -92,7 +92,7 @@ for name, symbols, footprints in (('combined', 1, 1), ('merge-symbols', 1, 2), (
     assert len(list((root / name).rglob('*.kicad_sym'))) == symbols
     assert len(list((root / name).rglob('*.pretty'))) == footprints
 if args.cli:
-    for kind, target in (('sym', root / 'combined/LCSC3D.kicad_sym'), ('fp', root / 'combined/LCSC3D.pretty')):
+    for kind, target in (('sym', root / 'combined/LC-Lib Conversion Tools.kicad_sym'), ('fp', root / 'combined/LC-Lib Conversion Tools.pretty')):
         (root / ('native-' + kind)).mkdir(exist_ok=True)
         command = [str(args.cli.resolve()), kind, 'export', 'svg', '--output', str(root / ('native-' + kind)), str(target)]
         result = subprocess.run(command, env=env, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
@@ -103,7 +103,7 @@ if args.cli:
     assert len(list((root / 'native-sym').glob('*.svg'))) == expected_units
     assert len(list((root / 'native-fp').glob('*.svg'))) == 1
     for case in ('append', 'append-repeat', 'append-copies', 'append-project'):
-        stem = '测试工程' if case == 'append-project' else 'LCSC3D'
+        stem = '测试工程' if case == 'append-project' else 'LC-Lib Conversion Tools'
         for kind, target in (('sym', root / case / (stem + '.kicad_sym')),
                              ('fp', root / case / (stem + '.pretty'))):
             output = root / ('native-' + case + '-' + kind)

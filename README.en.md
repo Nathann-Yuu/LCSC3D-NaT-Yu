@@ -1,13 +1,13 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="app/assets/branding/lcsc3d-logo-dark.svg">
-    <img src="app/assets/branding/lcsc3d-logo.svg" width="360" alt="LCSC3D">
+    <source media="(prefers-color-scheme: dark)" srcset="app/assets/branding/lc-lib-logo-dark.svg">
+    <img src="app/assets/branding/lc-lib-logo.svg" width="360" alt="LC-Lib Conversion Tools">
   </picture>
 </p>
 
 [简体中文](README.md) | **English**
 
-# LCSC3D NaT Yu
+# LC-Lib Conversion Tools
 
 **Design By Insight, Not Hindsight**
 
@@ -24,14 +24,13 @@ Run `LCSC3D.exe` directly; no Python installation or target EDA installation is 
 
 > This project is maintained from [LCSC3D](https://github.com/Travelerrrrrr/LCSC3D) by [@Travelerrrrrr](https://github.com/Travelerrrrrr) and is an unofficial fork, not an official release by the original author. Upstream copyright remains with the original author and contributors; this fork follows [AGPL-3.0-or-later](LICENSE), retains upstream notices and [third-party notices](app/licenses/THIRD-PARTY.md), and provides modifications under the same license.
 
-## Brand mark update
+## Brand mark
 
-To communicate the product's positioning more directly on the taskbar, desktop shortcut and in-app UI, the previous extruded letter-L mark has been replaced with a new "chip cube" mark.
+The software is named **LC-Lib Conversion Tools** and uses the "chip cube" mark.
 
-- **Purpose**: the old mark mainly conveyed the LCSC initial and a sense of depth, but did not directly express the part library, 3D preview and EDA export; the new mark immediately suggests electronic components and three-dimensional models.
-- **Composition**: the rounded blue tile stands for the LCSC part library, the white isometric cube represents 3D model preview, and the six leads on both sides symbolize electronic components and EDA export.
-- **Style**: it keeps the brand blue and dark title lettering, using vector gradients and facet shading to stay clear in light and dark themes and from 16 to 256 px, matching the redesigned interface.
-- **Scope**: the mark is used across the app and Windows EXE icon, title bar, sign-in page, Settings → About & Support, and both READMEs; the old extruded L mark is retired.
+- **Purpose**: make clear that this is a third-party part-library conversion and preview tool, so users do not mistake it for an official client of LCSC, JLCEDA / EasyEDA or any EDA vendor; the mark does not use third-party vendor names or logo graphics.
+- **Visual features**: a white isometric cube with facet shading sits on a rounded blue tile, with six leads on both sides symbolizing electronic components; the cube represents 3D model conversion and preview.
+- **Scope**: used across the app and Windows EXE icon, title bar, sign-in page, Settings → About & Support, and both READMEs; drawn with vector paths to stay clear in light and dark themes and from 16 to 256 px.
 
 ## Interface preview
 
@@ -57,6 +56,10 @@ To communicate the product's positioning more directly on the taskbar, desktop s
 - **Export and 3D**: Altium Designer `.SchLib` / `.PcbLib` and KiCad 8 / 9 / 10 symbol and footprint libraries with merge, append and project-library import; usable 2D footprints remain available when a 3D model is missing.
 - **Reliability and diagnostics**: network retries, task cancellation and stale-response filtering; log levels, diagnostic packaging and continued logging after clearing; settings, logs and caches live under `%LOCALAPPDATA%\LCSC3D\`.
 
+## Quick start
+
+Download and run `LCSC3D.exe` (Windows 10 / 11 x64). Downloads, the storefront and online previews require internet access; 3D preview requires a WebGL-capable graphics driver. See the [user guide (Chinese)](app/README.md) for usage and the [contribution guide](CONTRIBUTING.md) for source builds and release procedures.
+
 ## Sponsor and support
 
 <p align="center">
@@ -64,12 +67,8 @@ To communicate the product's positioning more directly on the taskbar, desktop s
   <br>
   <a href="app/assets/branding/sponsor-qr.png"><img src="docs/images/readme/button-sponsor-en.svg" height="32" alt="Buy the author some Tokens~"></a>
   <br>
-  <sub>Thank you for supporting LCSC3D! · Alipay / WeChat Pay<br>You may also sponsor and support the original author directly. Many thanks to the original author for their work: <a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
+  <sub>Thank you for supporting LC-Lib Conversion Tools! · Alipay / WeChat Pay<br>You may also sponsor and support the original author directly. Many thanks to the original author for their work: <a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
 </p>
-
-## Quick start
-
-Download and run `LCSC3D.exe` (Windows 10 / 11 x64). Downloads, the storefront and online previews require internet access; 3D preview requires a WebGL-capable graphics driver. See the [user guide (Chinese)](app/README.md) for usage and the [contribution guide](CONTRIBUTING.md) for source builds and release procedures.
 
 ## License and credits
 

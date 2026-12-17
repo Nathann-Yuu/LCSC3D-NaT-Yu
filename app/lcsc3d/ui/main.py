@@ -52,7 +52,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.7.4'
+VERSION = '2.7.5'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -318,7 +318,7 @@ class MainWindow(FramelessMainWindow):
     def __init__(self, settings_enabled=True, *, update_source=None):
         super().__init__()
         self.update_source = update_source
-        self.setWindowTitle(ui_text('LCSC3D NaT Yu（本地更新测试）') if update_source is not None else APP_NAME)
+        self.setWindowTitle(ui_text('LC-Lib Conversion Tools（本地更新测试）') if update_source is not None else APP_NAME)
         self.resize(1380, 880)
         available = self.screen().availableGeometry()
         # A minimum larger than the screen prevents Qt from honoring the
@@ -626,8 +626,8 @@ class MainWindow(FramelessMainWindow):
         self.kicad_footprint_box.setToolTip(ui_text('导出 KiCad .pretty 封装库，保留焊盘、钻孔与官方模型放置'))
         self.kicad_merge_symbol_box = QCheckBox(ui_text('合并符号库'))
         self.kicad_merge_footprint_box = QCheckBox(ui_text('合并封装库'))
-        self.kicad_symbol_name_input = QLineEdit('LCSC3D')
-        self.kicad_footprint_name_input = QLineEdit('LCSC3D')
+        self.kicad_symbol_name_input = QLineEdit('LC-Lib Conversion Tools')
+        self.kicad_footprint_name_input = QLineEdit('LC-Lib Conversion Tools')
         self.keep_kicad_symbol_box = QCheckBox(ui_text('独立导出器件'))
         self.keep_kicad_footprint_box = QCheckBox(ui_text('独立导出器件'))
         for box in (self.kicad_symbol_box, self.kicad_footprint_box):
@@ -715,8 +715,8 @@ class MainWindow(FramelessMainWindow):
 
         self.merge_schlib_box = QCheckBox(ui_text('合并 .SchLib'))
         self.merge_pcblib_box = QCheckBox(ui_text('合并 .PcbLib'))
-        self.schlib_name_input = QLineEdit('LCSC3D')
-        self.pcblib_name_input = QLineEdit('LCSC3D')
+        self.schlib_name_input = QLineEdit('LC-Lib Conversion Tools')
+        self.pcblib_name_input = QLineEdit('LC-Lib Conversion Tools')
         self.keep_schlib_box = QCheckBox(ui_text('独立导出器件'))
         self.keep_pcblib_box = QCheckBox(ui_text('独立导出器件'))
         self.merge_options = QWidget()
@@ -1083,7 +1083,7 @@ class MainWindow(FramelessMainWindow):
         for key, widget in (('kicad_symbol_name', self.kicad_symbol_name_input),
                             ('kicad_footprint_name', self.kicad_footprint_name_input)):
             value = settings.get(key, settings.get('kicad_library_name'))
-            widget.setText(value if isinstance(value, str) and value else 'LCSC3D')
+            widget.setText(value if isinstance(value, str) and value else 'LC-Lib Conversion Tools')
         self.keep_kicad_symbol_box.setChecked(settings.get('keep_kicad_symbols') is True)
         self.keep_kicad_footprint_box.setChecked(settings.get('keep_kicad_footprints') is True)
         self.kicad_lib_merge_box.blockSignals(True)
@@ -1112,7 +1112,7 @@ class MainWindow(FramelessMainWindow):
         self.kicad_lib_append_box.setChecked(settings.get('kicad_library_mode') == 'append')
         for key, widget in (('schlib_name', self.schlib_name_input), ('pcblib_name', self.pcblib_name_input)):
             value = settings.get(key)
-            widget.setText(value if isinstance(value, str) else 'LCSC3D')
+            widget.setText(value if isinstance(value, str) else 'LC-Lib Conversion Tools')
         mode = settings.get('library_mode')
         if mode not in ('individual', 'merge', 'append'):
             mode = 'append' if legacy_append else 'merge' if (
@@ -2939,7 +2939,7 @@ class MainWindow(FramelessMainWindow):
         log_event('INFO', 'window.close_requested', active=active, tasks=len(lines))
         self.close_overlay = CloseConfirmOverlay(
             self,
-            heading=ui_text('确定要退出 LCSC3D 吗？'),
+            heading=ui_text('确定要退出 LC-Lib Conversion Tools 吗？'),
             state_title=ui_text('有任务正在进行') if active else '',
             details=lines,
             note=note,

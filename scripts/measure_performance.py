@@ -32,7 +32,7 @@ def startup(executable, runs):
             if length and user32.IsWindowVisible(hwnd):
                 title = ctypes.create_unicode_buffer(length + 1)
                 user32.GetWindowTextW(hwnd, title, length + 1)
-                if title.value == 'LCSC3D NaT Yu':
+                if title.value == 'LC-Lib Conversion Tools':
                     pid = wintypes.DWORD()
                     user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
                     found[int(hwnd)] = pid.value
@@ -57,7 +57,7 @@ def startup(executable, runs):
                     break
                 time.sleep(0.025)
             if hwnd is None:
-                raise RuntimeError('No LCSC3D NaT Yu window appeared within 45 seconds')
+                raise RuntimeError('No LC-Lib Conversion Tools window appeared within 45 seconds')
             time.sleep(1)
             app_process = psutil.Process(pid)
             processes = [app_process, *app_process.children(recursive=True)]

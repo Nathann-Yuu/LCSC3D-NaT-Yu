@@ -243,9 +243,9 @@ def append_batch(results, entries, options, check, targets, target_errors, on_pr
                     from lcsc3d.models.model_export import resolved_models
                     for model, asset, raw in resolved_models(component, assets):
                         name = model.asset_id + '_' + hashlib.sha256(raw).hexdigest()[:16] + '.step'
-                        payload = payload.replace(q('LCSC3D.3dshapes/' + model.asset_id + '.step').encode(),
-                                                  q('LCSC3D.3dshapes/' + name).encode())
-                        model_path = footprint_target.path / 'LCSC3D.3dshapes' / name
+                        payload = payload.replace(q('LC-Lib Conversion Tools.3dshapes/' + model.asset_id + '.step').encode(),
+                                                  q('LC-Lib Conversion Tools.3dshapes/' + name).encode())
+                        model_path = footprint_target.path / 'LC-Lib Conversion Tools.3dshapes' / name
                         if model_path in originals and originals[model_path] != raw:
                             raise DownloadError('已有 3D 模型内容与资源名称不一致')
                         pending_models[model_path] = raw
@@ -344,7 +344,7 @@ def append_batch(results, entries, options, check, targets, target_errors, on_pr
         if options.keep_individual and done:
             try:
                 names = options.kicad_names()
-                artifacts, failures = build_library([component], {row.part: tuple(done)}, 'LCSC3D', check,
+                artifacts, failures = build_library([component], {row.part: tuple(done)}, 'LC-Lib Conversion Tools', check,
                     electrical_policy=options.kicad_electrical_policy, model_assets=assets if options.bind_3d_models else None,
                     model_mode=options.kicad_3d_mode,
                     symbol_libraries={row.part: names['KICAD_SYMBOL'] + '_' + row.part},

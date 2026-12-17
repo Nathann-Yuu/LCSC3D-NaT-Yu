@@ -40,7 +40,7 @@ def export_batch(results, entries, options, check, *, on_progress=None, append_t
                     on_progress(row.part, .85)
             model_assets = {key:payload for r in rows for key,payload in
                             (entries[r.part][2] if len(entries[r.part]) > 2 else {}).items()} if options.bind_3d_models else None
-            artifacts, errors = build_library([entries[r.part][0] for r in rows], formats, 'LCSC3D', check,
+            artifacts, errors = build_library([entries[r.part][0] for r in rows], formats, 'LC-Lib Conversion Tools', check,
                 electrical_policy=options.kicad_electrical_policy,
                 model_assets=model_assets, model_mode=options.kicad_3d_mode,
                 symbol_libraries=libraries(options.kicad_merge_symbols, 'KICAD_SYMBOL'),
@@ -52,7 +52,7 @@ def export_batch(results, entries, options, check, *, on_progress=None, append_t
                 references = {part: PurePosixPath(a.path).parent.stem + ':' + PurePosixPath(a.path).stem
                               for a in artifacts if a.format == 'KICAD_FOOTPRINT' for part in a.parts}
                 separate, failures = build_library([entries[r.part][0] for r in rows],
-                    {part: tuple(f for f in selected if f in keep) for part, selected in formats.items()}, 'LCSC3D', check,
+                    {part: tuple(f for f in selected if f in keep) for part, selected in formats.items()}, 'LC-Lib Conversion Tools', check,
                     electrical_policy=options.kicad_electrical_policy,
                     model_assets=model_assets, model_mode=options.kicad_3d_mode,
                     symbol_libraries=libraries(False, 'KICAD_SYMBOL'),

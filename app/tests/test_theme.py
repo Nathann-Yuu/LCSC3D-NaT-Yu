@@ -173,7 +173,7 @@ class AppearanceTests(unittest.TestCase):
         first = effective_font_family(DEFAULT_FONT_FAMILY)
         second = next(f for f in QFontDatabase.families() if f != first and not f.startswith('@'))
         button = QPushButton('Download')
-        label = QLabel('LCSC3D Aa 123')
+        label = QLabel('LC-Lib Aa 123')
         manager.apply(Preferences(font_family=first))
         manager.apply(Preferences(font_family=second))
         for widget in (button, label):

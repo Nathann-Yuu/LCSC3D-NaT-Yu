@@ -110,7 +110,7 @@ def start(window, destination):
         store = FavoritesDialog(window, client_factory=StoreClient, vault=False)
         store.selection_changed = lambda *_: None
         store.tabs.setCurrentIndex(1)
-        store.status.setText('LCSC3D UI verification · offline sample data')
+        store.status.setText('LC-Lib Conversion Tools UI verification · offline sample data')
         for part, title in (('C2040', 'RP2040'), ('C20197', '4D03WGJ0102T5E'), ('C163691', 'SMDRS1275-152N')):
             store.append_row(store.favorite_table, {'part': part, 'title': title, 'manufacturer': 'Sample', 'package': 'Sample'})
             store.append_row(store.search_table, {'part': part, 'title': title, 'manufacturer': 'Sample', 'package': 'Sample'})

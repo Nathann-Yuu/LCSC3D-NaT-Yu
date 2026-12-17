@@ -1,13 +1,13 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="app/assets/branding/lcsc3d-logo-dark.svg">
-    <img src="app/assets/branding/lcsc3d-logo.svg" width="360" alt="LCSC3D">
+    <source media="(prefers-color-scheme: dark)" srcset="app/assets/branding/lc-lib-logo-dark.svg">
+    <img src="app/assets/branding/lc-lib-logo.svg" width="360" alt="LC-Lib Conversion Tools">
   </picture>
 </p>
 
 **简体中文** | [English](README.en.md)
 
-# LCSC3D NaT Yu
+# LC-Lib Conversion Tools
 
 **Design By Insight, Not Hindsight**
 
@@ -24,14 +24,13 @@
 
 > 本项目基于原作者 [@Travelerrrrrr](https://github.com/Travelerrrrrr) 的 [LCSC3D](https://github.com/Travelerrrrrr/LCSC3D) 维护，是非官方分支而非原作者的官方发布。原项目版权归原作者及贡献者所有；本分支遵循 [AGPL-3.0-or-later](LICENSE)，保留上游版权与 [第三方声明](app/licenses/THIRD-PARTY.md)，修改部分同样按该许可证提供。
 
-## 品牌标识更新
+## 品牌标识
 
-为让图标在任务栏、桌面快捷方式和程序界面中更直观地传达产品定位，软件将原先仅由首字母 L 构成的立体标识，更新为「芯片立方体」新标识。
+软件名称为 **LC-Lib Conversion Tools**，使用「芯片立方体」标识。
 
-- **设计目的**：旧标识主要表达 LCSC 首字母与立体感，难以直接体现元件库、3D 预览和 EDA 导出等核心能力；新标识让用户看到图标的瞬间就能联想到电子元器件与三维模型。
-- **视觉构成**：蓝色圆角底座代表立创元件库，白色等距立方体对应 3D 模型预览，两侧六枚引脚象征电子元器件与 EDA 导出。
-- **视觉风格**：延续品牌蓝与深色标题字重，采用矢量渐变和分面明暗，在浅色、深色主题及 16–256 px 尺寸下保持清晰，并与重构后的界面风格一致。
-- **使用范围**：同步应用于程序与 Windows EXE 图标、窗口标题栏、登录页、设置页「关于与支持」及中英文 README；旧版立体 L 标识不再使用。
+- **设计目的**：明确这是一款第三方的元件库转换与预览工具，避免用户误认为本项目是立创商城、JLCEDA / EasyEDA 或任一 EDA 厂商的官方客户端，也不在标识中使用第三方厂商名称或商标图形。
+- **视觉特征**：蓝色圆角底座上放置白色等距立方体与分面明暗，两侧六枚引脚象征电子元器件，立方体对应三维模型转换与预览。
+- **使用范围**：应用于程序与 Windows EXE 图标、窗口标题栏、登录页、设置页「关于与支持」及中英文 README，采用矢量路径绘制，在浅色、深色主题及 16–256 px 尺寸下保持清晰。
 
 ## 界面预览
 
@@ -57,6 +56,10 @@
 - **导出与 3D**：支持 Altium Designer `.SchLib` / `.PcbLib` 与 KiCad 8 / 9 / 10 符号库、封装库，支持合并、追加及工程库导入；缺少模型时仍导出可用的二维封装。
 - **稳定与诊断**：网络重试、任务取消与旧响应过滤；日志等级调整、诊断打包与清除后继续记录；配置、日志与缓存统一位于 `%LOCALAPPDATA%\LCSC3D\`。
 
+## 快速开始
+
+下载并运行 `LCSC3D.exe`（Windows 10 / 11 x64）。下载、商城与在线预览需要联网，3D 预览需要支持 WebGL 的显卡驱动。详细操作见 [使用说明](app/README.md)，源码运行、构建与发布流程见 [贡献指南](CONTRIBUTING.md)。
+
 ## 赞助与支持
 
 <p align="center">
@@ -64,12 +67,8 @@
   <br>
   <a href="app/assets/branding/sponsor-qr.png"><img src="docs/images/readme/button-sponsor.svg" height="32" alt="帮作者喂点Token~"></a>
   <br>
-  <sub>感谢你支持 LCSC3D 的开发与维护！ · 支付宝 / 微信<br>您也可以选择直接赞助和支持原作者，在此再次感谢原作者的付出：<a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
+  <sub>感谢你支持 LC-Lib Conversion Tools 的开发与维护！ · 支付宝 / 微信<br>您也可以选择直接赞助和支持原作者，在此再次感谢原作者的付出：<a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
 </p>
-
-## 快速开始
-
-下载并运行 `LCSC3D.exe`（Windows 10 / 11 x64）。下载、商城与在线预览需要联网，3D 预览需要支持 WebGL 的显卡驱动。详细操作见 [使用说明](app/README.md)，源码运行、构建与发布流程见 [贡献指南](CONTRIBUTING.md)。
 
 ## 来源与许可
 

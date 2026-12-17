@@ -5,7 +5,7 @@ workspace = Path(__file__).resolve().parent.parent
 root = workspace / 'app'
 assets = root / 'assets'
 assets.mkdir(exist_ok=True)
-for source, destination in (('lcsc3d-icon.png', 'app.png'), ('lcsc3d.ico', 'app.ico')):
+for source, destination in (('lc-lib-icon.png', 'app.png'), ('lc-lib.ico', 'app.ico')):
     shutil.copyfile(assets / 'branding' / source, assets / destination)
 licenses=root/'licenses'
 licenses.mkdir(exist_ok=True)

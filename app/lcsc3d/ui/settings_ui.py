@@ -70,7 +70,7 @@ class SponsorQrPopup(AnchoredPanel):
         self.image.setObjectName('sponsorQrImage')
         self.image.setAlignment(Qt.AlignCenter)
         self.image.setFixedSize(self.IMAGE_WIDTH, self.IMAGE_HEIGHT)
-        self.caption = QLabel(ui_text('感谢你支持 LCSC3D 的开发与维护！'))
+        self.caption = QLabel(ui_text('感谢你支持 LC-Lib Conversion Tools 的开发与维护！'))
         self.caption.setObjectName('muted')
         self.caption.setAlignment(Qt.AlignCenter)
         self.caption.setWordWrap(True)
@@ -665,7 +665,7 @@ class SettingsDialog(QDialog):
         selected_family = self.font_combo.currentData() or DEFAULT_FONT_FAMILY
         font = ui_font(effective_font_family(selected_family), self.font_size_spin.value())
         self.color_preview.setFont(font)
-        text = ui_text('配色与字体预览 · ') + 'LCSC3D Aa 123 · ' + value.upper()
+        text = ui_text('配色与字体预览 · ') + 'LC-Lib Aa 123 · ' + value.upper()
         self.color_preview.setText(text)
         natural = self.color_preview.fontMetrics().horizontalAdvance(text) + 28
         self.color_preview.setMinimumWidth(min(520, max(280, natural)))
@@ -813,7 +813,7 @@ class SettingsDialog(QDialog):
             result = clear_logs()
             if result['failures']:
                 severity = 'warning'
-                self.status.setText(ui_message('已清除 {0} 个日志文件；{1} 个文件被占用或无法清除，请关闭其他 LCSC3D 后重试。', len(result["cleared"]), len(result["failures"])))
+                self.status.setText(ui_message('已清除 {0} 个日志文件；{1} 个文件被占用或无法清除，请关闭其他 LC-Lib Conversion Tools 后重试。', len(result["cleared"]), len(result["failures"])))
             else:
                 self.status.setText(ui_text('日志已清除，后续操作会继续记录。已打包的 ZIP 保留。'))
         except OSError as exc:

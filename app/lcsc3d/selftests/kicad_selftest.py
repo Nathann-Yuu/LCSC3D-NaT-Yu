@@ -152,8 +152,8 @@ def start(window, folder):
                 window.kicad_merge_footprint_box.setChecked(footprints)
                 window.kicad_electrical_box.setCurrentIndex(window.kicad_electrical_box.findData(
                     'input' if name == 'merge-symbols' else 'source'))
-                window.kicad_symbol_name_input.setText('Symbols' if name == 'copies' else 'LCSC3D')
-                window.kicad_footprint_name_input.setText('Pads' if name == 'copies' else 'LCSC3D')
+                window.kicad_symbol_name_input.setText('Symbols' if name == 'copies' else 'LC-Lib Conversion Tools')
+                window.kicad_footprint_name_input.setText('Pads' if name == 'copies' else 'LC-Lib Conversion Tools')
                 window.keep_kicad_symbol_box.setChecked(name == 'copies')
                 window.keep_kicad_footprint_box.setChecked(name == 'copies')
                 if appending:
@@ -161,8 +161,8 @@ def start(window, folder):
                     window.kicad_export_targets = {**dict.fromkeys(KICAD_APPEND_TEXT_KEYS, ''),
                         'project_path': str(project), 'keep_individual': name == 'append-copies'}
                     if name != 'append-project':
-                        window.kicad_export_targets.update(kicad_symbol_target=str(output / 'LCSC3D.kicad_sym'),
-                                                          kicad_footprint_target=str(output / 'LCSC3D.pretty'))
+                        window.kicad_export_targets.update(kicad_symbol_target=str(output / 'LC-Lib Conversion Tools.kicad_sym'),
+                                                          kicad_footprint_target=str(output / 'LC-Lib Conversion Tools.pretty'))
                     window.kicad_lib_append_box.setChecked(True)
                     assert not window.path_input.isEnabled() and not window.browse_button.isEnabled()
                     assert not window.append_options.isHidden() and window.kicad_merge_options.isHidden()
@@ -274,7 +274,7 @@ def start(window, folder):
                     from lcsc3d.eda.kicad_sexpr import Document
                     output = state['output']
                     project_only = state['name'] == 'append-project'
-                    stem = '测试工程' if project_only else 'LCSC3D'
+                    stem = '测试工程' if project_only else 'LC-Lib Conversion Tools'
                     document = Document((output / (stem + '.kicad_sym')).read_bytes())
                     assert len(document.root.children('symbol')) == (2 if project_only else 4)
                     assert len(list((output / (stem + '.pretty')).glob('*.kicad_mod'))) == (2 if project_only else 3)
