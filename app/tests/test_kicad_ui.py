@@ -167,9 +167,10 @@ class KiCadUiTests(unittest.TestCase):
         self.assertTrue(w.kicad_symbol_box.isEnabled())
         self.assertEqual(w.selected_formats(), ('KICAD_SYMBOL',))
         self.assertFalse(w.export_options().append_mode)
-        self.assertTrue(w.ad_format_options.isHidden())
+        self.assertTrue(w.ad_options_page.isHidden())
+        self.assertIs(w.target_options_stack.currentWidget(), w.kicad_options_page)
         self.assertTrue(w.append_options.isHidden())
-        self.assertFalse(w.kicad_options.isHidden())
+        self.assertFalse(w.kicad_options_page.isHidden())
         self.assertTrue(w.path_input.isEnabled())
         w.kicad_lib_merge_box.setChecked(True)
         self.assertTrue(w.save_settings())
@@ -179,7 +180,8 @@ class KiCadUiTests(unittest.TestCase):
         w.export_target_box.setCurrentIndex(w.export_target_box.findData('ad'))
         self.assertTrue(w.lib_append_box.isChecked())
         self.assertEqual(w.selected_formats(), ('SCHLIB',))
-        self.assertTrue(w.kicad_options.isHidden())
+        self.assertTrue(w.kicad_options_page.isHidden())
+        self.assertIs(w.target_options_stack.currentWidget(), w.ad_options_page)
         self.assertFalse(w.append_options.isHidden())
 
     def test_legacy_combined_switch_migrates_to_both_merge_options(self):

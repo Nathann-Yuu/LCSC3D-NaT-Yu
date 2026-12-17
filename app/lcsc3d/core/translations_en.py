@@ -1285,5 +1285,12 @@ ENGLISH.update({
     "你是资深 PCB 封装审核工程师。软件已给出确定性的封装几何检查与 IPC-7351 标称比对结果。请用简体中文简洁说明：每项提醒可能导致的焊接或装配风险，以及应按原厂数据手册核对的尺寸或引脚项。不要编造数据手册中未提供的内容，不要重复罗列原始检查数据，不要输出与封装核对无关的内容。": "You are a senior PCB footprint review engineer. The software has produced deterministic footprint geometry checks and IPC-7351 nominal comparisons. In concise Simplified Chinese, explain the soldering or assembly risk behind each warning and the dimensions or pins to verify in the manufacturer datasheet. Do not invent datasheet content, do not repeat the raw check data, and stay on footprint verification.",
     "封装检查与 AI 服务": "Footprint check & AI service",
     "封装预览与导出时会自动执行确定性几何检查：符号引脚与焊盘编号一致性、焊盘重叠、钻孔与孔环、槽孔、多层焊盘、异常范围与丝印提示。<br>两脚贴片阻容感按 IPC-7351 标称密度（B）参考焊盘比对焊盘间距、长宽，偏离会分级提醒；原厂数据手册推荐焊盘优先于 IPC 参考值。<br>可在「设置 → AI 服务」配置 OpenAI 兼容或 Anthropic 兼容接口、模型、API Key 与思考等级，并在封装预览中对提醒项执行「AI 复核」；密钥加密保存，不写入日志与诊断包。": "Deterministic geometry checks run automatically in the footprint preview and during export: symbol pin vs. pad numbers, pad overlap, drill and annular ring, slots, multi-layer pads, abnormal extents and silkscreen presence.<br>Two-terminal SMD resistors, capacitors and inductors are compared with IPC-7351 nominal density (B) reference pads for pitch, length and width, with graded warnings for deviations; manufacturer datasheet land patterns take precedence over IPC references.<br>Configure an OpenAI-compatible or Anthropic-compatible endpoint, model, API key and thinking level in Settings → AI service, then run AI review on flagged items in the footprint preview; the key is encrypted and never written to logs or diagnostic bundles.",
+    "校对": "Verify",
+    "重新执行封装几何与 IPC 检查": "Run footprint geometry and IPC checks again",
+    "正在校对封装几何与 IPC 规则…": "Checking footprint geometry and IPC rules…",
+    "通过": "Pass",
+    "存疑 · {0}": "Review · {0}",
+    "异常 · {0}": "Error · {0}",
+    "异常": "Error",
 }
 )

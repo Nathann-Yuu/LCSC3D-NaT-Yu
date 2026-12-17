@@ -282,6 +282,7 @@ class LibraryPreviewWorker(QThread):
 
 class FootprintCheckWorker(QThread):
     loaded = Signal(str, object, str)
+    progress = Signal(str, int)
 
     def __init__(self, part, parent=None):
         super().__init__(parent)
@@ -293,12 +294,17 @@ class FootprintCheckWorker(QThread):
     def run(self):
         try:
             log_event('DEBUG', 'footprint.check_started')
+            self.progress.emit(self.part, 8)
             api = NetworkApi(self.cancelled)
             data = api.get_cad_data_of_component(self.part)
+            self.progress.emit(self.part, 45)
             api.check_cancelled()
+            self.progress.emit(self.part, 55)
             component = parse_component(data, self.part, api.check_cancelled, domains=('symbol', 'footprint'))
+            self.progress.emit(self.part, 78)
             api.check_cancelled()
             report = check_footprint(component)
+            self.progress.emit(self.part, 95)
             log_event('INFO' if report.passed else 'WARNING', 'footprint.preview_check_completed',
                       family=report.family, pads=report.pad_count, pins=report.pin_count,
                       errors=report.errors, warnings=report.warnings,
@@ -822,8 +828,32 @@ class MainWindow(FramelessMainWindow):
         library_layout = QVBoxLayout(library_options)
         library_layout.setContentsMargins(0, 0, 0, 0)
         library_layout.setSpacing(6)
-        for widget in (self.ad_format_options, self.kicad_options, self.merge_options, self.append_options):
-            library_layout.addWidget(widget)
+        # Both target pages stay in the stack so its size hint is the taller
+        # of the two: switching export target never resizes the canvas above.
+        self.ad_options_page = QWidget()
+        ad_page_layout = QVBoxLayout(self.ad_options_page)
+        ad_page_layout.setContentsMargins(0, 0, 0, 0)
+        ad_page_layout.setSpacing(6)
+        ad_page_layout.addWidget(self.ad_format_options)
+        ad_page_layout.addWidget(self.merge_options)
+        self.kicad_options_page = QWidget()
+        kicad_page_layout = QVBoxLayout(self.kicad_options_page)
+        kicad_page_layout.setContentsMargins(0, 0, 0, 0)
+        kicad_page_layout.setSpacing(6)
+        kicad_page_layout.addWidget(self.kicad_options)
+        self.target_options_stack = QStackedWidget()
+        self.target_options_stack.setObjectName('targetOptionsStack')
+        self.target_options_stack.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        self.target_options_stack.addWidget(self.ad_options_page)
+        self.target_options_stack.addWidget(self.kicad_options_page)
+        library_layout.addWidget(self.target_options_stack)
+        library_layout.addWidget(self.append_options)
+        # Hidden stack pages are not polished until shown; polish them now so
+        # their size hints are accurate before the first target switch.
+        for page in (self.ad_options_page, self.kicad_options_page):
+            page.ensurePolished()
+            for child in page.findChildren(QWidget):
+                child.ensurePolished()
         options_grid.addWidget(label(ui_text('元件库'), 'exportLabel'), 1, 0, Qt.AlignTop)
         options_grid.addWidget(library_options, 1, 1)
         output_layout.addLayout(options_grid)
@@ -942,9 +972,47 @@ class MainWindow(FramelessMainWindow):
         self.preview_top_layout = QVBoxLayout()
         self.preview_top_layout.setSpacing(15)
         preview_head = QHBoxLayout()
+        preview_head.setSpacing(8)
         self.preview_title = label(ui_text('器件预览'), 'section')
         preview_head.addWidget(self.preview_title)
-        preview_head.addStretch()
+        preview_head.addStretch(1)
+        self.footprint_check_panel = QWidget()
+        self.footprint_check_panel.setObjectName('footprintCheckPanel')
+        check_panel = QHBoxLayout(self.footprint_check_panel)
+        check_panel.setContentsMargins(0, 0, 0, 0)
+        check_panel.setSpacing(6)
+        self.ai_review_button = QPushButton(ui_text('AI 复核'))
+        self.ai_review_button.setAutoDefault(False)
+        self.ai_review_button.clicked.connect(self.start_ai_review)
+        self.ai_review_button.hide()
+        check_panel.addWidget(self.ai_review_button)
+        self.footprint_check_slot = QStackedWidget()
+        self.footprint_check_slot.setObjectName('footprintCheckSlot')
+        self.footprint_check_slot.setFixedSize(132, 26)
+        self.footprint_check_progress_page = QWidget()
+        progress_layout = QHBoxLayout(self.footprint_check_progress_page)
+        progress_layout.setContentsMargins(4, 0, 4, 0)
+        self.footprint_check_progress = QProgressBar()
+        self.footprint_check_progress.setObjectName('footprintCheckProgress')
+        self.footprint_check_progress.setTextVisible(False)
+        self.footprint_check_progress.setRange(0, 100)
+        self.footprint_check_progress.setValue(0)
+        self.footprint_check_progress.setFixedHeight(8)
+        progress_layout.addWidget(self.footprint_check_progress)
+        self.footprint_check_badge = QLabel('')
+        self.footprint_check_badge.setObjectName('footprintCheckBadge')
+        self.footprint_check_badge.setAlignment(Qt.AlignCenter)
+        self.footprint_check_badge.setFixedSize(132, 26)
+        self.footprint_check_slot.addWidget(self.footprint_check_progress_page)
+        self.footprint_check_slot.addWidget(self.footprint_check_badge)
+        check_panel.addWidget(self.footprint_check_slot, 0, Qt.AlignVCenter)
+        self.footprint_check_button = QPushButton(ui_text('校对'))
+        self.footprint_check_button.setAutoDefault(False)
+        self.footprint_check_button.setToolTip(ui_text('重新执行封装几何与 IPC 检查'))
+        self.footprint_check_button.clicked.connect(self.recheck_footprint)
+        check_panel.addWidget(self.footprint_check_button)
+        self.footprint_check_panel.setVisible(False)
+        preview_head.addWidget(self.footprint_check_panel, 0, Qt.AlignVCenter)
         self.preview_top_layout.addLayout(preview_head)
         preview_modes = QHBoxLayout()
         self.preview_mode_group = QButtonGroup(self)
@@ -1002,22 +1070,6 @@ class MainWindow(FramelessMainWindow):
         self.preview_legend.setToolTip(str(ui_text('顶层焊盘：红色；底层焊盘：蓝色；丝印：黄色；多层：灰色')))
         self.preview_legend.setVisible(self.preview_mode == 'footprint')
         options_layout.addWidget(self.preview_legend, 0, Qt.AlignVCenter)
-        self.footprint_check_row = QWidget()
-        check_row = QHBoxLayout(self.footprint_check_row)
-        check_row.setContentsMargins(0, 0, 0, 0)
-        check_row.setSpacing(8)
-        self.footprint_check_label = QLabel('')
-        self.footprint_check_label.setObjectName('footprintCheck')
-        self.footprint_check_label.setWordWrap(False)
-        self.footprint_check_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        check_row.addWidget(self.footprint_check_label, 1)
-        self.ai_review_button = QPushButton(ui_text('AI 复核'))
-        self.ai_review_button.setAutoDefault(False)
-        self.ai_review_button.clicked.connect(self.start_ai_review)
-        self.ai_review_button.hide()
-        check_row.addWidget(self.ai_review_button)
-        self.footprint_check_row.setVisible(self.preview_mode == 'footprint')
-        options_layout.addWidget(self.footprint_check_row, 0, Qt.AlignVCenter)
         preview_header_layout.addWidget(self.preview_options)
         self.preview_caption = label('', 'muted')
         self.preview_caption.setWordWrap(False)
@@ -1334,6 +1386,7 @@ class MainWindow(FramelessMainWindow):
         if self.web is not None:
             self.web.page().setBackgroundColor(QColor(tokens['field']))
             self.update_viewer_appearance()
+        self._invalidate_target_layouts(update_geometry=True)
         self.export_layout_timer.start(0)
         self.page_changed(self._page_host.current_page())
         self.notifications.reflow(animate=False)
@@ -1380,6 +1433,10 @@ class MainWindow(FramelessMainWindow):
 
     def showEvent(self, event):
         super().showEvent(event)
+        # The window stylesheet is applied right before this event; refresh the
+        # hidden export-target page hints so its stacked height is already final.
+        self._invalidate_target_layouts(update_geometry=True)
+        self.export_layout_timer.start(0)
         if self.settings_enabled and not self._welcome_checked:
             self._welcome_checked = True
             if not self.welcome_about_seen:
@@ -1787,7 +1844,8 @@ class MainWindow(FramelessMainWindow):
         for worker in (self.model_worker, self.library_worker, self.pdf_worker, self.footprint_worker):
             if worker:
                 worker.cancelled.set()
-        self.footprint_check_label.clear()
+        self.footprint_check_panel.setVisible(False)
+        self.footprint_check_progress.setValue(0)
         self.ai_review_button.hide()
         self.pdf_preview.clear()
         self.web_model, self.web_error = None, ''
@@ -1927,8 +1985,7 @@ class MainWindow(FramelessMainWindow):
         target_keys = ('schlib_target', 'pcblib_target') if ad else ('kicad_symbol_target', 'kicad_footprint_target')
         merging = ad and self.lib_merge_box.isChecked()
         self.export_target_box.setEnabled(not self.batch_running)
-        self.ad_format_options.setVisible(ad)
-        self.kicad_options.setVisible(not ad)
+        self.target_options_stack.setCurrentIndex(0 if ad else 1)
         self.bind_3d_box.setEnabled(not self.batch_running)
         self.ad_3d_layer_options.setVisible(ad)
         self.ad_3d_layer_box.setEnabled(not self.batch_running and ad and self.bind_3d_box.isChecked())
@@ -1991,10 +2048,10 @@ class MainWindow(FramelessMainWindow):
         if hasattr(self, 'export_card'):
             # Invalidate the nested KiCad row hint only when controls change;
             # doing this in the queued resize handler would schedule itself.
-            self.kicad_options.layout().invalidate()
-            self.kicad_options.updateGeometry()
-            self.library_options.layout().invalidate()
-            self.library_options.updateGeometry()
+            self._invalidate_target_layouts(update_geometry=True)
+            for widget in (self.kicad_options, self.ad_options_page, self.kicad_options_page,
+                           self.target_options_stack, self.library_options):
+                widget.updateGeometry()
             self.export_card.layout().invalidate()
             self.library_options.layout().activate()
             self.export_card.layout().activate()
@@ -2014,6 +2071,27 @@ class MainWindow(FramelessMainWindow):
             self.input_card.setFixedHeight(input_height)
         if self.preview_header.minimumHeight() != header_height or self.preview_header.maximumHeight() != header_height:
             self.preview_header.setFixedHeight(header_height)
+
+    def _invalidate_target_layouts(self, *, update_geometry=False):
+        """Clear nested layout caches (including hidden stack pages).
+
+        Hidden pages keep stale inner row hints until invalidated, which would
+        otherwise make the stacked options change height on the first switch.
+        """
+        def invalidate(layout):
+            for index in range(layout.count()):
+                child = layout.itemAt(index).layout()
+                if child is not None:
+                    invalidate(child)
+            layout.invalidate()
+
+        for widget in (self.ad_format_options, self.merge_options, self.kicad_options,
+                       self.ad_options_page, self.kicad_options_page, self.target_options_stack,
+                       self.library_options, self.export_card):
+            if widget.layout() is not None:
+                invalidate(widget.layout())
+            if update_geometry:
+                widget.updateGeometry()
 
     def adjust_export_layout(self):
         def minimum_height(widget):
@@ -2396,7 +2474,8 @@ class MainWindow(FramelessMainWindow):
         self.preview_mode_buttons[mode].setChecked(True)
         self.fit_button.setVisible(mode != 'pdf')
         self.preview_legend.setVisible(mode == 'footprint')
-        self.footprint_check_row.setVisible(mode == 'footprint')
+        if mode != 'footprint':
+            self.footprint_check_panel.setVisible(False)
         self.symbol_unit_box.setVisible(mode == 'symbol' and self.symbol_unit_box.count() > 1)
         part = self.current_preview or self.selected_part()
         if part:
@@ -2406,7 +2485,7 @@ class MainWindow(FramelessMainWindow):
             self.preview_stack.setCurrentWidget(self.preview_empty)
             self.set_preview_caption('')
             self.on_preview_state('empty', '')
-            self.footprint_check_row.setVisible(False)
+            self.footprint_check_panel.setVisible(False)
 
     @traced('preview.select', lambda self, part, *a, **kw: {'part': safe_part(part)})
     def show_preview(self, part, reload=False):
@@ -2756,8 +2835,29 @@ class MainWindow(FramelessMainWindow):
             worker = FootprintCheckWorker(part, self)
         self.footprint_worker = worker
         worker.loaded.connect(self.footprint_check_loaded)
+        worker.progress.connect(self.footprint_check_progress_changed)
         worker.finished.connect(self.footprint_check_finished)
+        if part == self.current_preview and self.preview_mode == 'footprint':
+            self.footprint_check_slot.setCurrentWidget(self.footprint_check_progress_page)
+            self.footprint_check_progress.setValue(5)
         worker.start()
+
+    def footprint_check_progress_changed(self, part, value):
+        if part != self.current_preview or self.preview_mode != 'footprint':
+            return
+        if part in self.footprint_cache:
+            return
+        self.footprint_check_slot.setCurrentWidget(self.footprint_check_progress_page)
+        self.footprint_check_progress.setValue(max(0, min(100, int(value))))
+
+    def recheck_footprint(self):
+        part = self.current_preview
+        if not part or self.preview_mode != 'footprint':
+            return
+        self.footprint_cache.pop(part, None)
+        self.footprint_check_progress.setValue(0)
+        log_event('INFO', 'footprint.check_requested', part=safe_part(part))
+        self.request_footprint_check(part)
 
     def footprint_check_loaded(self, part, report, error):
         worker = self.footprint_worker
@@ -2785,29 +2885,46 @@ class MainWindow(FramelessMainWindow):
 
     def update_footprint_check_ui(self, part, loading=False):
         if self.preview_mode != 'footprint' or not part:
-            self.footprint_check_row.setVisible(False)
+            self.footprint_check_panel.setVisible(False)
             self.ai_review_button.hide()
             return
-        self.footprint_check_row.setVisible(True)
+        self.footprint_check_panel.setVisible(True)
         entry = self.footprint_cache.get(part)
         report = entry.get('report') if entry else None
         error = entry.get('error') if entry else ''
         flagged = False
         if entry is None:
-            text, state, tooltip = ui_text('正在检查封装几何与 IPC 规则…'), 'muted', ''
-        elif error or not report:
-            text = ui_message('封装检查暂不可用：{0}', error) if error else ui_text('封装检查暂不可用')
-            state, tooltip, flagged = 'muted', error, False
+            self.footprint_check_slot.setCurrentWidget(self.footprint_check_progress_page)
+            if self.footprint_worker is None or self.footprint_worker.part != part:
+                self.footprint_check_progress.setValue(0)
+            self.footprint_check_button.setEnabled(False)
+            self.footprint_check_button.setToolTip(ui_text('正在校对封装几何与 IPC 规则…'))
+            self.ai_review_button.hide()
+            return
+        if error or not report:
+            label_text = ui_text('异常')
+            state = 'error'
+            tooltip = ui_message('封装检查暂不可用：{0}', error) if error else ui_text('封装检查暂不可用')
         else:
-            text = report['summary']
             flagged = bool(report.get('errors') or report.get('warnings'))
-            state = 'error' if report.get('errors') else 'warning' if report.get('warnings') else 'ok'
-            tooltip = '\n'.join(f['message'] for f in report.get('findings', [])) or text
-        self.footprint_check_label.setText(render(text))
-        self.footprint_check_label.setToolTip(render(tooltip) if tooltip else '')
-        self.footprint_check_label.setProperty('state', state)
-        self.footprint_check_label.style().unpolish(self.footprint_check_label)
-        self.footprint_check_label.style().polish(self.footprint_check_label)
+            if report.get('errors'):
+                label_text = ui_message('异常 · {0}', report['errors'])
+                state = 'error'
+            elif report.get('warnings'):
+                label_text = ui_message('存疑 · {0}', report['warnings'])
+                state = 'warning'
+            else:
+                label_text = ui_text('通过')
+                state = 'ok'
+            tooltip = '\n'.join(f['message'] for f in report.get('findings', [])) or report.get('summary', '')
+        self.footprint_check_badge.setText(render(label_text))
+        self.footprint_check_badge.setToolTip(render(tooltip) if tooltip else '')
+        self.footprint_check_badge.setProperty('state', state)
+        self.footprint_check_badge.style().unpolish(self.footprint_check_badge)
+        self.footprint_check_badge.style().polish(self.footprint_check_badge)
+        self.footprint_check_slot.setCurrentWidget(self.footprint_check_badge)
+        self.footprint_check_button.setEnabled(True)
+        self.footprint_check_button.setToolTip(ui_text('重新执行封装几何与 IPC 检查'))
         configured = configuration_state()[0]
         busy = self.ai_review_worker is not None
         self.ai_review_button.setVisible(bool(report) and flagged)

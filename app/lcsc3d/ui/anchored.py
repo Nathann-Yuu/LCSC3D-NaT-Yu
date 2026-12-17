@@ -320,6 +320,17 @@ class AnchoredComboBox(W.QComboBox):
         self.dropdown.hide()
         super().hidePopup()
 
+    def wheelEvent(self, event):
+        # Wheel input must not change the current item by accident. An open
+        # dropdown scrolls its own list; a closed combo lets the page scroll.
+        frame = self.dropdown.frame
+        if frame is not None and frame.isVisible() and self.dropdown.view is not None:
+            bar = self.dropdown.view.verticalScrollBar()
+            bar.setValue(bar.value() - event.angleDelta().y() // 2)
+            event.accept()
+            return
+        event.ignore()
+
     def hideEvent(self, event):
         self.hidePopup()
         super().hideEvent(event)

@@ -329,17 +329,31 @@ class FootprintCheckUiTests(ServiceTestCase):
         component = parse_component(json.loads((folder / 'C5879483.json').read_text('utf-8')), 'C5879483')
         self.report = check_footprint(component).to_dict()
 
-    def test_footprint_preview_shows_summary_and_enables_ai_review_when_configured(self):
+    def test_check_panel_shows_progress_then_result_badge_and_ai_review(self):
         window = self.window
+        window.footprint_cache.pop('C5879483', None)
+        set_preferences(Preferences())
+        window.update_footprint_check_ui('C5879483')
+        self.assertTrue(window.footprint_check_panel.isVisibleTo(window))
+        self.assertIs(window.footprint_check_slot.currentWidget(), window.footprint_check_progress_page)
+        self.assertFalse(window.footprint_check_button.isEnabled())
+        self.assertFalse(window.ai_review_button.isVisibleTo(window.footprint_check_panel))
+        window.footprint_check_progress_changed('C5879483', 45)
+        self.assertEqual(window.footprint_check_progress.value(), 45)
+        slot_size = window.footprint_check_slot.size()
+
         flagged = dict(self.report)
         flagged.update({'warnings': 1, 'passed': False, 'summary': '封装检查：1 项提醒',
                         'findings': [{'severity': 'warning', 'code': 'ipc_chip_deviation', 'message': '封装偏离 IPC-7351'}]})
         window.footprint_cache['C5879483'] = {'report': flagged, 'error': ''}
-        set_preferences(Preferences())
         window.update_footprint_check_ui('C5879483')
-        self.assertIn('封装检查：1 项提醒', window.footprint_check_label.text())
-        self.assertEqual(window.footprint_check_label.property('state'), 'warning')
-        self.assertTrue(window.ai_review_button.isVisibleTo(window.footprint_check_row))
+        self.assertIs(window.footprint_check_slot.currentWidget(), window.footprint_check_badge)
+        self.assertEqual(window.footprint_check_badge.text(), '存疑 · 1')
+        self.assertEqual(window.footprint_check_badge.property('state'), 'warning')
+        self.assertIn('封装偏离 IPC-7351', window.footprint_check_badge.toolTip())
+        self.assertTrue(window.footprint_check_button.isEnabled())
+        self.assertEqual(window.footprint_check_slot.size(), slot_size)
+        self.assertTrue(window.ai_review_button.isVisibleTo(window.footprint_check_panel))
         self.assertFalse(window.ai_review_button.isEnabled())
         self.assertIn('设置', window.ai_review_button.toolTip())
 
@@ -347,12 +361,64 @@ class FootprintCheckUiTests(ServiceTestCase):
         window.update_footprint_check_ui('C5879483')
         self.assertTrue(window.ai_review_button.isEnabled())
 
+        errors = dict(flagged)
+        errors.update({'errors': 2, 'warnings': 1})
+        window.footprint_cache['C5879483'] = {'report': errors, 'error': ''}
+        window.update_footprint_check_ui('C5879483')
+        self.assertEqual(window.footprint_check_badge.text(), '异常 · 2')
+        self.assertEqual(window.footprint_check_badge.property('state'), 'error')
+
         window.footprint_cache['C5879483'] = {'report': self.report, 'error': ''}
         window.update_footprint_check_ui('C5879483')
-        self.assertEqual(window.footprint_check_label.property('state'), 'ok')
-        self.assertFalse(window.ai_review_button.isVisibleTo(window.footprint_check_row))
-        self.assertEqual(window.footprint_check_label.text(), '封装检查通过 · 阻容感已比对 IPC-7351 标称值')
+        self.assertEqual(window.footprint_check_badge.property('state'), 'ok')
+        self.assertEqual(window.footprint_check_badge.text(), '通过')
+        self.assertFalse(window.ai_review_button.isVisibleTo(window.footprint_check_panel))
+        self.assertEqual(window.footprint_check_slot.size(), slot_size)
 
+        window.footprint_cache['C5879483'] = {'report': None, 'error': 'network down'}
+        window.update_footprint_check_ui('C5879483')
+        self.assertEqual(window.footprint_check_badge.text(), '异常')
+        self.assertEqual(window.footprint_check_badge.property('state'), 'error')
+        self.assertIn('network down', window.footprint_check_badge.toolTip())
+
+    def test_recheck_discards_cached_report_and_starts_a_new_check(self):
+        window = self.window
+        window.footprint_cache['C5879483'] = {'report': self.report, 'error': ''}
+        with patch.object(window, 'start_footprint_check') as start:
+            window.recheck_footprint()
+            start.assert_called_once_with('C5879483')
+        self.assertNotIn('C5879483', window.footprint_cache)
+        self.assertIs(window.footprint_check_slot.currentWidget(), window.footprint_check_progress_page)
+        self.assertFalse(window.footprint_check_button.isEnabled())
+
+    def test_wheel_does_not_change_closed_combo_and_export_target_keeps_layout_height(self):
+        from PySide6.QtCore import QPoint, QPointF
+        from PySide6.QtGui import QWheelEvent
+        window = self.window
+        window.setAttribute(Qt.WA_DontShowOnScreen)
+        window.show()
+        self.app.processEvents()
+        window.adjust_export_layout()
+        self.app.processEvents()
+        before_height = window.export_card.minimumHeight()
+        before_canvas = window.workspace_splitter.minimumHeight()
+        combo = window.export_target_box
+        current = combo.currentIndex()
+        event = QWheelEvent(QPointF(8, 8), QPointF(8, 8), QPoint(0, -120), QPoint(0, -120),
+                            Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
+        QApplication.sendEvent(combo, event)
+        self.assertEqual(combo.currentIndex(), current)
+        other = (current + 1) % combo.count()
+        combo.setCurrentIndex(other)
+        self.app.processEvents()
+        window.adjust_export_layout()
+        self.assertEqual(window.export_card.minimumHeight(), before_height)
+        self.assertEqual(window.workspace_splitter.minimumHeight(), before_canvas)
+        combo.setCurrentIndex(current)
+        self.app.processEvents()
+        window.adjust_export_layout()
+        self.assertEqual(window.export_card.minimumHeight(), before_height)
+        self.assertEqual(window.workspace_splitter.minimumHeight(), before_canvas)
 
 if __name__ == '__main__':
     unittest.main()
