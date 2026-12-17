@@ -39,6 +39,7 @@ from lcsc3d.eda.library_merge import read_library, append_library
 from lcsc3d.eda.altium_project import commit_user_file, add_libraries_to_project, read_project
 from lcsc3d.eda.easyeda_import import parse_component
 from lcsc3d.eda.footprint_check import check_footprint
+from lcsc3d.services.datasheet_baseline import load_baseline
 from lcsc3d.eda.kicad import FORMATS as KICAD_FORMATS, library_name as kicad_library_name
 from lcsc3d.eda.kicad_export import export_batch as export_kicad_batch
 import zlib
@@ -803,7 +804,7 @@ def download_part(part: str, options: Options, api: NetworkApi,
               individual_formats=[fmt for fmt in options.merged_paths() if options.keeps_individual(fmt)])
     completed, errors, notes = [], [], []
     if component is not None and component.footprint is not None:
-        report = check_footprint(component)
+        report = check_footprint(component, baseline=load_baseline(part))
         result.footprint_report = report.to_dict()
         if not report.passed:
             notes.append(str(report.summary()))

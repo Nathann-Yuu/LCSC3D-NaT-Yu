@@ -7,12 +7,13 @@ geometry that is exported to Altium Designer and KiCad. Severities are:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 import re
 
 from lcsc3d.core.i18n import message as ui_message, text as ui_text
 from lcsc3d.eda.eda_ir import Component, Footprint, Graphic, Pad, Pin, Symbol
+from lcsc3d.eda.datasheet_check import compare_footprint_datasheet
 
 # IPC-7351B nominal density (level B) reference land patterns for two-terminal
 # chip components. Keys are EIA imperial codes. ``pitch`` is the distance
@@ -64,6 +65,7 @@ class FootprintReport:
     pin_count: int = 0
     ipc: dict | None = None
     findings: tuple[Finding, ...] = ()
+    datasheet: dict | None = None
 
     @property
     def errors(self):
@@ -96,6 +98,7 @@ class FootprintReport:
             'ipc': self.ipc, 'summary': str(self.summary()),
             'findings': [{'severity': f.severity, 'code': f.code, 'message': str(f.message)}
                          for f in self.findings],
+            'datasheet': self.datasheet,
         }
 
 
@@ -473,14 +476,28 @@ def _report_from_native(component: Component, package: str, result: dict) -> Foo
                            ipc=ipc, findings=findings)
 
 
-def check_footprint(component: Component, package: str = '') -> FootprintReport:
-    """Run the native checker when available, otherwise use the Python reference."""
+def _apply_datasheet_findings(component: Component, report: FootprintReport,
+                              baseline) -> FootprintReport:
+    if baseline is None:
+        return report
+    ds_findings, meta = compare_footprint_datasheet(component, baseline)
+    extra = tuple(Finding(item.severity, item.code, item.message) for item in ds_findings)
+    findings = tuple(sorted(report.findings + extra,
+                            key=lambda finding: _SEVERITY_RANK.get(finding.severity, 3)))
+    return replace(report, findings=findings, datasheet=meta)
+
+
+def check_footprint(component: Component, package: str = '', baseline=None) -> FootprintReport:
+    """Run the native checker when available, then optional datasheet comparison."""
     from lcsc3d.core import native_core
+    report = None
     if native_core.available():
         try:
             result = native_core.check_footprint(_component_payload(component, package))
-            return _report_from_native(component, package, result)
+            report = _report_from_native(component, package, result)
         except native_core.NativeCoreError as exc:
             from lcsc3d.core.app_logging import log_event
             log_event('WARNING', 'footprint.native_fallback', code=exc.code, reason=exc.detail[:120])
-    return _python_check_footprint(component, package)
+    if report is None:
+        report = _python_check_footprint(component, package)
+    return _apply_datasheet_findings(component, report, baseline)

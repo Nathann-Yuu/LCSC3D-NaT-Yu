@@ -20,6 +20,11 @@ QLabel#aiReservedNotice { color:%(warning)s; background:%(field)s; border:1px so
 QLabel#aiStatusBadge[state="ok"] { color:%(success)s; border-color:%(success)s; }
 QLabel#aiStatusBadge[state="warn"] { color:%(warning)s; border-color:%(warning)s; }
 QLabel#aiStatusBadge[state="error"] { color:%(error)s; border-color:%(error)s; }
+QLabel#datasheetStatusBadge { color:%(muted)s; background:%(field)s; border:1px solid %(border)s; border-radius:11px; padding:3px 10px; font-weight:600; }
+QLabel#datasheetStatusBadge[state="ok"] { color:%(success)s; border-color:%(success)s; }
+QLabel#datasheetStatusBadge[state="warn"] { color:%(warning)s; border-color:%(warning)s; }
+QLabel#datasheetStatusBadge[state="warning"] { color:%(warning)s; border-color:%(warning)s; }
+QLabel#datasheetStatusBadge[state="error"] { color:%(error)s; border-color:%(error)s; }
 QLabel#footprintCheckBadge { color:%(muted)s; background:%(field)s; border:1px solid %(border)s; border-radius:6px; font-weight:600; }
 QLabel#footprintCheckBadge[state="ok"] { color:%(success)s; }
 QLabel#footprintCheckBadge[state="warning"] { color:%(warning)s; }

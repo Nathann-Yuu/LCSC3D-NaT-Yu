@@ -16,6 +16,7 @@ from lcsc3d.core.errors import DownloadError
 from lcsc3d.core.i18n import text as ui_text, message as ui_message
 from lcsc3d.eda.eda_ir import Pad
 from lcsc3d.eda.footprint_check import pad_polygon
+from lcsc3d.eda.datasheet_check import compare_model_datasheet
 from lcsc3d.models.model_geometry import rotation_zxy
 
 MAX_OBJ_VERTICES = 1_000_000
@@ -39,6 +40,7 @@ class ModelCheckReport:
     footprint_bounds: tuple | None = None
     nominal: dict | None = None
     findings: tuple[ModelFinding, ...] = ()
+    datasheet: dict | None = None
 
     @property
     def errors(self):
@@ -71,6 +73,7 @@ class ModelCheckReport:
             'nominal': self.nominal, 'summary': str(self.summary()),
             'findings': [{'severity': item.severity, 'code': item.code, 'message': item.message}
                          for item in self.findings],
+            'datasheet': self.datasheet,
         }
 
 
@@ -163,7 +166,7 @@ def _mm(value):
     return text if text not in ('', '-0') else '0'
 
 
-def check_model(component, obj_raw=None, *, model_name='', obj_error=''):
+def check_model(component, obj_raw=None, *, model_name='', obj_error='', baseline=None):
     part = getattr(component, 'part', '') or ''
     findings = []
     model = None
@@ -264,20 +267,34 @@ def check_model(component, obj_raw=None, *, model_name='', obj_error=''):
                     findings.append(ModelFinding('warning', 'model_dimension_deviation',
                         ui_message('3D 模型 {0} 方向尺寸 {1} mm 与名称标注 {2} mm 有偏差',
                                    axis, _mm(actual), _mm(expected))))
+        datasheet_meta = None
+        if baseline is not None:
+            center_offset = None
+            if placed and footprint_bounds:
+                px0, py0, px1, py1 = footprint_bounds
+                center_offset = ((cmin[0] + cmax[0]) / 2 - (px0 + px1) / 2,
+                                 (cmin[1] + cmax[1]) / 2 - (py0 + py1) / 2)
+            ds_findings, datasheet_meta = compare_model_datasheet(
+                baseline, {'L': csize[0], 'W': csize[1], 'H': csize[2]}, center_offset)
+            findings.extend(ModelFinding(item.severity, item.code, item.message) for item in ds_findings)
         report = ModelCheckReport(
             part=part, model_name=name,
             state='error' if any(f.severity == 'error' for f in findings)
             else 'warning' if any(f.severity == 'warning' for f in findings) else 'ok',
             model_bounds=bounds['size'], placed_bounds=csize if placed else None,
             footprint_bounds=footprint_bounds, nominal=nominal,
-            findings=tuple(_ordered(findings)))
+            findings=tuple(_ordered(findings)), datasheet=datasheet_meta)
         return report
+    datasheet_meta = None
+    if baseline is not None:
+        ds_findings, datasheet_meta = compare_model_datasheet(baseline, None, None)
+        findings.extend(ModelFinding(item.severity, item.code, item.message) for item in ds_findings)
     report = ModelCheckReport(
         part=part, model_name=name,
         state='error' if any(f.severity == 'error' for f in findings)
         else 'warning' if any(f.severity == 'warning' for f in findings) else 'ok',
         model_bounds=None, placed_bounds=None, footprint_bounds=_footprint_bounds(component),
-        nominal=None, findings=tuple(_ordered(findings)))
+        nominal=None, findings=tuple(_ordered(findings)), datasheet=datasheet_meta)
     return report
 
 
