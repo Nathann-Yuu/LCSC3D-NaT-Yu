@@ -118,6 +118,9 @@ class VectorPreviewView(WebViewWidget):
         self.shell_ready = False
         self.shell_started = False
         self.load_state = ('empty', '')
+        self.scan_request = None
+        self.scan_result = None
+        self.scan_shown = False
         self.diagnostic_context = current_context()
         self.profile = profile if profile is not None else WebViewProfile(self)
         page = SvgPreviewPage(self.profile, self)
@@ -145,6 +148,51 @@ class VectorPreviewView(WebViewWidget):
     def on_rendered(self, token, status, message):
         if token == self.revision:
             self.set_state(status, message)
+            if status == 'ready':
+                self._flush_scan()
+
+    def _run_scan_js(self, name, config):
+        if not self.shell_ready:
+            return
+        self.page().runJavaScript(f'window.{name} && window.{name}({json.dumps(config, ensure_ascii=False)})')
+
+    def _flush_scan(self):
+        if not self.shell_ready or self.load_state[0] != 'ready':
+            return
+        if self.scan_request is not None and not self.scan_shown:
+            self._run_scan_js('startFootprintScan', self.scan_request)
+            self.scan_shown = True
+        if self.scan_result is not None:
+            result, self.scan_result = self.scan_result, None
+            self._run_scan_js('updateFootprintScan', result)
+
+    def start_scan(self, config):
+        self.scan_request = config
+        self.scan_result = None
+        self.scan_shown = False
+        self._flush_scan()
+
+    def update_scan(self, config):
+        self.scan_result = config
+        if self.scan_request is None:
+            self.scan_request = {**config, 'state': 'scanning'}
+        self._flush_scan()
+
+    def stop_scan(self):
+        had_scan = self.scan_request is not None or self.scan_shown
+        self.scan_request = None
+        self.scan_result = None
+        self.scan_shown = False
+        if had_scan and self.shell_ready:
+            self.page().runJavaScript('window.stopFootprintScan && window.stopFootprintScan()')
+
+    def reset_scan(self):
+        had_scan = self.scan_request is not None or self.scan_shown
+        self.scan_request = None
+        self.scan_result = None
+        self.scan_shown = False
+        if had_scan and self.shell_ready:
+            self.page().runJavaScript('window.stopFootprintScan && window.stopFootprintScan()')
 
     def on_render_process_terminated(self, *args):
         with log_context(self.diagnostic_context):
@@ -162,6 +210,8 @@ class VectorPreviewView(WebViewWidget):
         if document == self.document and self.load_state[0] != 'error':
             return True
         restart_shell = self.load_state[0] == 'error' and not self.shell_ready
+        if document != self.document:
+            self.reset_scan()
         self.document = document
         self.revision += 1
         self.set_state('loading', '正在显示器件预览…')

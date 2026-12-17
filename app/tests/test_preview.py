@@ -59,6 +59,9 @@ class PreviewWindowTests(unittest.TestCase):
         self.footprint_patch = patch.object(main.FootprintCheckWorker, 'run', new=lambda worker: None)
         self.footprint_patch.start()
         self.addCleanup(self.footprint_patch.stop)
+        self.model_check_patch = patch.object(main.ModelCheckWorker, 'run', new=lambda worker: None)
+        self.model_check_patch.start()
+        self.addCleanup(self.model_check_patch.stop)
         self.window = main.MainWindow(settings_enabled=False)
         root = Path(self.directory.name)
         (root / 'viewer.html').write_text('''<!doctype html><html><body>
@@ -79,30 +82,46 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
         self.window.input.setPlainText('C2040\nC20197')
         self.window.load_queue()
 
+    def stop_window_workers(self):
+        window = self.window
+        if window.info_worker is not None:
+            window.info_pending = None
+            window.info_worker.cancelled.set()
+            window.info_worker.wait(5000)
+            self.app.processEvents()
+        if window.worker is not None:
+            window.worker.cancelled.set()
+            window.worker.wait(5000)
+            self.app.processEvents()
+        if window.library_worker is not None:
+            window.library_worker.cancelled.set()
+            window.library_worker.wait(5000)
+            self.app.processEvents()
+        if window.model_worker is not None:
+            window.model_pending = None
+            window.model_worker.cancelled.set()
+            window.model_worker.wait(5000)
+            self.app.processEvents()
+        if window.footprint_worker is not None:
+            window.footprint_pending = None
+            window.footprint_worker.cancelled.set()
+            window.footprint_worker.wait(5000)
+            self.app.processEvents()
+        if window.model_check_worker is not None:
+            window.model_check_pending = None
+            window.model_check_worker.cancelled.set()
+            window.model_check_worker.wait(5000)
+            self.app.processEvents()
+
+    def release_window(self):
+        self.stop_window_workers()
+        self.window.close()
+        self.app.processEvents()
+        self.window.deleteLater()
+        self.app.sendPostedEvents(None, QEvent.DeferredDelete)
+
     def tearDown(self):
-        if self.window.info_worker is not None:
-            self.window.info_pending = None
-            self.window.info_worker.cancelled.set()
-            self.window.info_worker.wait(5000)
-            self.app.processEvents()
-        if self.window.worker is not None:
-            self.window.worker.cancelled.set()
-            self.window.worker.wait(5000)
-            self.app.processEvents()
-        if self.window.library_worker is not None:
-            self.window.library_worker.cancelled.set()
-            self.window.library_worker.wait(5000)
-            self.app.processEvents()
-        if self.window.model_worker is not None:
-            self.window.model_pending = None
-            self.window.model_worker.cancelled.set()
-            self.window.model_worker.wait(5000)
-            self.app.processEvents()
-        if self.window.footprint_worker is not None:
-            self.window.footprint_pending = None
-            self.window.footprint_worker.cancelled.set()
-            self.window.footprint_worker.wait(5000)
-            self.app.processEvents()
+        self.stop_window_workers()
         self.root_patch.stop()
         self.window.close()
         self.window.deleteLater()
@@ -710,9 +729,7 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
             self.assertEqual(self.window.symbol_unit_box.currentIndex(), 1)
 
     def test_automatic_preview_immediately_after_show_preserves_window(self):
-        self.window.close()
-        self.window.deleteLater()
-        self.app.sendPostedEvents(None, QEvent.DeferredDelete)
+        self.release_window()
         self.window = main.MainWindow(settings_enabled=False)
         self.window.input.setPlainText('C2040\nC20197')
         self.window.show()

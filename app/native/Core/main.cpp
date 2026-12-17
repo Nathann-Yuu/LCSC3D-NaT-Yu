@@ -1,6 +1,5 @@
 // LCSC3D deterministic native core. JSON lines on stdin/stdout (or --request).
-// Currently exposes the footprint geometry / IPC-7351 checker so the Python UI
-// and other front ends can share one native implementation.
+// Exposes deterministic footprint checking, EasyEDA outline recognition and IR validation.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -849,6 +848,243 @@ static Json checkFootprint(const Json &params, string &error) {
     return result;
 }
 
+// ------------------------------------------------------- EasyEDA outline check
+struct OutlinePoint { double x = 0, y = 0; };
+
+struct OutlineResult {
+    vector<OutlinePoint> vertices;
+    bool hasShape = false;
+    string shape;
+    OutlinePoint center;
+    double sizeX = 0, sizeY = 0, rotation = 0;
+};
+
+static double outlineDistance(const OutlinePoint &a, const OutlinePoint &b) {
+    return std::hypot(a.x - b.x, a.y - b.y);
+}
+
+static double segmentDistance(const OutlinePoint &p, const OutlinePoint &a, const OutlinePoint &b) {
+    double dx = b.x - a.x, dy = b.y - a.y;
+    double length = std::hypot(dx, dy);
+    if (!length) return outlineDistance(p, a);
+    double t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (length * length);
+    t = max(0.0, min(1.0, t));
+    OutlinePoint q{a.x + t * dx, a.y + t * dy};
+    return outlineDistance(p, q);
+}
+
+static double outlineCross(const OutlinePoint &a, const OutlinePoint &b, const OutlinePoint &c) {
+    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+static bool segmentsIntersect(const OutlinePoint &a, const OutlinePoint &b,
+                              const OutlinePoint &c, const OutlinePoint &d) {
+    if (max(a.x, b.x) < min(c.x, d.x) - 1e-9 || max(c.x, d.x) < min(a.x, b.x) - 1e-9 ||
+        max(a.y, b.y) < min(c.y, d.y) - 1e-9 || max(c.y, d.y) < min(a.y, b.y) - 1e-9) return false;
+    double ac = outlineCross(a, b, c), ad = outlineCross(a, b, d);
+    double ca = outlineCross(c, d, a), cb = outlineCross(c, d, b);
+    return ac * ad <= 0 && ca * cb <= 0;
+}
+
+static double polygonEdgeDistance(const OutlinePoint &p, const vector<OutlinePoint> &polygon) {
+    double best = numeric_limits<double>::infinity();
+    size_t n = polygon.size();
+    for (size_t i = 0; i < n; i++)
+        best = min(best, segmentDistance(p, polygon[i], polygon[(i + 1) % n]));
+    return best;
+}
+
+static bool directedOutlineMatch(const vector<OutlinePoint> &a, const vector<OutlinePoint> &b, double tolerance) {
+    size_t n = a.size();
+    for (size_t i = 0; i < n; i++) {
+        if (polygonEdgeDistance(a[i], b) > tolerance) return false;
+        OutlinePoint mid{(a[i].x + a[(i + 1) % n].x) / 2, (a[i].y + a[(i + 1) % n].y) / 2};
+        if (polygonEdgeDistance(mid, b) > tolerance) return false;
+    }
+    return true;
+}
+
+static bool outlineMatches(const vector<OutlinePoint> &points, const vector<OutlinePoint> &pattern, double tolerance) {
+    return directedOutlineMatch(points, pattern, tolerance) && directedOutlineMatch(pattern, points, tolerance);
+}
+
+static double positiveModulo(double value, double modulus) {
+    double result = std::fmod(value, modulus);
+    if (result < 0) result += modulus;
+    if (result == 0) result = 0;
+    return result;
+}
+
+static bool computePadOutline(const vector<OutlinePoint> &raw, double rotation, double tolerance,
+                              OutlineResult &out, string &errorCode) {
+    vector<OutlinePoint> clean;
+    for (const auto &p : raw) {
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || std::fabs(p.x) > 1e7 || std::fabs(p.y) > 1e7) {
+            errorCode = "outline_invalid";
+            return false;
+        }
+        if (clean.empty() || outlineDistance(p, clean.back()) > 1e-9) clean.push_back(p);
+    }
+    if (clean.size() > 1 && outlineDistance(clean.front(), clean.back()) <= 1e-9) clean.pop_back();
+    if (clean.size() < 3 || clean.size() > 2048) {
+        errorCode = "outline_invalid";
+        return false;
+    }
+    OutlinePoint origin = clean[0];
+    vector<OutlinePoint> contour;
+    for (const auto &p : clean) contour.push_back({p.x - origin.x, p.y - origin.y});
+    size_t count = contour.size();
+    for (size_t i = 0; i < count; i++) {
+        const OutlinePoint &a = contour[i], &b = contour[(i + 1) % count];
+        for (size_t j = i + 2; j < count; j++) {
+            if (i == 0 && j == count - 1) continue;
+            if (segmentsIntersect(a, b, contour[j], contour[(j + 1) % count])) {
+                errorCode = "outline_self_intersect";
+                return false;
+            }
+        }
+    }
+    double area = 0;
+    for (size_t i = 0; i < count; i++) {
+        const OutlinePoint &a = contour[i], &b = contour[(i + 1) % count];
+        area += a.x * b.y - b.x * a.y;
+    }
+    if (std::fabs(area) / 2 <= 1e-12) {
+        errorCode = "outline_zero_area";
+        return false;
+    }
+    size_t longest = 0;
+    double longestLength = -1;
+    for (size_t i = 0; i < count; i++) {
+        double length = outlineDistance(contour[i], contour[(i + 1) % count]);
+        if (length > longestLength) { longestLength = length; longest = i; }
+    }
+    const OutlinePoint &edgeA = contour[longest], &edgeB = contour[(longest + 1) % count];
+    const double pi = 3.14159265358979323846;
+    double edgeAngle = positiveModulo(std::atan2(-(edgeB.y - edgeA.y), edgeB.x - edgeA.x) * 180.0 / pi, 180.0);
+    vector<double> angles;
+    for (double candidate : {positiveModulo(rotation, 360.0), 0.0, edgeAngle}) {
+        bool duplicate = false;
+        for (double existing : angles) if (existing == candidate) { duplicate = true; break; }
+        if (!duplicate) angles.push_back(candidate);
+    }
+    for (double angle : angles) {
+        double rad = angle * pi / 180.0;
+        double c = std::cos(rad), s = std::sin(rad);
+        vector<OutlinePoint> local;
+        double minX = numeric_limits<double>::infinity(), maxX = -numeric_limits<double>::infinity();
+        double minY = numeric_limits<double>::infinity(), maxY = -numeric_limits<double>::infinity();
+        for (const auto &p : contour) {
+            OutlinePoint q{c * p.x - s * p.y, -s * p.x - c * p.y};
+            local.push_back(q);
+            minX = min(minX, q.x); maxX = max(maxX, q.x);
+            minY = min(minY, q.y); maxY = max(maxY, q.y);
+        }
+        double w = maxX - minX, h = maxY - minY;
+        if (min(w, h) <= 2 * tolerance) continue;
+        double cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+        vector<OutlinePoint> centered;
+        for (const auto &p : local) centered.push_back({p.x - cx, p.y - cy});
+        vector<OutlinePoint> pattern = {{-w / 2, -h / 2}, {w / 2, -h / 2}, {w / 2, h / 2}, {-w / 2, h / 2}};
+        string kind;
+        if (outlineMatches(centered, pattern, tolerance)) kind = "RECT";
+        if (kind.empty()) {
+            double bevel = min(w, h) / 4;
+            pattern = {{-w / 2 + bevel, -h / 2}, {w / 2 - bevel, -h / 2}, {w / 2, -h / 2 + bevel},
+                       {w / 2, h / 2 - bevel}, {w / 2 - bevel, h / 2}, {-w / 2 + bevel, h / 2},
+                       {-w / 2, h / 2 - bevel}, {-w / 2, -h / 2 + bevel}};
+            if (outlineMatches(centered, pattern, tolerance)) kind = "OCTAGON";
+        }
+        if (kind.empty() && centered.size() >= 8) {
+            double radius = min(w, h) / 2;
+            double cosine = max(-1.0, min(1.0, 1.0 - tolerance / (4 * radius)));
+            double angleStep = std::acos(cosine);
+            if (angleStep > 0) {
+                long long steps = max(16.0, std::ceil(pi / angleStep));
+                if (steps <= 1024) {
+                    double shift = std::fabs(w - h) / 2;
+                    pattern.clear();
+                    for (int side = 0; side < 2; side++) {
+                        for (long long i = 0; i <= steps; i++) {
+                            double a = -pi / 2 + side * pi + (double)i * pi / (double)steps;
+                            double u = radius * std::cos(a) + (side == 0 ? shift : -shift);
+                            double v = radius * std::sin(a);
+                            if (w >= h) pattern.push_back({u, v});
+                            else pattern.push_back({-v, u});
+                        }
+                    }
+                    if (outlineMatches(centered, pattern, tolerance)) kind = "OVAL";
+                }
+            }
+        }
+        if (!kind.empty()) {
+            out.vertices = clean;
+            out.hasShape = true;
+            out.shape = kind;
+            out.center = {origin.x + c * cx - s * cy, origin.y - s * cx - c * cy};
+            out.sizeX = w; out.sizeY = h;
+            out.rotation = angle;
+            return true;
+        }
+    }
+    double minX = numeric_limits<double>::infinity(), maxX = -numeric_limits<double>::infinity();
+    double minY = numeric_limits<double>::infinity(), maxY = -numeric_limits<double>::infinity();
+    for (const auto &p : clean) {
+        minX = min(minX, p.x); maxX = max(maxX, p.x);
+        minY = min(minY, p.y); maxY = max(maxY, p.y);
+    }
+    out.vertices = clean;
+    out.hasShape = false;
+    out.shape.clear();
+    out.center = {(minX + maxX) / 2, (minY + maxY) / 2};
+    out.sizeX = maxX - minX; out.sizeY = maxY - minY;
+    out.rotation = rotation;
+    return true;
+}
+
+static Json padOutlineMethod(const Json &params) {
+    Json result = jsonObj();
+    const Json *vertices = params.get("vertices");
+    double rotation = params.getNum("rotation");
+    double tolerance = params.get("tolerance") ? params.getNum("tolerance") : 0.005;
+    if (!vertices || !vertices->isArr() || !std::isfinite(rotation) || !std::isfinite(tolerance) || tolerance <= 0) {
+        result.obj["valid"] = jsonBool(false);
+        result.obj["code"] = jsonStr("outline_invalid");
+        return result;
+    }
+    vector<OutlinePoint> points;
+    for (const Json &item : vertices->arr) {
+        if (!item.isArr() || item.arr.size() < 2 || !item.arr[0].isNum() || !item.arr[1].isNum()) {
+            result.obj["valid"] = jsonBool(false);
+            result.obj["code"] = jsonStr("outline_invalid");
+            return result;
+        }
+        points.push_back({item.arr[0].number, item.arr[1].number});
+    }
+    OutlineResult outline;
+    string errorCode;
+    if (!computePadOutline(points, rotation, tolerance, outline, errorCode)) {
+        result.obj["valid"] = jsonBool(false);
+        result.obj["code"] = jsonStr(errorCode);
+        return result;
+    }
+    Json vertexList = jsonArr();
+    for (const auto &p : outline.vertices) {
+        Json pair = jsonArr();
+        pair.arr.push_back(jsonNum(p.x)); pair.arr.push_back(jsonNum(p.y));
+        vertexList.arr.push_back(std::move(pair));
+    }
+    Json center = jsonArr(); center.arr.push_back(jsonNum(outline.center.x)); center.arr.push_back(jsonNum(outline.center.y));
+    Json size = jsonArr(); size.arr.push_back(jsonNum(outline.sizeX)); size.arr.push_back(jsonNum(outline.sizeY));
+    result.obj["valid"] = jsonBool(true);
+    result.obj["vertices"] = vertexList;
+    result.obj["shape"] = outline.hasShape ? jsonStr(outline.shape) : jsonNull();
+    result.obj["center"] = center;
+    result.obj["size"] = size;
+    result.obj["rotation"] = jsonNum(outline.rotation);
+    return result;
+}
+
 // ------------------------------------------------------------ IR validation
 enum IrKind {
     K_STR, K_BOOL, K_INT, K_DEC, K_REC, K_OPT_REC,
@@ -1446,10 +1682,21 @@ static string handleRequest(const string &line) {
         result.obj["name"] = jsonStr("lcsc3d-core");
         result.obj["protocol"] = jsonNum(1);
         Json methods = jsonArr();
+        methods.arr.push_back(jsonStr("easyeda.pad_outline"));
         methods.arr.push_back(jsonStr("footprint.check"));
         methods.arr.push_back(jsonStr("ir.validate"));
         methods.arr.push_back(jsonStr("ping"));
         result.obj["methods"] = methods;
+    } else if (method == "easyeda.pad_outline") {
+        const Json *params = request.get("params");
+        if (!params || !params->isObj()) {
+            error = jsonObj();
+            error.obj["code"] = jsonStr("invalid_params");
+            error.obj["message"] = jsonStr("params must be an object");
+        } else {
+            result = padOutlineMethod(*params);
+            ok = true;
+        }
     } else if (method == "footprint.check") {
         const Json *params = request.get("params");
         if (!params || !params->isObj()) {
@@ -1488,7 +1735,7 @@ static string handleRequest(const string &line) {
 int main(int argc, char **argv) {
     ios::sync_with_stdio(false);
     if (argc >= 2 && string(argv[1]) == "--version") {
-        cout << "lcsc3d-core 1.1.0 protocol=1\n";
+        cout << "lcsc3d-core 1.2.0 protocol=1\n";
         return 0;
     }
     if (argc >= 3 && string(argv[1]) == "--request") {

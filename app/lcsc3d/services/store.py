@@ -1099,8 +1099,12 @@ class StoreClient:
         payload = self._json(SEARCH_URL + '?' + urlencode({'wd': keyword}), cancelled=cancelled)
         return catalog_products(payload, keyword)
 
+    def product_images(self, product, cancelled=None):
+        """Resolve product photos with the same sources but skip optional catalog metadata."""
+        return self.product(product, cancelled, photos_only=True)
+
     @traced('catalog.detail', lambda self, product, *a, **kw: {'part': safe_part(product.get('part') if isinstance(product, dict) else product)})
-    def product(self, product, cancelled=None):
+    def product(self, product, cancelled=None, *, photos_only=False):
         base = dict(product) if isinstance(product, dict) else {'part': str(product).strip().upper()}
         part = base.get('part', '')
         if not PART.fullmatch(part):
@@ -1125,10 +1129,11 @@ class StoreClient:
                 if detail_error is None:
                     detail_error = exc
         catalog = None
-        try:
-            catalog = next((p for p in self._catalog_search(part, cancelled) if p['part'] == part), None)
-        except StoreError:
-            pass
+        if not (photos_only and official and official.get('images')):
+            try:
+                catalog = next((p for p in self._catalog_search(part, cancelled) if p['part'] == part), None)
+            except StoreError:
+                pass
         # When storefront search requires extra verification, the EDA catalog
         # product ID still opens the official item page and original photos.
         if not official and not identity and catalog and catalog.get('product_id'):
@@ -1152,6 +1157,9 @@ class StoreClient:
                     base['datasheet'] = catalog.get('datasheet', '')
             log_event('DEBUG', 'catalog.datasheet_resolved', part=safe_part(part),
                       available=bool(base.get('datasheet')))
+            if photos_only and base.get('images'):
+                log_event('DEBUG', 'catalog.photos_resolved', part=safe_part(part),
+                          images=len(base.get('images') or []))
             return base
         if catalog:
             base.update({key: value for key, value in catalog.items() if value or key not in base})

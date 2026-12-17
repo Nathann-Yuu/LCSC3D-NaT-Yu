@@ -8,10 +8,12 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
 #canvas { width:100%; height:100%; overflow:hidden; cursor:default; touch-action:none; user-select:none; }
 #canvas.dragging { cursor:default; }
 #canvas > svg { display:block; width:100%; height:100%; }
+#scanLayer { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; display:none; z-index:9; }
 </style>
 </head>
 <body>
 <div id="canvas" aria-label="商城官方器件预览"></div>
+<canvas id="scanLayer" aria-hidden="true"></canvas>
 <script nonce="lcsc3d-svg">
 (() => {
   const canvas = document.getElementById('canvas');
@@ -187,6 +189,7 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
   }
   window.showSvgDocument = (encoded, background, revision, symbolStyle = null) => {
     token = revision; drag = null; svg = null; content = null; box = null;
+    window.stopFootprintScan && window.stopFootprintScan();
     canvas.classList.remove('dragging'); canvas.replaceChildren();
     document.body.style.background = background;
     try {
@@ -270,6 +273,259 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
     box = {x:center.x - fitted.width/zoom/2, y:center.y - fitted.height/zoom/2, width:fitted.width/zoom, height:fitted.height/zoom};
     draw();
   }).observe(canvas);
+  // ---- deterministic footprint check HUD (real report metrics, canvas overlay) ----
+  const scanLayer = document.getElementById('scanLayer');
+  const scanCtx = scanLayer ? scanLayer.getContext('2d') : null;
+  const SCAN_COLORS = {scanning:'#48d7ff', ok:'#34d399', warning:'#fbbf24', error:'#f87171'};
+  const SCAN_MIN_MS = 950, SCAN_HOLD_MS = 1600, SCAN_FADE_MS = 300;
+  let scan = null;
+  function scanPads() {
+    if (!svg) return [];
+    const rect = canvas.getBoundingClientRect(), pads = [];
+    for (const pad of svg.querySelectorAll('g[c_partid="part_pad"]')) {
+      const b = pad.getBoundingClientRect();
+      if (b.width < 1 || b.height < 1) continue;
+      pads.push({x:b.left-rect.left+b.width/2, y:b.top-rect.top+b.height/2,
+                 x0:b.left-rect.left, y0:b.top-rect.top, w:b.width, h:b.height,
+                 number:(pad.getAttribute('number') || '').slice(0,4), pulse:-1e9});
+      if (pads.length >= 600) break;
+    }
+    return pads;
+  }
+  function stopFootprintScan() {
+    if (scan && scan.raf) cancelAnimationFrame(scan.raf);
+    scan = null;
+    if (scanLayer && scanCtx) {
+      scanCtx.setTransform(1,0,0,1,0,0);
+      scanCtx.clearRect(0,0,scanLayer.width,scanLayer.height);
+      scanLayer.style.display = 'none';
+    }
+  }
+  window.stopFootprintScan = stopFootprintScan;
+  function applyScanResult(config, now) {
+    if (!scan) return;
+    scan.config = {...scan.config, ...config};
+    scan.state = config.state || 'ok';
+    scan.resultAt = now;
+    scan.pending = null;
+  }
+  window.startFootprintScan = (config={}) => {
+    stopFootprintScan();
+    if (!scanLayer || !scanCtx || !svg) return;
+    scanLayer.style.display = 'block';
+    const readyNow = !!config.state && config.state !== 'scanning';
+    scan = {config:{stages:[], metrics:[], findings:[], title:'', ...config},
+            start:performance.now(), resultAt:readyNow ? performance.now() : 0,
+            pads:scanPads(), state:readyNow ? config.state : 'scanning', pending:null, raf:0};
+    const frame = now => {
+      if (!scan) return;
+      if (scan.pending && now >= scan.pending.showAt) applyScanResult(scan.pending.config, now);
+      drawScan(now);
+      if (scan) scan.raf = requestAnimationFrame(frame);
+    };
+    scan.raf = requestAnimationFrame(frame);
+  };
+  window.updateFootprintScan = (config={}) => {
+    if (!scan) { window.startFootprintScan(config); return; }
+    const now = performance.now();
+    if (now - scan.start >= SCAN_MIN_MS) applyScanResult(config, now);
+    else scan.pending = {config, showAt:scan.start + SCAN_MIN_MS};
+  };
+  window.getFootprintScanState = () => scan ? ({active:true, state:scan.state, pending:!!scan.pending,
+      stage:scan.config.stages.length, padCount:scan.pads.length, elapsed:performance.now()-scan.start}) : ({active:false});
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x+r, y); ctx.arcTo(x+w, y, x+w, y+h, r); ctx.arcTo(x+w, y+h, x, y+h, r);
+    ctx.arcTo(x, y+h, x, y, r); ctx.arcTo(x, y, x+w, y, r); ctx.closePath();
+  }
+  function drawScan(now) {
+    if (!scan || !scanLayer || !scanCtx) return;
+    const W = Math.max(1, canvas.clientWidth || window.innerWidth);
+    const H = Math.max(1, canvas.clientHeight || window.innerHeight);
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const pw = Math.round(W * dpr), ph = Math.round(H * dpr);
+    if (scanLayer.width !== pw || scanLayer.height !== ph) { scanLayer.width = pw; scanLayer.height = ph; }
+    const ctx = scanCtx;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    const state = scan.resultAt ? scan.state : 'scanning';
+    const color = SCAN_COLORS[state] || SCAN_COLORS.scanning;
+    let alpha = 1;
+    if (scan.resultAt) {
+      const after = now - scan.resultAt;
+      if (after > SCAN_HOLD_MS) alpha = Math.max(0, 1 - (after - SCAN_HOLD_MS) / SCAN_FADE_MS);
+      if (after >= SCAN_HOLD_MS + SCAN_FADE_MS) { stopFootprintScan(); return; }
+    }
+    ctx.globalAlpha = alpha;
+    const mono = 'ui-monospace, SFMono-Regular, Consolas, monospace';
+    const uiFont = '"Microsoft YaHei UI", "Segoe UI", sans-serif';
+    const elapsed = now - scan.start;
+    const sweepCycle = Math.max(1, elapsed / 1500);
+    const sweepPhase = scan.resultAt ? Math.min(1, (scan.resultAt - scan.start) / 1500)
+                                     : ((elapsed % 1500) / 1500);
+    const sweepY = H * sweepPhase;
+    const scanning = !scan.resultAt;
+    // veil + blueprint grid + corner brackets
+    ctx.fillStyle = 'rgba(2, 10, 22, 0.30)'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(72, 215, 255, 0.065)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = 28; x < W; x += 28) { ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, H); }
+    for (let y = 28; y < H; y += 28) { ctx.moveTo(0, y + .5); ctx.lineTo(W, y + .5); }
+    ctx.stroke();
+    const m = 12, corner = 24;
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.globalAlpha = alpha * .85;
+    ctx.beginPath();
+    ctx.moveTo(m, m + corner); ctx.lineTo(m, m); ctx.lineTo(m + corner, m);
+    ctx.moveTo(W - m - corner, m); ctx.lineTo(W - m, m); ctx.lineTo(W - m, m + corner);
+    ctx.moveTo(W - m, H - m - corner); ctx.lineTo(W - m, H - m); ctx.lineTo(W - m - corner, H - m);
+    ctx.moveTo(m + corner, H - m); ctx.lineTo(m, H - m); ctx.lineTo(m, H - m - corner);
+    ctx.stroke();
+    ctx.globalAlpha = alpha;
+    // sweep beam
+    if (scanning) {
+      const grad = ctx.createLinearGradient(0, sweepY - 96, 0, sweepY + 4);
+      grad.addColorStop(0, 'rgba(72,215,255,0)'); grad.addColorStop(.62, 'rgba(72,215,255,0.10)');
+      grad.addColorStop(1, 'rgba(125,236,255,0.48)');
+      ctx.fillStyle = grad; ctx.fillRect(0, Math.max(0, sweepY - 96), W, 100);
+      ctx.fillStyle = 'rgba(196,248,255,0.95)'; ctx.fillRect(0, Math.max(0, sweepY - 1), W, 2);
+      ctx.fillStyle = 'rgba(72,215,255,0.16)';
+      for (let y = sweepY - 7; y > sweepY - 94; y -= 7) ctx.fillRect(0, y, W, 1);
+      // vertical tracking ticks
+      const sx = W * ((elapsed % 2300) / 2300);
+      ctx.fillStyle = 'rgba(128,235,255,0.16)'; ctx.fillRect(sx, 0, 1, H);
+    } else {
+      ctx.fillStyle = color + '55'; ctx.fillRect(0, Math.max(0, sweepY - 1), W, 2);
+    }
+    // pad pings and outlines
+    for (const pad of scan.pads) {
+      if (scanning && Math.abs(pad.y - sweepY) < 28 && now - pad.pulse > 1200) pad.pulse = now;
+      const age = now - pad.pulse;
+      const padColor = scan.resultAt ? color : '#62e7ff';
+      if (pad.pulse > -1e8) {
+        ctx.strokeStyle = padColor + (scan.resultAt ? 'cc' : '88'); ctx.lineWidth = 1;
+        ctx.strokeRect(pad.x0 - 3, pad.y0 - 3, pad.w + 6, pad.h + 6);
+        if (age >= 0 && age < 900) {
+          const t = age / 900, grow = 3 + t * 12;
+          ctx.globalAlpha = alpha * (1 - t) * .9;
+          ctx.strokeStyle = padColor; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(pad.x, pad.y, Math.max(pad.w, pad.h) / 2 + grow, 0, Math.PI * 2); ctx.stroke();
+          ctx.globalAlpha = alpha;
+        }
+      }
+    }
+    // center reticle
+    const cx = W / 2, cy = H / 2, ret = 15 + 2 * Math.sin(elapsed / 170);
+    ctx.strokeStyle = color + '66'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(cx, cy, ret, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - 28, cy); ctx.lineTo(cx - 8, cy); ctx.moveTo(cx + 8, cy); ctx.lineTo(cx + 28, cy);
+    ctx.moveTo(cx, cy - 28); ctx.lineTo(cx, cy - 8); ctx.moveTo(cx, cy + 8); ctx.lineTo(cx, cy + 28);
+    ctx.stroke();
+    // top-left title / status
+    ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+    ctx.fillStyle = '#dcf7ff'; ctx.font = '600 11px ' + mono;
+    ctx.fillText('SPATIAL CHECK // FOOTPRINT', m + 12, m + 9);
+    ctx.fillStyle = color; ctx.font = '11px ' + mono;
+    const statusText = scanning ? '● SCANNING' : state === 'ok' ? '● VERIFIED' : state === 'warning' ? '● REVIEW' : '● ISSUE';
+    ctx.fillText(statusText + (scan.pending ? '  ' + '.'.repeat(1 + Math.floor(elapsed / 180) % 3) : ''), m + 12, m + 26);
+    ctx.fillStyle = 'rgba(180,230,248,0.78)'; ctx.font = '10px ' + mono;
+    if (box && content) {
+      const vx = box.x + ((elapsed * 0.11) % 1) * box.width;
+      const vy = box.y + sweepPhase * box.height;
+      ctx.fillText('X ' + vx.toFixed(2) + '  Y ' + vy.toFixed(2) + '  PAD ' + scan.pads.length, m + 12, m + 43);
+    }
+    // stage HUD (upper-right)
+    const stages = scan.config.stages || [];
+    if (stages.length && !scan.resultAt) {
+      const stageActive = scan.resultAt ? stages.length - 1
+          : Math.min(stages.length - 1, Math.floor(Math.min(1, elapsed / SCAN_MIN_MS) * stages.length));
+      const panelW = 154, rowH = 34, panelH = 28 + stages.length * rowH;
+      const px = Math.max(m + 8, W - panelW - m - 10), py = m + 12;
+      ctx.fillStyle = 'rgba(3, 14, 27, 0.72)'; ctx.strokeStyle = color + '55'; ctx.lineWidth = 1;
+      roundRect(ctx, px, py, panelW, panelH, 6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(160,225,245,0.66)'; ctx.font = '9px ' + mono;
+      ctx.fillText('CHECK PIPELINE', px + 10, py + 8);
+      stages.forEach((stage, index) => {
+        const y = py + 24 + index * rowH;
+        const done = scan.resultAt || index < stageActive;
+        const active = !scan.resultAt && index === stageActive;
+        const stageColor = scan.resultAt ? color : (done ? '#77e6ff' : active ? color : 'rgba(150,200,220,0.5)');
+        ctx.strokeStyle = stageColor; ctx.lineWidth = 1.4;
+        if (done) {
+          ctx.beginPath(); ctx.moveTo(px + 11, y + 7); ctx.lineTo(px + 14, y + 10); ctx.lineTo(px + 19, y + 3); ctx.stroke();
+        } else {
+          ctx.beginPath(); ctx.arc(px + 15, y + 6, 3.2, 0, Math.PI * 2); ctx.stroke();
+        }
+        ctx.fillStyle = stageColor; ctx.font = (active || done ? '600 ' : '') + '11px ' + uiFont;
+        ctx.fillText(String(stage.label || ''), px + 26, y);
+        if (stage.detail) {
+          ctx.fillStyle = 'rgba(175,220,238,0.62)'; ctx.font = '9px ' + uiFont;
+          ctx.fillText(String(stage.detail), px + 26, y + 15);
+        }
+      });
+    }
+    // metrics HUD (bottom-left)
+    const metrics = scan.resultAt ? (scan.config.metrics || []) : [];
+    if (metrics.length) {
+      const bx = m + 12, by = H - m - 56, bw = W - 2 * m - 24;
+      const chipW = Math.min(112, Math.max(48, (bw - 20) / metrics.length - 8));
+      ctx.fillStyle = 'rgba(3, 14, 27, 0.78)'; ctx.strokeStyle = color + '66'; ctx.lineWidth = 1;
+      roundRect(ctx, bx, by, bw, 44, 6); ctx.fill(); ctx.stroke();
+      metrics.forEach((metric, index) => {
+        const x = bx + 10 + index * (chipW + 8);
+        ctx.fillStyle = 'rgba(170,220,240,0.66)'; ctx.font = '9px ' + uiFont;
+        ctx.fillText(String(metric.label || ''), x, by + 7);
+        ctx.fillStyle = '#e6fbff'; ctx.font = '600 13px ' + mono;
+        ctx.fillText(String(metric.value == null ? '' : metric.value).slice(0, 14), x, by + 21);
+      });
+    }
+    // result card
+    if (scan.resultAt) {
+      const age = now - scan.resultAt;
+      const progress = Math.min(1, age / 260);
+      const ease = 1 - Math.pow(1 - progress, 3);
+      const findings = (scan.config.findings || []).slice(0, 3);
+      const cardW = Math.min(360, W - 40);
+      const cardH = 78 + findings.length * 20;
+      const x = (W - cardW) / 2, y = Math.max(54, (H - cardH) / 2);
+      // expanding confirmation ring
+      const ringT = Math.min(1, age / 520);
+      if (ringT < 1) {
+        ctx.save(); ctx.globalAlpha = alpha * (1 - ringT) * .8;
+        ctx.strokeStyle = color; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(cx, cy, 28 + ringT * Math.min(W, H) * .34, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.globalAlpha = alpha * progress;
+      ctx.translate(cx, cy); ctx.scale(.94 + .06 * ease, .94 + .06 * ease); ctx.translate(-cx, -cy);
+      ctx.shadowColor = color + '88'; ctx.shadowBlur = 22;
+      ctx.fillStyle = 'rgba(3, 14, 27, 0.90)'; ctx.strokeStyle = color; ctx.lineWidth = 1.6;
+      roundRect(ctx, x, y, cardW, cardH, 10); ctx.fill(); ctx.stroke();
+      ctx.shadowBlur = 0;
+      const iconX = x + 34, iconY = y + 34;
+      ctx.strokeStyle = color; ctx.lineWidth = 2.4; ctx.beginPath();
+      ctx.arc(iconX, iconY, 13, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath();
+      if (state === 'ok') { ctx.moveTo(iconX - 6, iconY); ctx.lineTo(iconX - 1, iconY + 5); ctx.lineTo(iconX + 7, iconY - 5); }
+      else if (state === 'warning') { ctx.moveTo(iconX, iconY - 6); ctx.lineTo(iconX, iconY + 2); ctx.moveTo(iconX, iconY + 5); ctx.lineTo(iconX, iconY + 6); }
+      else { ctx.moveTo(iconX - 5, iconY - 5); ctx.lineTo(iconX + 5, iconY + 5); ctx.moveTo(iconX + 5, iconY - 5); ctx.lineTo(iconX - 5, iconY + 5); }
+      ctx.stroke();
+      ctx.textAlign = 'left'; ctx.fillStyle = '#eefcff'; ctx.font = '600 13px ' + uiFont;
+      ctx.fillText(String(scan.config.summary || (state === 'ok' ? '封装检查通过' : '封装检查完成')).slice(0, 44), x + 58, y + 18);
+      ctx.fillStyle = 'rgba(180,225,242,0.72)'; ctx.font = '10px ' + mono;
+      ctx.fillText('CHECK COMPLETE // ' + String(scan.config.title || ''), x + 58, y + 38);
+      findings.forEach((finding, index) => {
+        const tone = finding.severity === 'error' ? '#f87171' : finding.severity === 'warning' ? '#fbbf24' : '#7dd3fc';
+        ctx.fillStyle = tone; ctx.fillRect(x + 22, y + 58 + index * 20, 3, 10);
+        ctx.fillStyle = 'rgba(225,244,252,0.86)'; ctx.font = '10px ' + uiFont;
+        ctx.fillText(String(finding.message || '').slice(0, 44), x + 32, y + 58 + index * 20);
+      });
+      ctx.restore();
+    }
+    ctx.restore();
+  }
   window.getSvgPreviewState = () => ({token, loaded:!!svg, zoom, autoFit, box:box && {...box}});
 })();
 </script>

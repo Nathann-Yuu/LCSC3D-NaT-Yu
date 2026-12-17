@@ -24,6 +24,7 @@ from lcsc3d.services.backend import (Cancelled, DownloadError, NetworkApi, Optio
                      get_component_metadata, parse_part_numbers, import_existing_libraries)
 from lcsc3d.core.output_transaction import BatchCancellation
 from lcsc3d.models.model3d import model_reference, read_obj
+from lcsc3d.eda.model_check import check_model
 from lcsc3d.ui.library_preview import build_library_preview, styled_symbol, VectorPreviewView, SYMBOL_BACKGROUND, FOOTPRINT_BACKGROUND
 from lcsc3d.eda.symbol_style import SYMBOL_STYLES, normalize_symbol_style
 from lcsc3d.eda.altium import MODEL_LAYERS
@@ -55,7 +56,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.10.0'
+VERSION = '2.11.0'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -317,6 +318,52 @@ class FootprintCheckWorker(QThread):
                 self.loaded.emit(self.part, None, str(exc))
 
 
+class ModelCheckWorker(QThread):
+    loaded = Signal(str, object, str)
+
+    def __init__(self, part, refresh=False, parent=None):
+        super().__init__(parent)
+        self.part, self.refresh = part, refresh
+        self.cancelled = threading.Event()
+        self.log_context = new_context(feature='preview', part=safe_part(part), viewer='model_check')
+
+    @contextual
+    def run(self):
+        try:
+            log_event('DEBUG', 'model.check_started', refresh=self.refresh)
+            api = NetworkApi(self.cancelled, use_cache=not self.refresh)
+            data = api.get_cad_data_of_component(self.part)
+            api.check_cancelled()
+            component = parse_component(data, self.part, api.check_cancelled, domains=('symbol', 'footprint'))
+            api.check_cancelled()
+            reference = model_reference(data)
+            obj_text, obj_error, model_name = None, '', ''
+            if reference is not None:
+                model_name = reference.name
+                try:
+                    obj_text = api.get_raw_3d_model_obj(reference.uuid)
+                    api.check_cancelled()
+                    if not obj_text:
+                        obj_error = ui_text('官方库没有可预览的 OBJ 模型')
+                except Cancelled:
+                    raise
+                except Exception as exc:
+                    record_error(exc, 'model.obj_fetch_failed', level='WARNING')
+                    obj_error = str(exc) if isinstance(exc, DownloadError) else ui_text('官方 3D 模型获取失败')
+            report = check_model(component, obj_text, model_name=model_name, obj_error=obj_error)
+            payload = report.to_dict()
+            log_event('INFO' if report.passed else 'WARNING', 'model.check_completed',
+                      state=report.state, errors=report.errors, warnings=report.warnings,
+                      codes=[finding.code for finding in report.findings if finding.severity != 'info'])
+            self.loaded.emit(self.part, payload, '')
+        except Cancelled:
+            log_event('INFO', 'model.check_cancelled')
+        except Exception as exc:
+            if not self.cancelled.is_set():
+                record_error(exc, 'model.check_failed')
+                self.loaded.emit(self.part, None, str(exc))
+
+
 class AIReviewWorker(QThread):
     completed = Signal(str, str, str)
 
@@ -435,6 +482,12 @@ class MainWindow(FramelessMainWindow):
         self.footprint_cache = OrderedDict()
         self.footprint_worker = None
         self.footprint_pending = None
+        self.footprint_scan_armed = ''
+        self.footprint_scan_shown_for = ''
+        self.footprint_displayed_part = ''
+        self.model_check_cache = OrderedDict()
+        self.model_check_worker = None
+        self.model_check_pending = None
         self.ai_review_worker = None
         self.pdf_worker = None
         self.pdf_pending = None
@@ -991,22 +1044,12 @@ class MainWindow(FramelessMainWindow):
         self.footprint_check_slot = QStackedWidget()
         self.footprint_check_slot.setObjectName('footprintCheckSlot')
         self.footprint_check_slot.setFixedSize(88, 26)
-        self.footprint_check_progress_page = QWidget()
-        progress_layout = QHBoxLayout(self.footprint_check_progress_page)
-        progress_layout.setContentsMargins(4, 0, 4, 0)
-        self.footprint_check_progress = QProgressBar()
-        self.footprint_check_progress.setObjectName('footprintCheckProgress')
-        self.footprint_check_progress.setTextVisible(False)
-        self.footprint_check_progress.setRange(0, 100)
-        self.footprint_check_progress.setValue(0)
-        self.footprint_check_progress.setFixedHeight(8)
-        progress_layout.addWidget(self.footprint_check_progress)
         self.footprint_check_badge = QLabel('')
         self.footprint_check_badge.setObjectName('footprintCheckBadge')
         self.footprint_check_badge.setAlignment(Qt.AlignCenter)
         self.footprint_check_badge.setFixedSize(88, 26)
-        self.footprint_check_slot.addWidget(self.footprint_check_progress_page)
         self.footprint_check_slot.addWidget(self.footprint_check_badge)
+        self.footprint_check_slot.setCurrentWidget(self.footprint_check_badge)
         check_panel.addWidget(self.footprint_check_slot, 0, Qt.AlignVCenter)
         self.footprint_check_button = QPushButton(ui_text('校对'))
         self.footprint_check_button.setAutoDefault(False)
@@ -1015,6 +1058,28 @@ class MainWindow(FramelessMainWindow):
         check_panel.addWidget(self.footprint_check_button)
         self.footprint_check_panel.setVisible(False)
         preview_head.addWidget(self.footprint_check_panel, 0, Qt.AlignVCenter)
+        self.model_check_panel = QWidget()
+        self.model_check_panel.setObjectName('modelCheckPanel')
+        model_check_layout = QHBoxLayout(self.model_check_panel)
+        model_check_layout.setContentsMargins(0, 0, 0, 0)
+        model_check_layout.setSpacing(6)
+        self.model_check_slot = QStackedWidget()
+        self.model_check_slot.setObjectName('modelCheckSlot')
+        self.model_check_slot.setFixedSize(88, 26)
+        self.model_check_badge = QLabel('')
+        self.model_check_badge.setObjectName('modelCheckBadge')
+        self.model_check_badge.setAlignment(Qt.AlignCenter)
+        self.model_check_badge.setFixedSize(88, 26)
+        self.model_check_slot.addWidget(self.model_check_badge)
+        self.model_check_slot.setCurrentWidget(self.model_check_badge)
+        model_check_layout.addWidget(self.model_check_slot, 0, Qt.AlignVCenter)
+        self.model_check_button = QPushButton(ui_text('校对'))
+        self.model_check_button.setAutoDefault(False)
+        self.model_check_button.setToolTip(ui_text('重新执行 3D 模型与封装一致性检查'))
+        self.model_check_button.clicked.connect(self.recheck_model_check)
+        model_check_layout.addWidget(self.model_check_button)
+        self.model_check_panel.setVisible(False)
+        preview_head.addWidget(self.model_check_panel, 0, Qt.AlignVCenter)
         self.preview_top_layout.addWidget(self.preview_head_widget)
         preview_modes = QHBoxLayout()
         self.preview_mode_group = QButtonGroup(self)
@@ -1354,10 +1419,10 @@ class MainWindow(FramelessMainWindow):
         tokens = theme_manager().tokens
         scale = tokens['font_size'] / 13
         for button in (self.queue_button, self.clear_button, self.symbol_style_box,
-                       self.footprint_check_button, self.ai_review_button):
+                       self.footprint_check_button, self.model_check_button, self.ai_review_button):
             button.ensurePolished()
         for widget in (self.preview_caption, self.preview_status, self.preview_legend,
-                       self.footprint_check_badge):
+                       self.footprint_check_badge, self.model_check_badge):
             widget.ensurePolished()
         button_height = max(self.queue_button.sizeHint().height(), self.clear_button.sizeHint().height())
         self.input.setFixedHeight(max(78, self.input.fontMetrics().lineSpacing() * 3 + 24,
@@ -1861,7 +1926,14 @@ class MainWindow(FramelessMainWindow):
             if worker:
                 worker.cancelled.set()
         self.footprint_check_panel.setVisible(False)
-        self.footprint_check_progress.setValue(0)
+        self.footprint_scan_armed = ''
+        self.footprint_scan_shown_for = ''
+        self.footprint_displayed_part = ''
+        self.footprint_view.stop_scan()
+        self.model_check_panel.setVisible(False)
+        self.model_check_pending = None
+        if self.model_check_worker:
+            self.model_check_worker.cancelled.set()
         self.ai_review_button.hide()
         self.pdf_preview.clear()
         self.web_model, self.web_error = None, ''
@@ -2478,17 +2550,21 @@ class MainWindow(FramelessMainWindow):
         self.web.setContextMenuPolicy(Qt.NoContextMenu)
         self.preview_stack.addWidget(self.web)
 
-    def sync_footprint_badge_size(self):
-        badge = self.footprint_check_badge
-        button = self.footprint_check_button
+    def _sync_badge_size(self, slot, badge, button):
         badge.ensurePolished()
         button.ensurePolished()
         text_width = badge.fontMetrics().horizontalAdvance(badge.text()) if badge.text() else 0
         width = max(64, text_width + 20)
         height = max(24, button.sizeHint().height())
-        for widget in (self.footprint_check_slot, badge):
+        for widget in (slot, badge):
             if widget.width() != width or widget.height() != height:
                 widget.setFixedSize(width, height)
+
+    def sync_footprint_badge_size(self):
+        self._sync_badge_size(self.footprint_check_slot, self.footprint_check_badge, self.footprint_check_button)
+
+    def sync_model_badge_size(self):
+        self._sync_badge_size(self.model_check_slot, self.model_check_badge, self.model_check_button)
 
     def set_preview_mode(self, mode):
         self.preview_mode = mode
@@ -2496,8 +2572,14 @@ class MainWindow(FramelessMainWindow):
         self.preview_mode_buttons[mode].setChecked(True)
         self.fit_button.setVisible(mode != 'pdf')
         self.preview_legend.setVisible(mode == 'footprint')
+        if mode != '3d':
+            self.model_check_panel.setVisible(False)
         if mode != 'footprint':
             self.footprint_check_panel.setVisible(False)
+            self.footprint_scan_armed = ''
+            self.footprint_scan_shown_for = ''
+            self.footprint_displayed_part = ''
+            self.footprint_view.stop_scan()
         self.symbol_unit_box.setVisible(mode == 'symbol' and self.symbol_unit_box.count() > 1)
         part = self.current_preview or self.selected_part()
         if part:
@@ -2540,6 +2622,7 @@ class MainWindow(FramelessMainWindow):
         self.symbol_unit_box.hide()
         self.set_preview_caption(part + ui_text(' · 3D 模型'))
         self.preview_stack.setCurrentWidget(self.web)
+        self.request_model_check(part, refresh=reload)
         if part == self.current_3d and self.viewer_started and not reload:
             self.fit_button.setEnabled(self.web_state[0] == 'ready')
             self.on_preview_state(*self.web_state)
@@ -2649,15 +2732,27 @@ class MainWindow(FramelessMainWindow):
                 and self.pdf_preview.load_state[0] == 'ready'):
             self.pdf_preview.set_state(*self.pdf_preview.load_state)
             return
+        worker = self.pdf_worker
+        if worker is not None and not worker.cancelled.is_set():
+            if worker.part == part:
+                # A refresh click during an active fetch must not restart the network work.
+                log_event('DEBUG', 'preview.pdf_reload_coalesced', part=safe_part(part))
+                return
+            else:
+                self.pdf_revision += 1
+                self.pdf_pending = (part, self.pdf_revision, reload)
+                self.fit_button.setEnabled(False)
+                if self.pdf_preview.part != part:
+                    self.pdf_preview.begin_part(part)
+                worker.cancelled.set()
+                return
         self.pdf_revision += 1
         revision = self.pdf_revision
         self.fit_button.setEnabled(False)
-        self.pdf_preview.begin_part(part)
-        if self.pdf_worker is not None:
-            if self.pdf_worker.part != part or self.pdf_worker.cancelled.is_set() or reload:
-                self.pdf_pending = (part, revision, reload)
-                self.pdf_worker.cancelled.set()
-            return
+        if reload and self.pdf_preview.part == part and self.pdf_preview.document is not None:
+            self.pdf_preview.begin_refresh(part)
+        else:
+            self.pdf_preview.begin_part(part)
         self.start_pdf_preview(part, revision, reload)
 
     def start_pdf_preview(self, part, revision, refresh):
@@ -2683,7 +2778,8 @@ class MainWindow(FramelessMainWindow):
         title = result.get('title') or ''
         if title and title != part:
             self.set_preview_caption(part + ui_text(' · 数据手册') + ' · ' + title)
-        self.pdf_preview.show_result(part, result)
+        if not self.pdf_preview.show_result(part, result):
+            log_event('WARNING', 'preview.pdf_show_failed', part=safe_part(part))
 
     def pdf_preview_failed(self, part, revision, message):
         if (self.close_when_finished or revision != self.pdf_revision
@@ -2739,6 +2835,8 @@ class MainWindow(FramelessMainWindow):
             self.library_cache.pop(part, None)
             self.footprint_cache.pop(part, None)
         if self.preview_mode == 'footprint':
+            if reload:
+                self.footprint_scan_armed = part
             self.request_footprint_check(part)
         if part in self.library_cache:
             self.library_cache.move_to_end(part)
@@ -2825,6 +2923,24 @@ class MainWindow(FramelessMainWindow):
             return
         self.preview_stack.setCurrentWidget(view)
         self.on_vector_preview_state(view, *view.load_state)
+        if self.preview_mode == 'symbol':
+            self.footprint_displayed_part = ''
+            self.footprint_view.stop_scan()
+            return
+        self.footprint_displayed_part = part
+        if self.footprint_scan_armed == part:
+            entry = self.footprint_cache.get(part)
+            if entry is None:
+                if self.footprint_scan_shown_for != part:
+                    self._start_footprint_scan(part)
+            else:
+                if self.footprint_scan_shown_for != part:
+                    self._start_footprint_scan(part)
+                self._finish_footprint_scan(part, entry)
+                self.footprint_scan_armed = ''
+        else:
+            self.footprint_scan_shown_for = ''
+            self.footprint_view.stop_scan()
 
     def on_vector_preview_state(self, view, status, message):
         if self.preview_mode not in ('symbol', 'footprint') or self.preview_stack.currentWidget() is not view:
@@ -2839,12 +2955,69 @@ class MainWindow(FramelessMainWindow):
                                      view.document.count)
         self.on_preview_state(status, message)
 
+    def footprint_scan_stages(self):
+        return [
+            {'label': ui_text('读取封装数据'), 'detail': ui_text('解析焊盘与丝印')},
+            {'label': ui_text('识别焊盘轮廓'), 'detail': ui_text('铜箔轮廓与孔环')},
+            {'label': ui_text('几何关系检查'), 'detail': ui_text('引脚映射、重叠与间距')},
+            {'label': ui_text('IPC-7351 比对'), 'detail': ui_text('标称焊盘尺寸复核')},
+        ]
+
+    def footprint_scan_payload(self, part, entry=None):
+        stages = self.footprint_scan_stages()
+        if entry is None:
+            return {'title': part, 'state': 'scanning', 'stages': stages, 'metrics': [], 'findings': []}
+        report = entry.get('report') if isinstance(entry, dict) else None
+        error = entry.get('error') if isinstance(entry, dict) else ''
+        if error or not report:
+            message = str(error) if error else ui_text('封装检查暂不可用')
+            return {'title': part, 'state': 'error', 'summary': ui_text('封装检查暂不可用'),
+                    'stages': stages, 'metrics': [],
+                    'findings': [{'severity': 'error', 'message': message}]}
+        findings = [item for item in (report.get('findings') or []) if item.get('severity') != 'info']
+        errors, warnings = int(report.get('errors', 0)), int(report.get('warnings', 0))
+        state = 'error' if errors else 'warning' if warnings else 'ok'
+        ipc = report.get('ipc') if isinstance(report.get('ipc'), dict) else None
+        stages[0]['detail'] = str(report.get('package') or part)[:24]
+        stages[1]['detail'] = ui_message('{0} 个焊盘 · {1} 个引脚',
+                                         int(report.get('pad_count', 0)), int(report.get('pin_count', 0)))
+        stages[2]['detail'] = ui_message('{0} 项需要关注', len(findings)) if findings else ui_text('未发现重叠或映射问题')
+        stages[3]['detail'] = (ui_message('标称 {0}', ipc.get('label') or ipc.get('size') or '')
+                               if ipc else ui_text('非阻容感封装，跳过标称比对'))
+        metrics = [
+            {'label': ui_text('焊盘'), 'value': str(int(report.get('pad_count', 0)))},
+            {'label': ui_text('引脚'), 'value': str(int(report.get('pin_count', 0)))},
+        ]
+        if ipc:
+            metrics.append({'label': ui_text('IPC 标称'), 'value': str(ipc.get('label') or ipc.get('size') or '')})
+        metrics.append({'label': ui_text('提醒'), 'value': str(len(findings))})
+        summary = str(report.get('summary') or '').strip()
+        if not summary:
+            summary = ui_text('封装检查通过') if state == 'ok' else ui_text('封装检查完成')
+        return {'title': part, 'state': state, 'summary': summary, 'stages': stages, 'metrics': metrics,
+                'findings': [{'severity': item.get('severity', 'warning'), 'message': str(item.get('message', ''))}
+                             for item in findings[:3]]}
+
+    def _start_footprint_scan(self, part):
+        self.footprint_scan_shown_for = part
+        self.footprint_view.start_scan(self.footprint_scan_payload(part))
+        log_event('INFO', 'footprint.scan_started', part=safe_part(part))
+
+    def _finish_footprint_scan(self, part, entry):
+        payload = self.footprint_scan_payload(part, entry)
+        self.footprint_view.update_scan(payload)
+        log_event('INFO', 'footprint.scan_finished', part=safe_part(part), state=payload['state'],
+                  findings=len(payload.get('findings') or []))
+
     def request_footprint_check(self, part):
         if part in self.footprint_cache:
             self.footprint_pending = None
+            if self.footprint_scan_armed != part:
+                self.footprint_scan_armed = ''
             self.update_footprint_check_ui(part)
             return
         self.footprint_pending = part
+        self.footprint_scan_armed = part
         self.update_footprint_check_ui(part)
         if self.footprint_worker is not None:
             if self.footprint_worker.part != part:
@@ -2857,27 +3030,18 @@ class MainWindow(FramelessMainWindow):
             worker = FootprintCheckWorker(part, self)
         self.footprint_worker = worker
         worker.loaded.connect(self.footprint_check_loaded)
-        worker.progress.connect(self.footprint_check_progress_changed)
         worker.finished.connect(self.footprint_check_finished)
-        if part == self.current_preview and self.preview_mode == 'footprint':
-            self.footprint_check_slot.setCurrentWidget(self.footprint_check_progress_page)
-            self.footprint_check_progress.setValue(5)
+        if (part == self.current_preview and self.preview_mode == 'footprint'
+                and self.footprint_displayed_part == part and self.footprint_scan_shown_for != part):
+            self._start_footprint_scan(part)
         worker.start()
-
-    def footprint_check_progress_changed(self, part, value):
-        if part != self.current_preview or self.preview_mode != 'footprint':
-            return
-        if part in self.footprint_cache:
-            return
-        self.footprint_check_slot.setCurrentWidget(self.footprint_check_progress_page)
-        self.footprint_check_progress.setValue(max(0, min(100, int(value))))
 
     def recheck_footprint(self):
         part = self.current_preview
         if not part or self.preview_mode != 'footprint':
             return
         self.footprint_cache.pop(part, None)
-        self.footprint_check_progress.setValue(0)
+        self.footprint_scan_armed = part
         log_event('INFO', 'footprint.check_requested', part=safe_part(part))
         self.request_footprint_check(part)
 
@@ -2891,6 +3055,14 @@ class MainWindow(FramelessMainWindow):
             self.footprint_cache.popitem(last=False)
         if self.preview_mode == 'footprint' and part == self.current_preview:
             self.update_footprint_check_ui(part)
+            if self.footprint_scan_armed == part and self.footprint_displayed_part == part:
+                if self.footprint_scan_shown_for != part:
+                    self._start_footprint_scan(part)
+                self._finish_footprint_scan(part, self.footprint_cache[part])
+                self.footprint_scan_armed = ''
+            elif self.footprint_scan_shown_for == part and self.footprint_displayed_part != part:
+                self.footprint_view.stop_scan()
+                self.footprint_scan_shown_for = ''
 
     def footprint_check_finished(self):
         worker, self.footprint_worker = self.footprint_worker, None
@@ -2916,9 +3088,13 @@ class MainWindow(FramelessMainWindow):
         error = entry.get('error') if entry else ''
         flagged = False
         if entry is None:
-            self.footprint_check_slot.setCurrentWidget(self.footprint_check_progress_page)
-            if self.footprint_worker is None or self.footprint_worker.part != part:
-                self.footprint_check_progress.setValue(0)
+            self.footprint_check_badge.setText(ui_text('校对中'))
+            self.footprint_check_badge.setToolTip(ui_text('正在校对封装几何与 IPC 规则…'))
+            self.footprint_check_badge.setProperty('state', 'pending')
+            self.footprint_check_badge.style().unpolish(self.footprint_check_badge)
+            self.footprint_check_badge.style().polish(self.footprint_check_badge)
+            self.sync_footprint_badge_size()
+            self.footprint_check_slot.setCurrentWidget(self.footprint_check_badge)
             self.footprint_check_button.setEnabled(False)
             self.footprint_check_button.setToolTip(ui_text('正在校对封装几何与 IPC 规则…'))
             self.ai_review_button.hide()
@@ -2956,6 +3132,111 @@ class MainWindow(FramelessMainWindow):
         self.ai_review_button.setToolTip(
             ui_text('使用已配置的 AI 服务解读封装检查结果') if configured
             else ui_text('请先在「设置 → AI 服务」中配置接口地址、模型和 API Key'))
+
+    def request_model_check(self, part, refresh=False):
+        if not part:
+            return
+        if not refresh and part in self.model_check_cache:
+            self.model_check_pending = None
+            self.update_model_check_ui(part)
+            return
+        self.model_check_pending = (part, refresh)
+        self.update_model_check_ui(part)
+        worker = self.model_check_worker
+        if worker is not None and not worker.cancelled.is_set():
+            if worker.part != part or refresh:
+                worker.cancelled.set()
+            return
+        # A cancelled worker is still finishing; the pending request restarts when it ends.
+        if worker is not None and worker.part == part and not refresh:
+            return
+        self.start_model_check(part, refresh)
+
+    def start_model_check(self, part, refresh=False):
+        with log_context(getattr(self, 'preview_diagnostic_context', {})):
+            worker = ModelCheckWorker(part, refresh, self)
+        self.model_check_worker = worker
+        worker.loaded.connect(self.model_check_loaded)
+        worker.finished.connect(self.model_check_finished)
+        if part == self.current_preview and self.preview_mode == '3d':
+            self.update_model_check_ui(part)
+        worker.start()
+
+    def model_check_loaded(self, part, report, error):
+        worker = self.model_check_worker
+        if worker is not None and worker.cancelled.is_set():
+            return
+        self.model_check_cache[part] = {'report': report, 'error': error}
+        self.model_check_cache.move_to_end(part)
+        while len(self.model_check_cache) > 32:
+            self.model_check_cache.popitem(last=False)
+        if self.preview_mode == '3d' and part == self.current_preview:
+            self.update_model_check_ui(part)
+
+    def model_check_finished(self):
+        worker, self.model_check_worker = self.model_check_worker, None
+        if worker:
+            worker.deleteLater()
+        pending, self.model_check_pending = self.model_check_pending, None
+        if self.close_when_finished:
+            return
+        if pending and self.preview_mode == '3d' and pending[0] == self.current_preview:
+            if pending[0] in self.model_check_cache and not pending[1]:
+                self.update_model_check_ui(pending[0])
+            else:
+                self.start_model_check(*pending)
+
+    def recheck_model_check(self):
+        part = self.current_preview
+        if not part or self.preview_mode != '3d':
+            return
+        self.model_check_cache.pop(part, None)
+        log_event('INFO', 'model.check_requested', part=safe_part(part))
+        self.request_model_check(part, refresh=True)
+
+    def update_model_check_ui(self, part, loading=False):
+        if self.preview_mode != '3d' or not part:
+            self.model_check_panel.setVisible(False)
+            return
+        self.model_check_panel.setVisible(True)
+        entry = self.model_check_cache.get(part)
+        report = entry.get('report') if entry else None
+        error = entry.get('error') if entry else ''
+        if entry is None:
+            self.model_check_badge.setText(ui_text('校对中'))
+            self.model_check_badge.setToolTip(ui_text('正在校验 3D 模型尺寸、位置与封装几何…'))
+            self.model_check_badge.setProperty('state', 'pending')
+            self.model_check_badge.style().unpolish(self.model_check_badge)
+            self.model_check_badge.style().polish(self.model_check_badge)
+            self.sync_model_badge_size()
+            self.model_check_button.setEnabled(False)
+            self.model_check_button.setToolTip(ui_text('正在校验 3D 模型与封装一致性…'))
+            return
+        if error or not report:
+            label_text = ui_text('异常')
+            state = 'error'
+            tooltip = ui_message('3D 模型校对暂不可用：{0}', error) if error else ui_text('3D 模型校对暂不可用')
+        else:
+            warnings, errors = int(report.get('warnings', 0)), int(report.get('errors', 0))
+            state = report.get('state') if report.get('state') in ('ok', 'warning', 'error') else (
+                'error' if errors else 'warning' if warnings else 'ok')
+            if state == 'error':
+                label_text = ui_message('异常 · {0}', errors or len(report.get('findings', [])))
+            elif state == 'warning':
+                label_text = ui_message('存疑 · {0}', warnings)
+            else:
+                label_text = ui_text('通过')
+            findings = report.get('findings') or []
+            tooltip = '\n'.join(str(item.get('message', '')) for item in findings if item.get('message')) \
+                or str(report.get('summary') or '')
+        self.model_check_badge.setText(render(label_text))
+        self.model_check_badge.setToolTip(render(tooltip) if tooltip else '')
+        self.model_check_badge.setProperty('state', state)
+        self.model_check_badge.style().unpolish(self.model_check_badge)
+        self.model_check_badge.style().polish(self.model_check_badge)
+        self.sync_model_badge_size()
+        self.model_check_button.setEnabled(True)
+        self.model_check_button.setToolTip(ui_text('重新执行 3D 模型与封装一致性检查'))
 
     def start_ai_review(self):
         if self.ai_review_worker is not None:
@@ -3351,6 +3632,7 @@ class MainWindow(FramelessMainWindow):
         if (self.product_preview.jobs.workers or store_running or update_worker is not None or log_worker is not None
                 or ai_test_worker is not None or self.model_worker is not None or self.library_worker is not None
                 or self.pdf_worker is not None or self.info_worker is not None or self.footprint_worker is not None
+                or self.model_check_worker is not None
                 or self.ai_review_worker is not None or self.worker and self.worker.isRunning()):
             if update_worker is not None and not self.close_when_finished:
                 self.update_dialog.closing = True
@@ -3368,7 +3650,9 @@ class MainWindow(FramelessMainWindow):
             self.model_pending = None
             self.pdf_pending = None
             self.footprint_pending = None
-            for worker in (self.info_worker, self.library_worker, self.model_worker, self.pdf_worker, self.footprint_worker):
+            self.model_check_pending = None
+            for worker in (self.info_worker, self.library_worker, self.model_worker, self.pdf_worker,
+                           self.footprint_worker, self.model_check_worker):
                 if worker is not None:
                     worker.cancelled.set()
             self.setEnabled(False)

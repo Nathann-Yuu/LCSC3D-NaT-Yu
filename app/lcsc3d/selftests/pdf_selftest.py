@@ -82,7 +82,19 @@ def start(window, folder):
                 assert window.preview_mode_buttons['pdf'].isChecked()
                 assert '数据手册' in window.preview_caption.text()
                 assert widget.title=='Model-C2040'
-                report['pdf_preview']={'state':'ready','pages':widget.page_count(),'title':widget.title}
+                state.setdefault('rendered_at',time.monotonic())
+                image=widget.view.viewport().grab().toImage()
+                dark=total=0
+                for y in range(0,image.height(),4):
+                    for x in range(0,image.width(),4):
+                        color=image.pixelColor(x,y); total+=1
+                        if (color.red()+color.green()+color.blue())/3<128:dark+=1
+                if dark<20:
+                    if time.monotonic()-state['rendered_at']>8:
+                        raise AssertionError(f'PDF page stayed blank ({dark}/{total} dark samples)')
+                    return
+                report['pdf_preview']={'state':'ready','pages':widget.page_count(),'title':widget.title,
+                    'rendered':True,'dark_samples':dark,'render_ms':round((time.monotonic()-state['rendered_at'])*1000)}
                 window.grab().save(str(root/'pdf-preview.png'))
                 window.step_box.setChecked(False);window.pdf_box.setChecked(True)
                 window.bind_3d_box.setChecked(False)

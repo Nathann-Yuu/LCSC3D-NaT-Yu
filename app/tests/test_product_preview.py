@@ -7,8 +7,8 @@ from lcsc3d.ui import main
 from lcsc3d.ui.favorites import FavoritesDialog
 from lcsc3d.services.store import StoreError
 from lcsc3d.ui.product_preview import ProductPreview
-from PySide6.QtCore import Qt, QBuffer, QIODevice, QEvent
-from PySide6.QtGui import QImage, QColor
+from PySide6.QtCore import Qt, QBuffer, QIODevice, QEvent, QPoint, QPointF
+from PySide6.QtGui import QImage, QColor, QWheelEvent
 from PySide6.QtWidgets import QApplication
 from qt_wait import wait_until
 
@@ -68,6 +68,77 @@ class ProductPreviewTests(PreferencesTestCase):
         self.assertEqual(self.widget.view.zoom, 2)
         self.widget.view.fit_photo()
         self.assertTrue(self.widget.view.fitted)
+
+    def test_ctrl_wheel_switches_photos_and_plain_wheel_zooms(self):
+        self.widget.select('C2040')
+        self.wait(lambda: self.widget.load_state[0] == 'ready')
+        before = self.widget.view.zoom
+        center = QPointF(self.widget.view.viewport().rect().center())
+        plain = QWheelEvent(center, center, QPoint(), QPoint(0, 120), Qt.NoButton, Qt.NoModifier,
+                            Qt.NoScrollPhase, False)
+        QApplication.sendEvent(self.widget.view.viewport(), plain)
+        self.assertGreater(self.widget.view.zoom, before)
+        ctrl = QWheelEvent(center, center, QPoint(), QPoint(0, -120), Qt.NoButton, Qt.ControlModifier,
+                           Qt.NoScrollPhase, False)
+        QApplication.sendEvent(self.widget.view.viewport(), ctrl)
+        self.wait(lambda: self.widget.load_state[0] == 'ready' and self.widget.index == 1)
+        self.assertEqual(self.widget.position.text(), '2 / 2')
+        ctrl_up = QWheelEvent(center, center, QPoint(), QPoint(0, 120), Qt.NoButton, Qt.ControlModifier,
+                              Qt.NoScrollPhase, False)
+        QApplication.sendEvent(self.widget.view.viewport(), ctrl_up)
+        self.wait(lambda: self.widget.load_state[0] == 'ready' and self.widget.index == 0)
+        self.assertEqual(self.widget.position.text(), '1 / 2')
+
+    def test_previous_photo_remains_visible_until_the_next_image_decodes(self):
+        started, release = threading.Event(), threading.Event()
+        class SlowImage(FakePhotos):
+            def image(self, url, stop):
+                if url == 'blue':
+                    started.set()
+                    release.wait(3)
+                return picture(url)
+        self.widget.factory = SlowImage
+        self.widget.client = None
+        self.widget.select('C2040')
+        self.wait(lambda: self.widget.load_state[0] == 'ready')
+        self.widget.next.click()
+        self.assertTrue(started.wait(1))
+        self.assertIsNotNone(self.widget.view.photo)
+        self.assertEqual(self.widget.view.photo.pixmap().toImage().pixelColor(0, 0), QColor('red'))
+        self.assertEqual(self.widget.position.text(), '2 / 2')
+        release.set()
+        self.wait(lambda: self.widget.load_state[0] == 'ready' and self.widget.index == 1)
+        self.assertEqual(self.widget.view.photo.pixmap().toImage().pixelColor(0, 0), QColor('blue'))
+
+    def test_repeated_reload_coalesces_and_product_metadata_is_cached_across_parts(self):
+        started, release = threading.Event(), threading.Event()
+        calls, images = [], []
+        class Counting(FakePhotos):
+            def product(self, part, stop):
+                calls.append(part)
+                if part == 'C1' and len(calls) == 1:
+                    started.set()
+                    release.wait(3)
+                return {'part': part, 'images': ['red', 'blue']}
+            def image(self, url, stop):
+                images.append(url)
+                return picture(url)
+        self.widget.factory = Counting
+        self.widget.client = None
+        self.widget.select('C1')
+        self.assertTrue(started.wait(1))
+        self.widget.select('C1', refresh=True)
+        self.widget.select('C1', refresh=True)
+        release.set()
+        self.wait(lambda: self.widget.load_state[0] == 'ready')
+        self.assertEqual(calls, ['C1'])
+        self.widget.select('C2')
+        self.wait(lambda: self.widget.load_state[0] == 'ready' and self.widget.part == 'C2')
+        self.widget.select('C1')
+        self.wait(lambda: self.widget.load_state[0] == 'ready' and self.widget.part == 'C1')
+        self.assertEqual(calls, ['C1', 'C2'])
+        self.assertEqual(images.count('red'), 1)
+        self.assertEqual(self.widget.view.photo.pixmap().toImage().pixelColor(0, 0), QColor('red'))
 
     def test_late_response_cannot_replace_the_current_product(self):
         started, release = threading.Event(), threading.Event()

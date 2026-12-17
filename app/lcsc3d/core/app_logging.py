@@ -352,6 +352,10 @@ def log_script_error(level, message, line, viewer):
 def install_qt_logging():
     from PySide6.QtCore import qInstallMessageHandler, qVersion
     def handler(kind, context, message):
+        if message == 'QObject::connect(QPdfDocument, QPdfLinkModel): invalid nullptr parameter':
+            # QtPdf emits this harmless internal warning when QPdfView releases a document.
+            log_event('DEBUG', 'runtime.qt_pdf_document_clear', category='qt', source_line=context.line)
+            return
         severity = {0: 'DEBUG', 1: 'WARNING', 2: 'ERROR', 3: 'CRITICAL', 4: 'INFO'}.get(kind.value, 'WARNING')
         category = next((value for value in ('webview', 'webengine', 'opengl', 'qpa', 'network')
                          if value in (context.category or '').lower()), 'qt')

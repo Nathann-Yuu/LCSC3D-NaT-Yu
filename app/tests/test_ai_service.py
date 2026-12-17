@@ -335,11 +335,12 @@ class FootprintCheckUiTests(ServiceTestCase):
         set_preferences(Preferences())
         window.update_footprint_check_ui('C5879483')
         self.assertTrue(window.footprint_check_panel.isVisibleTo(window))
-        self.assertIs(window.footprint_check_slot.currentWidget(), window.footprint_check_progress_page)
+        self.assertIs(window.footprint_check_slot.currentWidget(), window.footprint_check_badge)
+        self.assertEqual(window.footprint_check_badge.text(), '校对中')
+        self.assertEqual(window.footprint_check_badge.property('state'), 'pending')
+        self.assertFalse(hasattr(window, 'footprint_check_progress'))
         self.assertFalse(window.footprint_check_button.isEnabled())
         self.assertFalse(window.ai_review_button.isVisibleTo(window.footprint_check_panel))
-        window.footprint_check_progress_changed('C5879483', 45)
-        self.assertEqual(window.footprint_check_progress.value(), 45)
         slot_size = window.footprint_check_slot.size()
 
         flagged = dict(self.report)
@@ -416,8 +417,45 @@ class FootprintCheckUiTests(ServiceTestCase):
             window.recheck_footprint()
             start.assert_called_once_with('C5879483')
         self.assertNotIn('C5879483', window.footprint_cache)
-        self.assertIs(window.footprint_check_slot.currentWidget(), window.footprint_check_progress_page)
+        self.assertIs(window.footprint_check_slot.currentWidget(), window.footprint_check_badge)
+        self.assertEqual(window.footprint_check_badge.text(), '校对中')
+        self.assertEqual(window.footprint_check_badge.property('state'), 'pending')
         self.assertFalse(window.footprint_check_button.isEnabled())
+
+    def test_footprint_scan_payload_reflects_real_report_and_checks_canvas_script(self):
+        window = self.window
+        scanning = window.footprint_scan_payload('C5879483')
+        self.assertEqual(scanning['state'], 'scanning')
+        self.assertEqual([stage['label'] for stage in scanning['stages']],
+                         ['读取封装数据', '识别焊盘轮廓', '几何关系检查', 'IPC-7351 比对'])
+        flagged = dict(self.report)
+        flagged.update({'warnings': 1, 'passed': False, 'summary': '封装检查：1 项提醒',
+                        'findings': [{'severity': 'warning', 'code': 'ipc_chip_deviation', 'message': '偏差提示'}]})
+        payload = window.footprint_scan_payload('C5879483', {'report': flagged, 'error': ''})
+        self.assertEqual(payload['state'], 'warning')
+        self.assertEqual(payload['summary'], '封装检查：1 项提醒')
+        metrics = {item['label']: item['value'] for item in payload['metrics']}
+        self.assertEqual(metrics['焊盘'], str(flagged['pad_count']))
+        self.assertEqual(metrics['引脚'], str(flagged['pin_count']))
+        self.assertEqual(metrics['提醒'], '1')
+        self.assertEqual(payload['findings'][0]['message'], '偏差提示')
+        self.assertTrue(all('未发现' not in stage['detail'] for stage in payload['stages'][2:3]))
+        # The view queues scan calls until the SVG renderer reports ready.
+        view = window.footprint_view
+        calls = []
+        with patch.object(view.page(), 'runJavaScript', side_effect=lambda script, *a: calls.append(script)):
+            view.shell_ready = False
+            view.start_scan(scanning)
+            self.assertEqual(calls, [])
+            view.scan_result = payload
+            view.shell_ready = True
+            view.load_state = ('ready', '')
+            view._flush_scan()
+        self.assertTrue(any('startFootprintScan' in call for call in calls))
+        self.assertTrue(any('updateFootprintScan' in call for call in calls))
+        with patch.object(view.page(), 'runJavaScript', side_effect=lambda script, *a: calls.append(script)):
+            view.stop_scan()
+        self.assertTrue(any('stopFootprintScan' in call for call in calls))
 
     def test_wheel_does_not_change_closed_combo_and_export_target_keeps_layout_height(self):
         from PySide6.QtCore import QPoint, QPointF

@@ -23,8 +23,10 @@ QLabel#footprintCheckBadge { color:%(muted)s; background:%(field)s; border:1px s
 QLabel#footprintCheckBadge[state="ok"] { color:%(success)s; }
 QLabel#footprintCheckBadge[state="warning"] { color:%(warning)s; }
 QLabel#footprintCheckBadge[state="error"] { color:%(error)s; }
-QProgressBar#footprintCheckProgress { background:%(field)s; border:1px solid %(border)s; border-radius:4px; padding:0; }
-QProgressBar#footprintCheckProgress::chunk { background:%(accent)s; border-radius:3px; }
+QLabel#modelCheckBadge { color:%(muted)s; background:%(field)s; border:1px solid %(border)s; border-radius:6px; font-weight:600; }
+QLabel#modelCheckBadge[state="ok"] { color:%(success)s; }
+QLabel#modelCheckBadge[state="warning"] { color:%(warning)s; }
+QLabel#modelCheckBadge[state="error"] { color:%(error)s; }
 QComboBox { combobox-popup:0; }
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox { color:%(text)s; background:%(field)s; border:1px solid %(border)s; border-radius:6px; padding:4px 10px; height:%(control_height)spx; selection-background-color:%(accent)s; selection-color:%(on_accent)s; }
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover { border-color:%(control_border)s; }

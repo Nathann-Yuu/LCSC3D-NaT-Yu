@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 from PySide6.QtCore import QEvent, QMargins, QPointF, QThread, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QPalette
@@ -84,6 +85,9 @@ class PdfPreview(QWidget):
         super().__init__(parent)
         self.part, self.title, self.files = '', '', []
         self.document = None
+        self.document_path = ''
+        self._metrics_valid = False
+        self._metrics = []
         self.zoom = 1.0
         self.load_state = ('empty', ui_text('选择器件后加载数据手册'))
         self._fit_timer = None
@@ -162,6 +166,7 @@ class PdfPreview(QWidget):
     def begin_part(self, part):
         self.part, self.title, self.files = part, '', []
         self._set_document(None)
+        self.document_path = ''
         self.notice.setText(ui_message('正在获取 {0} 的数据手册…', part))
         self.stack.setCurrentWidget(self.notice)
         self.document_box.blockSignals(True)
@@ -170,8 +175,16 @@ class PdfPreview(QWidget):
         self.document_box.hide()
         self.set_state('loading', ui_text('正在获取官方数据手册…'))
 
+    def begin_refresh(self, part):
+        """Keep the current page visible while the same datasheet is refreshed."""
+        if part != self.part or self.document is None:
+            self.begin_part(part)
+            return
+        self.set_state('loading', ui_text('正在刷新官方数据手册…'))
+
     def show_error(self, message):
         self._set_document(None)
+        self.document_path = ''
         self.notice.setText(message)
         self.stack.setCurrentWidget(self.notice)
         self.update_controls()
@@ -192,6 +205,15 @@ class PdfPreview(QWidget):
                 self.document_box.addItem(ui_message('数据手册 {0}', index + 1))
         self.document_box.blockSignals(False)
         self.document_box.setVisible(len(self.files) > 1)
+        path = str(self.files[0]['path'])
+        if self.document is not None and self.document_path == path and self.page_count() > 0:
+            self.stack.setCurrentWidget(self.view)
+            self.update_page_label()
+            self.update_controls()
+            pages = self.page_count()
+            log_event('DEBUG', 'preview.pdf_reused', part=safe_part(self.part), pages=pages)
+            self.set_state('ready', ui_message('{0} · {1} 页 · 可缩放与保存', self.title or self.part, pages))
+            return True
         return self._display_document(0)
 
     def _document_selected(self, index):
@@ -199,9 +221,11 @@ class PdfPreview(QWidget):
             self._display_document(index)
 
     def _display_document(self, index):
+        path = str(self.files[index]['path'])
+        started = time.perf_counter()
         try:
             document = QPdfDocument(self)
-            error = document.load(str(self.files[index]['path']))
+            error = document.load(path)
             if error != QPdfDocument.Error.None_:
                 _dispose_document(document)
                 raise ValueError(PDF_ERRORS.get(error, '数据手册无法打开，请重新加载'))
@@ -209,25 +233,33 @@ class PdfPreview(QWidget):
                 _dispose_document(document)
                 raise ValueError('数据手册文件无效，无法预览')
         except Exception as exc:
-            record_error(exc, 'preview.pdf_open_failed', level='WARNING')
+            record_error(exc, 'preview.pdf_open_failed', level='WARNING',
+                         part=safe_part(self.part), index=index)
             self.show_error(ui_text(str(exc)) if str(exc) in PDF_ERRORS.values() else ui_text('数据手册无法打开，请重新加载'))
             return False
         self._set_document(document)
+        self.document_path = path
         self.zoom = 1.0
         self.view.setZoomMode(QPdfView.ZoomMode.FitToWidth)
         self.view.pageNavigator().jump(0, QPointF(0, 0), 0.0)
         self.stack.setCurrentWidget(self.view)
+        self.view.viewport().update()
         self.update_page_label()
         self.update_controls()
         pages = document.pageCount()
+        log_event('DEBUG', 'preview.pdf_displayed', part=safe_part(self.part), index=index,
+                  pages=pages, elapsed_ms=round((time.perf_counter() - started) * 1000, 1))
         self.set_state('ready', ui_message('{0} · {1} 页 · 可缩放与保存', self.title or self.part, pages))
         return True
 
     def _set_document(self, document):
         old, self.document = self.document, document
-        self.view.setDocument(document)
-        if old is not None:
+        if old is not None or document is not None:
+            self.view.setDocument(document)
+        if old is not None and old is not document:
             _dispose_document(old)
+        self._metrics_valid = False
+        self._metrics = []
 
     def current_path(self):
         index = max(0, self.document_box.currentIndex())
@@ -270,12 +302,19 @@ class PdfPreview(QWidget):
         size = self.document.pagePointSize(page)
         return size.width() * self.PAGE_PIXEL_RATIO * zoom, size.height() * self.PAGE_PIXEL_RATIO * zoom
 
+    def page_metrics(self):
+        if not self._metrics_valid and self.document is not None:
+            self._metrics = [self.document.pagePointSize(page) for page in range(self.page_count())]
+            self._metrics_valid = True
+        return self._metrics
+
     def _fit_width_zoom(self):
-        if self.document is None or self.page_count() <= 0:
+        metrics = self.page_metrics()
+        if self.document is None or not metrics:
             return 1.0
         margins = self.view.documentMargins()
         usable = max(1, self.view.viewport().width() - margins.left() - margins.right())
-        widest = max(self.document.pagePointSize(page).width() for page in range(self.page_count()))
+        widest = max(size.width() for size in metrics)
         return max(0.25, min(4.0, usable / max(1.0, widest * self.PAGE_PIXEL_RATIO)))
 
     def _current_zoom(self):
@@ -284,16 +323,17 @@ class PdfPreview(QWidget):
         return self._fit_width_zoom()
 
     def _page_origin(self, page, zoom):
+        metrics = self.page_metrics()
         margins = self.view.documentMargins()
         spacing = self.view.pageSpacing()
         scale = self.PAGE_PIXEL_RATIO * zoom
-        widest = max(self.document.pagePointSize(index).width() for index in range(self.page_count())) * scale
+        widest = max(size.width() for size in metrics) * scale
         width = widest + margins.left() + margins.right()
-        height = (sum(self.document.pagePointSize(index).height() for index in range(self.page_count())) * scale
-                  + margins.top() + margins.bottom() + spacing * self.page_count())
+        height = (sum(size.height() for size in metrics) * scale
+                  + margins.top() + margins.bottom() + spacing * len(metrics))
         left = margins.left() + max(0.0, (self.view.viewport().width() - width) / 2)
         top = margins.top() + page * spacing + sum(
-            self.document.pagePointSize(index).height() * scale for index in range(page))
+            metrics[index].height() * scale for index in range(page))
         top += max(0.0, (self.view.viewport().height() - height) / 2)
         return left, top
 
@@ -353,6 +393,7 @@ class PdfPreview(QWidget):
 
     def clear(self):
         self.part, self.title, self.files = '', '', []
+        self.document_path = ''
         self._set_document(None)
         self.document_box.blockSignals(True)
         self.document_box.clear()

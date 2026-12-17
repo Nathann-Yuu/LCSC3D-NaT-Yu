@@ -202,6 +202,21 @@ class PdfPreviewWidgetTests(unittest.TestCase):
         self.app.processEvents()
         self.assertEqual(self.widget.current_path(), str(second))
 
+    def test_refresh_keeps_document_and_reuses_same_file_without_blanking(self):
+        self.widget.begin_part('C2040')
+        self.assertTrue(self.widget.show_result('C2040', self.result()))
+        self.app.processEvents()
+        document = self.widget.document
+        self.widget.begin_refresh('C2040')
+        self.assertIs(self.widget.document, document)
+        self.assertIs(self.widget.view.document(), document)
+        self.assertEqual(self.states[-1][0], 'loading')
+        self.assertTrue(self.widget.show_result('C2040', self.result()))
+        self.assertIs(self.widget.document, document)
+        self.assertIs(self.widget.stack.currentWidget(), self.widget.view)
+        self.assertEqual(self.states[-1][0], 'ready')
+        self.assertTrue(self.widget.zoom_in_button.isEnabled())
+
     def test_invalid_pdf_reports_preview_error(self):
         bad = self.folder / 'bad.pdf'
         bad.write_bytes(b'not a pdf')
@@ -273,6 +288,34 @@ class PdfPreviewWindowTests(unittest.TestCase):
             saved = output / 'PDF' / 'C2040_RP2040.pdf'
             self.assertEqual(saved.read_bytes(), FIXTURE.read_bytes())
             self.assertIsNone(self.window.pdf_worker)
+
+    def test_repeated_reload_clicks_do_not_restart_an_active_pdf_fetch(self):
+        started, release = threading.Event(), threading.Event()
+        def slow(part, cancelled, progress=None, refresh=False):
+            if not started.is_set():
+                started.set()
+                release.wait(3)
+            if cancelled.is_set():
+                raise Cancelled()
+            return self.result()
+        with patch('lcsc3d.ui.pdf_preview.ensure_datasheet', side_effect=slow) as fetch:
+            self.window.preview_mode_buttons['pdf'].click()
+            self.assertTrue(started.wait(1))
+            self.window.reload_button.click()
+            self.window.reload_button.click()
+            self.window.reload_button.click()
+            release.set()
+            wait_until(lambda: self.window.preview_state == 'ready' and self.window.pdf_worker is None,
+                       message=lambda: (self.window.preview_state, fetch.call_count))
+            self.assertEqual(fetch.call_count, 1)
+            document = self.window.pdf_preview.document
+        with patch('lcsc3d.ui.pdf_preview.ensure_datasheet', return_value=self.result()) as fetch2:
+            self.window.reload_button.click()
+            wait_until(lambda: self.window.preview_state == 'ready' and self.window.pdf_worker is None
+                       and fetch2.call_count == 1,
+                       message=lambda: (self.window.preview_state, fetch2.call_count))
+            self.assertIs(self.window.pdf_preview.document, document)
+            self.assertTrue(fetch2.call_args.kwargs['refresh'])
 
     def test_datasheet_missing_shows_error_and_reload_requests_refresh(self):
         with patch('lcsc3d.ui.pdf_preview.ensure_datasheet', return_value=self.result()) as fetch:

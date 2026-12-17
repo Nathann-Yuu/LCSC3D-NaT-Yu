@@ -124,6 +124,7 @@ class WebViewWidget(QWidget):
         self._ready = False
         self._failed = ''
         self._closed = False
+        self._host_hwnd = None
         self._queue = []
         self._last_html = None
         self._next_id = 0
@@ -325,6 +326,8 @@ class WebViewWidget(QWidget):
         kind = event.get('event')
         if kind == 'ready':
             self._ready = True
+            hwnd = event.get('hwnd')
+            self._host_hwnd = hwnd if type(hwnd) is int else None
             self._context_log('INFO', 'webview.environment_ready',
                               runtime=str(event.get('runtime', ''))[:40],
                               version=str(event.get('version', ''))[:40])
@@ -485,8 +488,33 @@ class WebViewWidget(QWidget):
             self._send({'op': 'eval', 'id': self._next_id, 'script': script})
         event.accept()
 
+    def _detach_host_window(self, process=None):
+        hwnd, self._host_hwnd = self._host_hwnd, None
+        if not hwnd or sys.platform != 'win32':
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+            user32 = ctypes.windll.user32
+            user32.IsWindow.argtypes = [wintypes.HWND]
+            user32.IsWindow.restype = wintypes.BOOL
+            user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+            user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+            user32.SetParent.argtypes = [wintypes.HWND, wintypes.HWND]
+            if not user32.IsWindow(hwnd):
+                return
+            owner = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            if process is not None and owner.value != process.pid:
+                return
+            user32.ShowWindow(hwnd, 0)
+            user32.SetParent(hwnd, 0)
+        except Exception:
+            pass
+
     def _terminate_process(self):
         process, self._process = self._process, None
+        self._detach_host_window(process)
         if process is None:
             return
         try:

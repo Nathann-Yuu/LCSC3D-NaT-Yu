@@ -28,6 +28,7 @@ class NativeCoreProtocolTests(unittest.TestCase):
         self.assertEqual(result['protocol'], 1)
         self.assertIn('footprint.check', result['methods'])
         self.assertIn('ir.validate', result['methods'])
+        self.assertIn('easyeda.pad_outline', result['methods'])
         with self.assertRaises(native_core.NativeCoreError) as caught:
             native_core.call('missing.method')
         self.assertEqual(caught.exception.code, 'unknown_method')
@@ -216,6 +217,80 @@ class NativeIrValidationTests(unittest.TestCase):
         with patch.object(native_core, 'call', side_effect=native_core.NativeCoreError('timeout', 'slow')):
             self.assertEqual(self.eda_ir.dumps(component), expected)
         self.assertEqual(self.native_validate(self.eda_ir.loads(payload)), {'valid': True})
+
+
+class NativeOutlineTests(unittest.TestCase):
+    def setUp(self):
+        if not native_core.available():
+            self.skipTest('native core executable is not built')
+        from lcsc3d.eda import eda_geometry
+        self.geometry = eda_geometry
+
+    @staticmethod
+    def rotated(vertices, angle, origin=(0, 0)):
+        import math
+        c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        return [(origin[0] + c * x - s * y, origin[1] + s * x + c * y) for x, y in vertices]
+
+    def assert_outline_parity(self, vertices, rotation=0):
+        expected = self.geometry._python_pad_outline(
+            self.geometry._clean_outline(vertices, lambda: None), rotation, self.geometry.PAD_TOLERANCE)
+        actual = self.geometry.pad_outline(vertices, rotation)
+        self.assertEqual(actual.shape, expected.shape)
+        self.assertAlmostEqual(actual.rotation, expected.rotation, places=7)
+        for left, right in zip(actual.center, expected.center):
+            self.assertAlmostEqual(left, right, places=7)
+        for left, right in zip(actual.size, expected.size):
+            self.assertAlmostEqual(left, right, places=7)
+        self.assertEqual(len(actual.vertices), len(expected.vertices))
+        return actual
+
+    def test_native_outline_recognition_matches_python_reference(self):
+        import math
+        rect = [(-2, -1), (2, -1), (2, 1), (-2, 1)]
+        for angle in (0, 37, 90, 180, 270):
+            with self.subTest(kind='RECT', angle=angle):
+                self.assertEqual(self.assert_outline_parity(self.rotated(rect, angle, (4000, 3000)), angle).shape, 'RECT')
+        steps = [(0, 0), (0, 0), (2, 0), (2, .0006), (4, .0006), (4, 2), (2, 2), (2, 2.0006), (0, 2.0006), (0, 0)]
+        self.assertEqual(self.assert_outline_parity(steps).shape, 'RECT')
+        self.assertEqual(self.assert_outline_parity(self.rotated(rect, 37), 0).shape, 'RECT')
+        notch = [(0, 0), (4, 0), (4, 2), (2, 2), (2, 1), (0, 1)]
+        self.assertIsNone(self.assert_outline_parity(notch).shape)
+        for size, angle in [((2, 2), 0), ((4, 2), 37), ((2, 5), 90)]:
+            w, h = size
+            radius, shift = min(w, h) / 2, abs(w - h) / 2
+            points = []
+            for side in (0, 1):
+                for index in range(65):
+                    a = -math.pi / 2 + side * math.pi + index * math.pi / 64
+                    u, v = radius * math.cos(a) + (shift if side == 0 else -shift), radius * math.sin(a)
+                    points.append((u, v) if w >= h else (-v, u))
+            with self.subTest(kind='OVAL', size=size, angle=angle):
+                self.assertEqual(self.assert_outline_parity(self.rotated(points, angle), angle).shape, 'OVAL')
+        ellipse = [(2 * math.cos(i * math.pi / 32), math.sin(i * math.pi / 32)) for i in range(64)]
+        self.assertIsNone(self.assert_outline_parity(ellipse).shape)
+        octagon = [(-1.5, -1), (1.5, -1), (2, -.5), (2, .5), (1.5, 1), (-1.5, 1), (-2, .5), (-2, -.5)]
+        self.assertEqual(self.assert_outline_parity(self.rotated(octagon, 23), 23).shape, 'OCTAGON')
+        octagon[0] = (-1.7, -1)
+        self.assertIsNone(self.assert_outline_parity(octagon, 23).shape)
+
+    def test_native_outline_errors_and_fallback_match_reference(self):
+        geometry = self.geometry
+        for vertices, code in (([(0, 0), (2, 2), (0, 2), (2, 0)], 'outline_self_intersect'),
+                               ([(0, 0), (1, 0), (2, 0)], 'outline_zero_area')):
+            with self.subTest(code=code):
+                result = native_core.call('easyeda.pad_outline', {'vertices': vertices, 'rotation': 0, 'tolerance': 0.005})
+                self.assertFalse(result['valid'])
+                self.assertEqual(result['code'], code)
+                with self.assertRaises(geometry.DownloadError):
+                    geometry.pad_outline(vertices)
+        vertices = self.rotated([(-2, -1), (2, -1), (2, 1), (-2, 1)], 37)
+        expected = geometry.pad_outline(vertices, 37)
+        with patch.object(native_core, 'pad_outline', side_effect=native_core.NativeCoreError('timeout', 'slow')):
+            self.assertEqual(geometry.pad_outline(vertices, 37), expected)
+        with patch.object(native_core, 'pad_outline', return_value={'valid': False, 'code': 'outline_self_intersect'}):
+            with self.assertRaisesRegex(geometry.DownloadError, '自交'):
+                geometry.pad_outline(vertices, 37)
 
 
 if __name__ == '__main__':

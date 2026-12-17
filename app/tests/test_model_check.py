@@ -1,0 +1,191 @@
+"""Deterministic 3D model geometry consistency checks and preview badge UI."""
+from dataclasses import replace
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lcsc3d.core.errors import DownloadError
+from lcsc3d.core.i18n import set_language
+from lcsc3d.eda.easyeda_import import parse_component
+from lcsc3d.eda.eda_ir import D, Model3D, ModelPlacement
+from lcsc3d.eda.model_check import check_model, nominal_dimensions, obj_bounds
+from test_footprint_check import make_component, make_pad
+
+FIXTURES = Path(__file__).parent / 'fixtures'
+
+
+def box_obj(x0, x1, y0, y1, z0, z1, faces=True):
+    corners = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+    lines = ['v %s %s %s' % point for point in corners]
+    if faces:
+        lines += ['f 1 2 4 3', 'f 5 6 8 7', 'f 1 5 7 3', 'f 2 6 8 4', 'f 1 2 6 5', 'f 3 4 8 7']
+    return '\n'.join(lines) + '\n'
+
+
+def fixture(name):
+    return parse_component(json.loads((FIXTURES / f'{name}.json').read_text('utf-8')), name)
+
+
+def codes(report, severity=None):
+    payload = report.to_dict()
+    return [item['code'] for item in payload['findings']
+            if severity is None or item['severity'] == severity]
+
+
+class ModelGeometryTests(unittest.TestCase):
+    def setUp(self):
+        set_language('zh_CN')
+        self.component = fixture('C20197')
+
+    def tearDown(self):
+        set_language('zh_CN')
+
+    def test_official_fixture_matches_envelope_and_named_dimensions(self):
+        report = check_model(self.component, box_obj(-1.6, 1.6, -0.8, 0.8, 0, 0.5))
+        self.assertEqual(report.state, 'ok')
+        self.assertTrue(report.passed)
+        self.assertEqual(report.to_dict()['nominal'], {'L': 3.2, 'W': 1.6, 'H': 0.6})
+        self.assertEqual([round(v, 2) for v in report.model_bounds], [3.2, 1.6, 0.5])
+        self.assertEqual(str(report.summary()), '3D 模型与封装几何范围相符')
+        self.assertIsNotNone(report.footprint_bounds)
+
+    def test_scale_offset_and_flat_findings(self):
+        small = check_model(self.component, box_obj(-0.2, 0.2, -0.2, 0.2, 0, 0.1))
+        self.assertEqual(small.state, 'error')
+        self.assertIn('model_scale_small', codes(small, 'error'))
+        large = check_model(self.component, box_obj(-20, 20, -20, 20, 0, 1))
+        self.assertIn('model_scale_large', codes(large, 'error'))
+        model = self.component.models[0]
+        moved = replace(self.component, models=(replace(model, placement=replace(
+            model.placement, position=(D(50), D(0), D(0)))),))
+        offset = check_model(moved, box_obj(-1.6, 1.6, -0.8, 0.8, 0, 0.5))
+        self.assertIn('model_offset_no_overlap', codes(offset, 'error'))
+        flat = check_model(self.component, box_obj(-1.6, 1.6, -0.8, 0.8, 0, 0))
+        self.assertIn('model_flat', codes(flat, 'warning'))
+        self.assertIn('model_dimension_deviation', codes(flat, 'warning'))
+
+    def test_nominal_dimension_mismatch_is_reported_as_error(self):
+        component = fixture('C2040')
+        report = check_model(component, box_obj(-5, 5, -5, 5, 0, 1))
+        self.assertEqual(report.state, 'error')
+        self.assertIn('model_dimension_mismatch', codes(report, 'error'))
+        self.assertEqual(nominal_dimensions('LQFN-56_L7.0-W7.0-P0.4-EP'), {'L': 7.0, 'W': 7.0})
+        self.assertEqual(nominal_dimensions('RES-ARRAY-SMD_0603-8P-L3.2-W1.6-BL', 'R0603-8P_L3.2-W1.6-H0.6'),
+                         {'L': 3.2, 'W': 1.6, 'H': 0.6})
+        self.assertIsNone(nominal_dimensions('LED-0603', 'C2040', 'DB15-TH_09682537613'))
+
+    def test_swapped_model_orientation_is_a_warning(self):
+        component = make_component(package='TEST', pads=[make_pad('1', -4, 0, 2, 2), make_pad('2', 4, 0, 2, 2)])
+        component = replace(component, models=(Model3D('model', 'model', placement=ModelPlacement(
+            (D(0), D(0), D(0)), (D(0), D(0), D(0)), convention='source-anchor-zxy')),))
+        report = check_model(component, box_obj(-1, 1, -5, 5, 0, 1), model_name='model')
+        self.assertIn('model_orientation', codes(report, 'warning'))
+        self.assertEqual(report.state, 'warning')
+
+    def test_missing_invalid_and_faceless_models(self):
+        missing = check_model(replace(self.component, models=()), None)
+        self.assertEqual(missing.state, 'warning')
+        self.assertEqual(codes(missing, 'warning'), ['model_missing'])
+        self.assertFalse(missing.passed)
+        invalid = check_model(self.component, '<html>blocked</html>')
+        self.assertEqual(invalid.state, 'error')
+        self.assertIn('model_geometry_invalid', codes(invalid, 'error'))
+        faceless = check_model(self.component, box_obj(-1.6, 1.6, -0.8, 0.8, 0, 0.5, faces=False))
+        self.assertIn('model_faces_missing', codes(faceless, 'error'))
+        for raw in ('', 'v 0 0 0', 'v nan 0 0\nv 1 0 0\nv 0 1 0'):
+            with self.subTest(raw=raw), self.assertRaises(DownloadError):
+                obj_bounds(raw)
+        bounds = obj_bounds(box_obj(-1, 2, -2, 3, -3, 4))
+        self.assertEqual(bounds['size'], (3.0, 5.0, 7.0))
+        self.assertEqual(bounds['vertices'], 8)
+        self.assertEqual(bounds['faces'], 6)
+
+    def test_report_is_json_serializable_and_translates(self):
+        report = check_model(self.component, box_obj(-1.6, 1.6, -0.8, 0.8, 0, 0.5))
+        payload = report.to_dict()
+        json.dumps(payload, ensure_ascii=False)
+        set_language('en_US')
+        from lcsc3d.core.i18n import render
+        self.assertEqual(render(payload['summary']), '3D model matches the footprint geometry envelope')
+
+
+class ModelCheckUiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtCore import Qt
+        if QApplication.instance() is None:
+            QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        from test_settings import Preferences, set_preferences
+        from lcsc3d.ui import main
+        self.Preferences, self.set_preferences = Preferences, set_preferences
+        for method in ('_setup_preview', 'request_component_info', 'show_preview'):
+            stub = patch.object(main.MainWindow, method)
+            stub.start()
+            self.addCleanup(stub.stop)
+        self.window = main.MainWindow(settings_enabled=False)
+        self.addCleanup(self.window.deleteLater)
+        self.window.preview_mode = '3d'
+        self.window.current_preview = 'C5879483'
+
+    def test_model_badge_states_and_tooltips(self):
+        window = self.window
+        window.model_check_cache.pop('C5879483', None)
+        window.update_model_check_ui('C5879483')
+        self.assertTrue(window.model_check_panel.isVisibleTo(window))
+        self.assertEqual(window.model_check_badge.text(), '校对中')
+        self.assertEqual(window.model_check_badge.property('state'), 'pending')
+        self.assertFalse(window.model_check_button.isEnabled())
+        ok = {'state': 'ok', 'errors': 0, 'warnings': 0, 'passed': True,
+              'summary': '3D 模型与封装几何范围相符', 'findings': []}
+        window.model_check_cache['C5879483'] = {'report': ok, 'error': ''}
+        window.update_model_check_ui('C5879483')
+        self.assertEqual(window.model_check_badge.text(), '通过')
+        self.assertEqual(window.model_check_badge.property('state'), 'ok')
+        self.assertEqual(window.model_check_badge.toolTip(), '3D 模型与封装几何范围相符')
+        self.assertTrue(window.model_check_button.isEnabled())
+        warning = {'state': 'warning', 'errors': 0, 'warnings': 1, 'passed': False,
+                   'summary': '3D 模型校对：1 项提醒',
+                   'findings': [{'severity': 'warning', 'code': 'model_orientation', 'message': '方向可能相差 90°'}]}
+        window.model_check_cache['C5879483'] = {'report': warning, 'error': ''}
+        window.update_model_check_ui('C5879483')
+        self.assertEqual(window.model_check_badge.text(), '存疑 · 1')
+        self.assertEqual(window.model_check_badge.property('state'), 'warning')
+        self.assertIn('方向可能相差', window.model_check_badge.toolTip())
+        error = {'state': 'error', 'errors': 2, 'warnings': 0, 'passed': False,
+                 'summary': '3D 模型校对：2 项异常',
+                 'findings': [{'severity': 'error', 'code': 'model_scale_small', 'message': '模型远小于焊盘'}]}
+        window.model_check_cache['C5879483'] = {'report': error, 'error': ''}
+        window.update_model_check_ui('C5879483')
+        self.assertEqual(window.model_check_badge.text(), '异常 · 2')
+        self.assertEqual(window.model_check_badge.property('state'), 'error')
+        window.model_check_cache['C5879483'] = {'report': None, 'error': 'network down'}
+        window.update_model_check_ui('C5879483')
+        self.assertEqual(window.model_check_badge.text(), '异常')
+        self.assertIn('network down', window.model_check_badge.toolTip())
+        window.preview_mode = 'photo'
+        window.update_model_check_ui('C5879483')
+        self.assertFalse(window.model_check_panel.isVisibleTo(window))
+
+    def test_recheck_discards_cached_report_and_starts_fresh_check(self):
+        window = self.window
+        window.model_check_cache['C5879483'] = {'report': {'state': 'ok', 'errors': 0, 'warnings': 0,
+            'findings': [], 'summary': 'ok'}, 'error': ''}
+        with patch.object(window, 'start_model_check') as start:
+            window.recheck_model_check()
+            start.assert_called_once_with('C5879483', True)
+        self.assertNotIn('C5879483', window.model_check_cache)
+        self.assertEqual(window.model_check_badge.text(), '校对中')
+        self.assertEqual(window.model_check_badge.property('state'), 'pending')
+        self.assertFalse(window.model_check_button.isEnabled())
+
+
+if __name__ == '__main__':
+    unittest.main()

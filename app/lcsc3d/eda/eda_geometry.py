@@ -58,14 +58,14 @@ class PadOutline:
     rotation: float
 
 
-def pad_outline(vertices, rotation=0, tolerance=PAD_TOLERANCE, check_cancelled=lambda: None):
-    """Recognize geometry, rather than treating every POLYGON as a custom pad.
+_OUTLINE_NATIVE_ERRORS = {
+    'outline_invalid': '自定义焊盘轮廓缺少顶点或超过 2048 个顶点',
+    'outline_self_intersect': '自定义焊盘轮廓自交或包含不支持的重复边',
+    'outline_zero_area': '自定义焊盘轮廓面积为零',
+}
 
-    A standard contour must match in both directions, including edge interiors;
-    its bounding box alone never qualifies it. Tiny vendor steps may be within
-    tolerance, but real notches, chamfers and holes must remain custom geometry.
-    Coordinates here use EasyEDA's downward Y; rotation uses AD's CCW angle.
-    """
+
+def _clean_outline(vertices, check_cancelled):
     clean = []
     for vertex in vertices:
         check_cancelled()
@@ -76,7 +76,47 @@ def pad_outline(vertices, rotation=0, tolerance=PAD_TOLERANCE, check_cancelled=l
         clean.pop()
     if len(clean) < 3 or len(clean) > 2048:
         raise DownloadError('自定义焊盘轮廓缺少顶点或超过 2048 个顶点')
-    # Work relative to a nearby point to avoid cancellation at large page origins.
+    return clean
+
+
+def pad_outline(vertices, rotation=0, tolerance=PAD_TOLERANCE, check_cancelled=lambda: None):
+    """Recognize geometry, rather than treating every POLYGON as a custom pad.
+
+    A standard contour must match in both directions, including edge interiors;
+    its bounding box alone never qualifies it. Tiny vendor steps may be within
+    tolerance, but real notches, chamfers and holes must remain custom geometry.
+    The recognition stage lives in the native core; the Python implementation
+    below remains the fallback and parity reference.
+    """
+    clean = _clean_outline(vertices, check_cancelled)
+    from lcsc3d.core import native_core
+    if native_core.available():
+        try:
+            result = native_core.pad_outline(clean, float(rotation), float(tolerance))
+            check_cancelled()
+            if not isinstance(result, dict) or not result.get('valid'):
+                code = result.get('code', 'outline_invalid') if isinstance(result, dict) else 'outline_invalid'
+                raise DownloadError(_OUTLINE_NATIVE_ERRORS.get(code, '自定义焊盘轮廓无效'))
+            outline_vertices = tuple((float(point[0]), float(point[1])) for point in result.get('vertices', ()))
+            center = tuple(float(value) for value in result.get('center', (0, 0)))
+            size = tuple(float(value) for value in result.get('size', (0, 0)))
+            if len(outline_vertices) < 3 or len(center) != 2 or len(size) != 2:
+                raise ValueError('native outline result is incomplete')
+            return PadOutline(outline_vertices, result.get('shape') or None, center, size,
+                              float(result.get('rotation', rotation)))
+        except native_core.NativeCoreError as exc:
+            from lcsc3d.core.app_logging import log_event
+            log_event('WARNING', 'geometry.native_fallback', method='easyeda.pad_outline',
+                      code=exc.code, reason=exc.detail[:120])
+        except (TypeError, ValueError, KeyError) as exc:
+            from lcsc3d.core.app_logging import log_event
+            log_event('WARNING', 'geometry.native_fallback', method='easyeda.pad_outline',
+                      code='invalid_result', reason=type(exc).__name__)
+        check_cancelled()
+    return _python_pad_outline(clean, rotation, tolerance, check_cancelled)
+
+
+def _python_pad_outline(clean, rotation=0, tolerance=PAD_TOLERANCE, check_cancelled=lambda: None):
     origin = clean[0]
     contour = [(p[0] - origin[0], p[1] - origin[1]) for p in clean]
     edges = list(zip(contour, contour[1:] + contour[:1]))

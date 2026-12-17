@@ -186,6 +186,12 @@ def check_footprint(payload, timeout=15):
     return call('footprint.check', payload, timeout=timeout)
 
 
+def pad_outline(vertices, rotation=0.0, tolerance=0.005, timeout=15):
+    return call('easyeda.pad_outline', {
+        'vertices': [[float(x), float(y)] for x, y in vertices],
+        'rotation': float(rotation), 'tolerance': float(tolerance)}, timeout=timeout)
+
+
 def shutdown():
     global _client
     with _client_lock:

@@ -82,8 +82,15 @@ namespace Lcsc3dWebViewHost
         {
             shuttingDown = true;
             stopReader.Set();
+            DetachFromParent();
             try { if (view != null) view.Dispose(); } catch (Exception) { }
             base.OnFormClosed(e);
+        }
+
+        private void DetachFromParent()
+        {
+            try { if (Handle != IntPtr.Zero && parentHandle != IntPtr.Zero) NativeMethods.SetParent(Handle, IntPtr.Zero); }
+            catch (Exception) { }
         }
 
         private void StartReader()
@@ -170,6 +177,7 @@ namespace Lcsc3dWebViewHost
                 ready["event"] = "ready";
                 ready["version"] = version ?? "";
                 ready["runtime"] = core.Environment.BrowserVersionString ?? "";
+                ready["hwnd"] = Handle.ToInt64();
                 Emit(ready);
             }
             catch (Exception exc)
@@ -289,6 +297,7 @@ namespace Lcsc3dWebViewHost
             string op = command.ContainsKey("op") ? Convert.ToString(command["op"]) : "";
             if (op == "shutdown")
             {
+                DetachFromParent();
                 Close();
                 return;
             }

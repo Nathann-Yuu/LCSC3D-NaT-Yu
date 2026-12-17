@@ -220,6 +220,7 @@ class ProductImage(QLabel):
 
 class PhotoView(QGraphicsView):
     zoom_changed = Signal(float)
+    page_requested = Signal(int)
 
     def __init__(self):
         super().__init__()
@@ -264,7 +265,14 @@ class PhotoView(QGraphicsView):
 
     def wheelEvent(self, event):
         if self.photo:
-            self.set_zoom(self.zoom * (1.25 if event.angleDelta().y() > 0 else 0.8))
+            delta = event.angleDelta().y()
+            if event.modifiers() & Qt.ControlModifier:
+                if delta:
+                    self.page_requested.emit(-1 if delta > 0 else 1)
+                event.accept()
+                return
+            if delta:
+                self.set_zoom(self.zoom * (1.25 if delta > 0 else 0.8))
             event.accept()
         else:
             super().wheelEvent(event)
@@ -321,6 +329,7 @@ class ImageGallery(QDialog):
         self.scale_label = QLabel('')
         controls.addWidget(self.scale_label)
         self.view = PhotoView()
+        self.view.page_requested.connect(self.select_offset)
         self.view.zoom_changed.connect(lambda value: self.scale_label.setText(ui_message('{0:.0f}%', value * 100)))
         self.minus.clicked.connect(lambda: self.view.set_zoom(self.view.zoom / 1.25))
         self.plus.clicked.connect(lambda: self.view.set_zoom(self.view.zoom * 1.25))
@@ -348,7 +357,7 @@ class ImageGallery(QDialog):
         self.gallery_splitter.setSizes([144, 900])
         layout.addWidget(self.gallery_splitter, 1)
         layout.addLayout(controls)
-        self.status = QLabel(ui_text('点击缩略图切换 · 滚轮缩放 · 拖动平移 · 双击适应窗口'))
+        self.status = QLabel(ui_text('点击缩略图切换 · 滚轮缩放 · Ctrl+滚轮切换 · 拖动平移 · 双击适应窗口'))
         self.status.setObjectName('muted')
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.PlainText)
