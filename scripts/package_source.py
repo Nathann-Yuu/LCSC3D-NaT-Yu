@@ -53,7 +53,7 @@ with zipfile.ZipFile(target, 'w') as archive:
         entry.external_attr = 0o100644 << 16
         archive.writestr(entry, source.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 shutil.copyfile(app / 'README.md', outputs / '使用说明.md')
-for name in ['LC-Lib.Conversion.Tools.exe', target.name]:
+for name in ['LC-Lib.Conversion.Tools.exe', target.name, 'LC-Lib.Conversion.Tools-directory.zip']:
     path = outputs / name
     if path.exists():
         with path.open('rb') as stream:

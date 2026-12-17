@@ -18,9 +18,9 @@
 
 **面向硬件开发与 PCB 设计的 Windows 便携元件库工具。** 通过立创商城或 C 编号获取元件，直接预览 3D 模型、符号、封装、商品图片和 PDF 数据手册，并批量导出带 3D 模型的 Altium Designer / KiCad 元件库及 STEP / OBJ / PDF 文件。内置封装几何检查与阻容感 IPC-7351 标称比对，并支持接入 OpenAI / Anthropic 兼容 AI 服务对检查结果进行复核。
 
-下载 `LC-Lib.Conversion.Tools.exe` 即可运行，无需安装 Python 或目标 EDA 软件；默认将 STEP 模型关联到封装（AD PcbLib 与 KiCad 9/10 内嵌，KiCad 8 使用外置模型）。
+下载单文件 `LC-Lib.Conversion.Tools.exe` 即可运行，或下载 `LC-Lib.Conversion.Tools-directory.zip` 解压一次后直接运行免解压目录版；均无需安装 Python 或目标 EDA 软件。默认将 STEP 模型关联到封装（AD PcbLib 与 KiCad 9/10 内嵌，KiCad 8 使用外置模型）。
 
-**[下载 Windows 程序](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LC-Lib.Conversion.Tools.exe)** · [完整源码包](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LC-Lib.Conversion.Tools.zip) · [使用说明](app/README.md) · [问题反馈](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues)
+**[下载 Windows 程序](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LC-Lib.Conversion.Tools.exe)** · [免解压目录版](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LC-Lib.Conversion.Tools-directory.zip) · [完整源码包](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest/download/LC-Lib.Conversion.Tools.zip) · [使用说明](app/README.md) · [问题反馈](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues)
 
 > 本项目基于原作者 [@Travelerrrrrr](https://github.com/Travelerrrrrr) 的 [LCSC3D](https://github.com/Travelerrrrrr/LCSC3D) 维护，是非官方分支而非原作者的官方发布。原项目版权归原作者及贡献者所有；本分支遵循 [AGPL-3.0-or-later](LICENSE)，保留上游版权与 [第三方声明](app/licenses/THIRD-PARTY.md)，修改部分同样按该许可证提供。
 
@@ -49,18 +49,18 @@
 
 ## 核心特性
 
-- **界面与交互**：统一重做的浅色 / 深色卡片 UI；设置整合为「外观与网络、日志与诊断、帮助、关于与支持」四页，修改即生效，首次启动打开「关于与支持」；下载列表与预览分栏可拖动；托盘支持双击或右键菜单恢复；订单关键列居中，详情预览图随窗口自适应。
+- **界面与交互**：统一重做的浅色 / 深色卡片 UI；设置整合为「外观与网络、AI 服务、日志与诊断、帮助、关于与支持」五页，修改即生效，首次启动打开「关于与支持」；下载列表与预览分栏可拖动；托盘支持双击或右键菜单恢复；订单关键列居中，详情预览图随窗口自适应。
 - **下载列表**：输入 C 编号或从商城导入器件，自动补全型号、品牌、库存与参考单价；支持去重追加、勾选/反选、取消与批量下载。
 - **立创商城**：覆盖 **搜索商品、分类筛选、我的收藏、购物车、我的订单** 及 **导入下载列表**；支持分页、跨页勾选、商品编号点击复制与图文预览；中文使用立创商城，English 切换 LCSC International。
 - **五类预览**：3D 模型（WebGL）、符号、封装、商品图片与应用内 **PDF 数据手册在线预览**；3D 与符号/封装由系统 Microsoft Edge WebView2 运行时渲染，PDF 使用内置 QtPdf，支持翻页、缩放、适应宽度与保存；商品参数双栏自动对齐。
 - **导出与 3D**：支持 Altium Designer `.SchLib` / `.PcbLib` 与 KiCad 8 / 9 / 10 符号库、封装库，支持合并、追加及工程库导入；缺少模型时仍导出可用的二维封装。
 - **封装检查与 AI 复核**：在封装预览与导出时自动检查符号引脚与焊盘编号一致性、焊盘重叠、钻孔与孔环、槽孔、多层焊盘、异常范围和丝印提示；两脚贴片阻容感按 IPC-7351 标称密度（B）参考焊盘比对间距、长宽并分级提醒（原厂数据手册推荐焊盘优先于 IPC 参考值）；在 **设置 → AI 服务** 配置服务类型（自动判断 / OpenAI 兼容 / Anthropic 兼容）、接口地址、模型、API Key 与思考等级，可测试连接，并在封装预览中对提醒项执行 **AI 复核**；密钥使用 Windows DPAPI 加密保存在本机，不写入日志与诊断包；当前版本的 AI 能力仅限封装检查结果的复核建议，其他 AI 拓展暂未提供。
-- **轻量分发与原生核心**：3D 与符号/封装预览使用系统 WebView2 运行时，不再随包携带 Chromium，单文件 EXE 约 36 MB；封装几何与 IPC 检查由随包提供的原生 CLI 核心经 JSON 协议执行，不可用时自动回退到内置实现；Python 界面只负责交互与胶水。
+- **轻量分发与原生核心**：3D 与符号/封装预览使用系统 WebView2 运行时，不再随包携带 Chromium，单文件 EXE 约 36 MB；同时提供免解压目录版（解压一次即可直接运行，无需每次启动解压）；封装几何与 IPC 检查、IR 结构校验由随包提供的原生 CLI 核心经 JSON 协议执行，不可用时自动回退到内置实现；Python 界面只负责交互与胶水。
 - **稳定与诊断**：网络重试、任务取消与旧响应过滤；日志等级调整、诊断打包与清除后继续记录；配置、日志与缓存统一位于 `%LOCALAPPDATA%\LCSC3D\`。
 
 ## 快速开始
 
-下载并运行 `LC-Lib.Conversion.Tools.exe`（Windows 10 / 11 x64）。下载、商城与在线预览需要联网；3D 与符号/封装预览需要系统 Microsoft Edge WebView2 运行时（Windows 11 自带，Windows 10 通常随 Edge 安装），3D 预览需要支持 WebGL 的显卡驱动。详细操作见 [使用说明](app/README.md)，源码运行、构建与发布流程见 [贡献指南](CONTRIBUTING.md)。
+下载并运行 `LC-Lib.Conversion.Tools.exe`，或解压 `LC-Lib.Conversion.Tools-directory.zip` 后运行目录中的 `LC-Lib.Conversion.Tools.exe`（Windows 10 / 11 x64）。单文件 EXE 自更新会下载并替换自身；目录版在检查到新版后引导从发布页下载新的目录压缩包覆盖解压。下载、商城与在线预览需要联网；3D 与符号/封装预览需要系统 Microsoft Edge WebView2 运行时（Windows 11 自带，Windows 10 通常随 Edge 安装），3D 预览需要支持 WebGL 的显卡驱动。详细操作见 [使用说明](app/README.md)，源码运行、构建与发布流程见 [贡献指南](CONTRIBUTING.md)。
 
 ## 赞助与支持
 

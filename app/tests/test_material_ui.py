@@ -254,6 +254,42 @@ class MaterialUiTests(unittest.TestCase):
         clear_y = w.clear_button.mapTo(w, QPoint(0, 0)).y()
         self.assertGreater(clear_y, queue_y + w.queue_button.height() - 1)
         self.assertEqual(w.queue_button.width(), w.clear_button.width())
+        for language, size in (('zh_CN', 13), ('zh_CN', 24), ('en_US', 13), ('en_US', 24)):
+            w.apply_preferences(Preferences(language=language, font_size=size))
+            w.resize(1380, 880)
+            QTest.qWait(120)
+            input_top = w.input.mapTo(w, QPoint(0, 0)).y()
+            input_bottom = input_top + w.input.height()
+            queue_top = w.queue_button.mapTo(w, QPoint(0, 0)).y()
+            clear_bottom = w.clear_button.mapTo(w, QPoint(0, 0)).y() + w.clear_button.height()
+            self.assertLessEqual(abs(queue_top - input_top), 1, (language, size))
+            self.assertLessEqual(abs(clear_bottom - input_bottom), 1, (language, size))
+
+    def test_controls_use_desktop_arrow_cursor_and_preview_pages_are_not_grab_hand(self):
+        w = self.window
+        for button in (w.queue_button, w.clear_button, w.browse_button, w.start_button,
+                       w.workspace_button, w.settings_button, w.reload_button):
+            self.assertEqual(button.cursor().shape(), Qt.ArrowCursor, button.text())
+        for name in ('vector_viewer.html', 'viewer.html'):
+            source = (main.ROOT / name).read_text('utf-8')
+            self.assertNotIn('cursor:grab', source)
+            self.assertNotIn('cursor:grabbing', source)
+            self.assertIn('cursor:default', source)
+
+    def test_directory_edition_update_dialog_points_to_release_package(self):
+        from lcsc3d.services.updater import Release
+        from lcsc3d.ui import update_ui
+        release = Release('9.9.9', 'https://example.invalid/tag', 'https://example.invalid/app.exe',
+                          'https://example.invalid/SHA256SUMS.txt', None, 'notes')
+        with patch.object(update_ui, 'directory_edition', return_value=True), \
+             patch('lcsc3d.ui.shell_ui.notify'):
+            dialog = update_ui.UpdateDialog(main.VERSION, self.window, release=release)
+            try:
+                self.assertFalse(dialog.install.isEnabled())
+                self.assertIn('目录版', dialog.status.text())
+                self.assertEqual(dialog.install.text(), '下载并重启')
+            finally:
+                dialog.close()
 
     def test_preview_canvas_keeps_geometry_when_switching_modes_and_fonts(self):
         w = self.window

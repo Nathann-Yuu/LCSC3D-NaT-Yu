@@ -175,9 +175,12 @@ def main():
             raise RuntimeError('Frozen acceptance failed: ' + ', '.join(row['name'] for row in report['errors']))
         script('package_source', '--output-dir', outputs)
         script('verify_bundle', '--exe', outputs / 'LC-Lib.Conversion.Tools.exe', '--source-zip', outputs / 'LC-Lib.Conversion.Tools.zip',
+               '--directory', outputs / 'LC-Lib.Conversion.Tools-directory',
+               '--directory-zip', outputs / 'LC-Lib.Conversion.Tools-directory.zip',
                '--report', work / 'bundle-verification.json')
         hashes = []
-        for name in ('LC-Lib.Conversion.Tools.exe', 'LC-Lib.Conversion.Tools.zip'):
+        for name in ('LC-Lib.Conversion.Tools.exe', 'LC-Lib.Conversion.Tools.zip',
+                     'LC-Lib.Conversion.Tools-directory.zip'):
             with (outputs / name).open('rb') as stream:
                 hashes.append(hashlib.file_digest(stream, 'sha256').hexdigest() + '  ' + name)
         (outputs / 'SHA256SUMS.txt').write_text('\n'.join(hashes) + '\n', 'ascii')

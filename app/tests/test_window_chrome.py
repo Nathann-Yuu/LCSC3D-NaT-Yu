@@ -77,6 +77,28 @@ class WindowChromeTests(unittest.TestCase):
         self.assertEqual(int(w.winId()), hwnd)
         self.assertEqual(w.geometry(), geometry)
 
+    def test_window_control_buttons_do_not_paint_a_focus_box(self):
+        from PySide6.QtGui import QImage, QPainter
+        w = self.window
+        w.activateWindow()
+        self.settle()
+        button = w.title_bar.close_button
+        button.clearFocus()
+        self.settle()
+        plain = QImage(button.size(), QImage.Format_ARGB32)
+        plain.fill(0)
+        painter = QPainter(plain)
+        button.render(painter, QPoint(0, 0), button.rect())
+        painter.end()
+        button.setFocus(Qt.TabFocusReason)
+        self.settle()
+        focused = QImage(button.size(), QImage.Format_ARGB32)
+        focused.fill(0)
+        painter = QPainter(focused)
+        button.render(painter, QPoint(0, 0), button.rect())
+        painter.end()
+        self.assertEqual(plain, focused)
+
     def test_close_button_confirms_state_and_respects_close_event(self):
         w = self.window
         QTest.mouseClick(w.title_bar.close_button, Qt.LeftButton)

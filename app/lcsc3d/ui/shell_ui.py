@@ -465,7 +465,6 @@ class CloseConfirmOverlay(W.QFrame):
         buttons.addStretch(1)
         self.cancel_button = W.QPushButton(render(cancel_text), self.card)
         self.cancel_button.setObjectName('closeCancelButton')
-        self.cancel_button.setCursor(Qt.PointingHandCursor)
         self.cancel_button.setAutoDefault(False)
         self.cancel_button.clicked.connect(self.cancel)
         buttons.addWidget(self.cancel_button)
@@ -473,14 +472,12 @@ class CloseConfirmOverlay(W.QFrame):
         if tray_text and on_tray is not None:
             self.tray_button = W.QPushButton(render(tray_text), self.card)
             self.tray_button.setObjectName('closeTrayButton')
-            self.tray_button.setCursor(Qt.PointingHandCursor)
             self.tray_button.setAutoDefault(False)
             self.tray_button.clicked.connect(self.minimize_to_tray)
             buttons.addWidget(self.tray_button)
         self.confirm_button = W.QPushButton(render(confirm_text), self.card)
         self.confirm_button.setObjectName('closeConfirmButton')
         self.confirm_button.setProperty('destructive', bool(active))
-        self.confirm_button.setCursor(Qt.PointingHandCursor)
         self.confirm_button.setDefault(True)
         self.confirm_button.clicked.connect(self.confirm)
         buttons.addWidget(self.confirm_button)
@@ -591,7 +588,6 @@ class FilePage(PageMixin, W.QFileDialog):
         self.findChild(W.QToolButton, 'newFolderButton').hide()  # This picker is read-only.
         for button in self.toolbar_buttons.values():
             button.setToolButtonStyle(Qt.ToolButtonIconOnly)
-            button.setCursor(Qt.PointingHandCursor)
         for name in ('listModeButton', 'detailModeButton'):
             self.toolbar_buttons[name].setCheckable(True)
             self.toolbar_buttons[name].clicked.connect(self.update_view_buttons)
@@ -659,7 +655,6 @@ class FilePage(PageMixin, W.QFileDialog):
         buttons.setOrientation(Qt.Horizontal)
         buttons.setCenterButtons(False)
         for button in buttons.buttons():
-            button.setCursor(Qt.PointingHandCursor)
             role = buttons.buttonRole(button)
             if role == W.QDialogButtonBox.AcceptRole:
                 button.setObjectName('primary')

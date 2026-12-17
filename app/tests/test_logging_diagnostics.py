@@ -408,6 +408,20 @@ faulthandler._sigsegv()
         self.assertEqual((row['method'], row['code']), ('missing.method', 'unknown_method'))
         self.assert_private_absent('PRIVATE-payload')
 
+    def test_ir_native_fallback_logs_code_without_document(self):
+        from lcsc3d.core import native_core
+        from lcsc3d.eda import eda_ir
+        if not native_core.available():
+            self.skipTest('native core executable is not built')
+        component = eda_ir.Component(part='PRIVATE-ir-part')
+        with patch.object(native_core, 'call', side_effect=native_core.NativeCoreError('timeout', 'PRIVATE-ir-detail')):
+            self.assertIs(eda_ir.validate(component), component)
+        row = self.entries('ir.native_fallback')[-1]
+        self.assertEqual(row['code'], 'timeout')
+        self.assertGreater(row['reason_length'], 0)
+        self.assert_private_absent('PRIVATE-ir-detail')
+        self.assert_private_absent('PRIVATE-ir-part')
+
     def test_webview_host_failures_log_reason_without_page_content(self):
         from lcsc3d.ui.webview_host import WebViewWidget
 

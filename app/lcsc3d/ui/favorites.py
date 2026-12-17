@@ -1656,7 +1656,7 @@ class FavoritesDialog(CommerceActions, QDialog):
         images = product.get('images') or ([product['image']] if product.get('image') else [])
         self.gallery_button.setEnabled(bool(images))
         self.gallery_button.setText(ui_message('查看全部原图（{0} 张）', len(images)) if images else ui_text('暂无商品原图'))
-        self.image_label.setCursor(Qt.PointingHandCursor if images else Qt.ArrowCursor)
+        self.image_label.setCursor(Qt.ArrowCursor)
         self.image_label.setToolTip(ui_message('点击查看 {0} 张商品原图，支持放大和平移', len(images)) if images else '')
         self.detail_hint.setText(product.get('detail_warning') or ui_text('资料来自') + product.get('detail_source', ui_text('立创商城')) + '。')
         self.update_collect_button()

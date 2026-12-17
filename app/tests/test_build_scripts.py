@@ -25,6 +25,11 @@ class BuildEntryTests(unittest.TestCase):
         self.assertIn('Restore-BuildContext', common)
         self.assertIn('verify_bundle.py', common)
         self.assertIn('build_native.py', common)
+        self.assertIn('LC-Lib Conversion Tools-directory.spec', common)
+        self.assertIn('package_directory.py', common)
+        self.assertIn('--directory-zip', common)
+        self.assertTrue((APP / 'LC-Lib Conversion Tools-directory.spec').is_file())
+        self.assertTrue((APP / 'packaging' / 'directory-edition.marker').is_file())
 
     def select(self, *paths):
         result = subprocess.run([sys.executable, '-X', 'utf8', str(SELECTOR), '--files', *paths],

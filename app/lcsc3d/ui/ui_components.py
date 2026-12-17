@@ -153,7 +153,6 @@ class IconButton(QPushButton):
         self.symbol = symbol
         if role:
             self.setObjectName(role)
-        self.setCursor(Qt.PointingHandCursor)
         theme_manager().changed.connect(self.refresh_icon)
         self.refresh_icon()
 

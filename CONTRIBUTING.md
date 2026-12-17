@@ -41,7 +41,7 @@ Material UI 使用 `qt-material==2.17`，公共控件在 `app/lcsc3d/ui/ui_compo
 
 Lib 模式专项回归为 `test_export_modes.py`，包含 136 组原有导出组合，以及自定义工程目录与库名、独立器件默认目录、设置迁移、配置页直接导入和故障保护检查。`test_export_integrity.py` 另覆盖 16 组共享封装合并/追加组合、原始 NONE 填充、同名异构、配套引用和无器件编号的 Lib 名称。冻结程序使用 `LC-Lib.Conversion.Tools.exe --self-test-export <隔离目录>`：预先将 `app/tests/fixtures/` 中的 C2040、C20197、C2765186、C23922、C8734 JSON 复制到该目录的 `fixtures/`，并设置隔离 `LOCALAPPDATA`。此入口用固定离线资源执行 17 个实际按钮、合并、追加、工程和自定义目录流程，包含空列表与非空列表的配置页直接导入，输出 `export-verification.json` 和截图；公开网络模型及预览另用便携验证覆盖。
 
-开发迭代运行 `app/build.ps1` 进行定向回归快速构建：默认根据未提交改动（或 `-Base <rev>` 指定比较版本）由 `scripts/select_regression_tests.py` 选择相关测试模块，也可用 `-Tests test_theme,test_build_scripts` 显式指定，或 `-SkipTests` 仅构建。发布前运行 `app/build-release.ps1` 执行全量回归后再构建；两个入口共用 `app/build-common.ps1`，测试使用 `work/build-verification/` 下的隔离配置和临时目录，构建缓存放在 `work/pyinstaller/`，成品写到 `work/dist/LC-Lib.Conversion.Tools.exe`、自动同步 `outputs/LC-Lib.Conversion.Tools.exe` 并核对包内模块与工作区一致。本地交付准备如下：
+开发迭代运行 `app/build.ps1` 进行定向回归快速构建：默认根据未提交改动（或 `-Base <rev>` 指定比较版本）由 `scripts/select_regression_tests.py` 选择相关测试模块，也可用 `-Tests test_theme,test_build_scripts` 显式指定，或 `-SkipTests` 仅构建。发布前运行 `app/build-release.ps1` 执行全量回归后再构建；两个入口共用 `app/build-common.ps1`，测试使用 `work/build-verification/` 下的隔离配置和临时目录，构建缓存与目录版缓存放在 `work/pyinstaller/`、`work/pyinstaller-directory/`，单文件成品写到 `work/dist/LC-Lib.Conversion.Tools.exe`、自动同步 `outputs/LC-Lib.Conversion.Tools.exe` 并核对包内模块与工作区一致；目录版成品写到 `work/dist-directory/LC-Lib.Conversion.Tools/`，同步为 `outputs/LC-Lib.Conversion.Tools-directory/` 并打包为 `outputs/LC-Lib.Conversion.Tools-directory.zip`，同样由 `verify_bundle.py` 逐文件核对。本地交付准备如下：
 
 ```powershell
 New-Item -ItemType Directory -Path outputs -Force
@@ -95,7 +95,7 @@ Demo.5 的商城离线验证还覆盖单价精度、库存与缺失值、最低�
 
 版本信息在 `app/lcsc3d/ui/main.py` 的 `VERSION` 与 `app/version_info.txt` 的 Windows 版本资源中；同步更新 `docs/images/release-badge.svg` 中的版本文字。同步使用说明与版本记录后，通过测试、构建和成品验证，再创建对应的 `vX.Y.Z` Git 标签和 GitHub Release。
 
-Release 上传固定文件名 `LC-Lib.Conversion.Tools.exe`、`LC-Lib.Conversion.Tools.zip` 和 `SHA256SUMS.txt`。EXE、ZIP 与验证输出不放入 Git。修改许可证、上游版本或打包依赖时同步更新第三方声明。
+Release 上传固定文件名 `LC-Lib.Conversion.Tools.exe`、`LC-Lib.Conversion.Tools-directory.zip`、`LC-Lib.Conversion.Tools.zip` 和 `SHA256SUMS.txt`；校验和清单包含三个交付文件。EXE、ZIP 与验证输出不放入 Git。修改许可证、上游版本或打包依赖时同步更新第三方声明。
 
 README 中英文首页保持软件整体介绍，不放版本更新重点。Git 标签名使用 `vX.Y.Z`，GitHub Release 标题和附注标签首行固定为 `LCSC3D NaT Yu X.Y.Z`，不追加副标题。更新介绍保存在 `docs/releases/vX.Y.Z.md` 并用作 Release 正文。正文默认不放图片；只有用户明确要求时才加入图片，并为下述命令追加 `--allow-images`。
 

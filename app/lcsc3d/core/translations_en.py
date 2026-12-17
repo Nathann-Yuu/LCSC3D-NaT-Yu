@@ -404,6 +404,7 @@ ENGLISH = {
     '\n可用资源：': '\nAvailable resources: ',
     '\n无法自动打开目录，请按上方路径取出 ZIP。': '\nCould not open the folder. Retrieve the ZIP from the path above.',
     '\n源码运行请打开发布页面下载便携 EXE。': '\nFrom source, open the releases page to download the portable EXE.',
+    '\n当前为免解压目录版，请打开发布页面下载新版目录压缩包后覆盖解压。': '\nThis is the extraction-free directory edition. Open the releases page, download the directory package, and extract it over the current folder.',
     '\n点击「载入列表」重试；仍可勾选下载': '\nClick Load list to retry; you can still select parts for download',
     '\n版本比较模拟为 {0}，程序实际版本仍为 {1}。': '\nVersion comparison simulates {0}; the installed version remains {1}.',
     ' · 3D 模型': ' · 3D model',

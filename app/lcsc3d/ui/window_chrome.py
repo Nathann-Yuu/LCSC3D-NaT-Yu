@@ -45,10 +45,6 @@ class WindowButton(QPushButton):
             painter.drawRect(QRectF(x - 5, y - 2, 8, 8))
         else:
             painter.drawRect(QRectF(x - 5, y - 5, 10, 10))
-        if self.hasFocus():
-            painter.setPen(QPen(QColor(tokens['accent_ink']), 1, Qt.DotLine))
-            painter.setBrush(Qt.NoBrush)
-            painter.drawRect(self.rect().adjusted(4, 4, -5, -5))
 
 
 class TitleBar(QFrame):

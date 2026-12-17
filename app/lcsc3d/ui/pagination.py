@@ -133,7 +133,6 @@ class PaginationBar(QWidget):
                 widget.setCheckable(True)
                 widget.setChecked(page == self.current)
                 widget.setEnabled(not self.busy)
-                widget.setCursor(Qt.PointingHandCursor)
                 widget.setAutoDefault(False)
                 widget.setAccessibleName(msg('第 {0} 页', page))
                 widget.setToolTip(msg('跳转到第 {0} 页', page))

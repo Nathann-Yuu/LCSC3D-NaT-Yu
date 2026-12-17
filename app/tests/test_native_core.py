@@ -27,6 +27,7 @@ class NativeCoreProtocolTests(unittest.TestCase):
         self.assertEqual(result['name'], 'lcsc3d-core')
         self.assertEqual(result['protocol'], 1)
         self.assertIn('footprint.check', result['methods'])
+        self.assertIn('ir.validate', result['methods'])
         with self.assertRaises(native_core.NativeCoreError) as caught:
             native_core.call('missing.method')
         self.assertEqual(caught.exception.code, 'unknown_method')
@@ -99,6 +100,122 @@ class NativeCoreParityTests(unittest.TestCase):
             self.assertEqual(checker.check_footprint(component).to_dict(), expected)
         with patch.object(native_core, 'check_footprint', side_effect=native_core.NativeCoreError('timeout', 'slow')):
             self.assertEqual(checker.check_footprint(component).to_dict(), expected)
+
+
+class NativeIrValidationTests(unittest.TestCase):
+    def setUp(self):
+        if not native_core.available():
+            self.skipTest('native core executable is not built')
+        from lcsc3d.eda import eda_ir
+        from lcsc3d.eda.eda_ir import Component, Model3D, ModelAsset, ModelPlacement, Point, D, dumps, loads
+        self.eda_ir = eda_ir
+        self.Component = Component
+        self.Model3D = Model3D
+        self.ModelAsset = ModelAsset
+        self.ModelPlacement = ModelPlacement
+        self.Point = Point
+        self.D = D
+
+    def native_validate(self, component):
+        document = self.eda_ir._encode(component)
+        return native_core.call('ir.validate', {'document': document})
+
+    def test_real_and_historical_documents_validate_in_native_core(self):
+        for name in FIXTURE_PARTS:
+            with self.subTest(part=name):
+                component = parse_component(json.loads((FIXTURES / f'{name}.json').read_text('utf-8')), name)
+                self.assertEqual(self.native_validate(component), {'valid': True})
+        for name in ('ir_v1_0.json', 'ir_v1_1_via.json', 'ir_v1_2_model.json'):
+            with self.subTest(document=name):
+                component = self.eda_ir.loads((FIXTURES / name).read_text('utf-8'))
+                self.assertEqual(self.native_validate(component), {'valid': True})
+
+    def test_native_validation_matches_python_for_invalid_fields_and_versions(self):
+        from dataclasses import replace
+        component = parse_component(json.loads((FIXTURES / 'C5879483.json').read_text('utf-8')), 'C5879483')
+        cases = [
+            (replace(component, schema_version='2.0'), 'schema_version'),
+            (replace(component, schema_version='1.bad'), 'schema_format'),
+            (replace(component, required_features=('local-mm-y-up', 'blind-vias')), 'features'),
+            (replace(component, part=3), 'field_type'),
+            (replace(component, has_footprint=1), 'field_type'),
+        ]
+        for mutated, code in cases:
+            with self.subTest(code=code):
+                result = self.native_validate(mutated)
+                self.assertFalse(result['valid'])
+                self.assertEqual(result['code'], code)
+                with self.assertRaises(self.eda_ir.DownloadError):
+                    self.eda_ir._python_validate(mutated)
+                with self.assertRaises(self.eda_ir.DownloadError):
+                    self.eda_ir.dumps(mutated)
+        decoded = self.eda_ir.loads((FIXTURES / 'ir_v1_0.json').read_text('utf-8'))
+        pin = next(item for unit in decoded.symbol.units for item in unit.items if item.number == 'A1')
+        bad_style = replace(pin.name_style, height=self.D('NaN'))
+        unit = replace(decoded.symbol.units[0],
+                       items=(replace(pin, name_style=bad_style),) + decoded.symbol.units[0].items[1:])
+        mutated = replace(decoded, symbol=replace(decoded.symbol, units=(unit,) + decoded.symbol.units[1:]))
+        result = self.native_validate(mutated)
+        self.assertEqual((result['valid'], result['code']), (False, 'decimal_range'))
+        with self.assertRaisesRegex(self.eda_ir.DownloadError, '超出支持范围'):
+            self.eda_ir.validate(mutated)
+
+    def test_native_model_asset_and_transform_rules_match_python(self):
+        from dataclasses import replace
+        base = self.Component(part='C1')
+        sha = 'a' * 64
+        asset = self.ModelAsset(identifier='asset', sha256=sha,
+                                bounds=(self.D(0), self.D(0), self.D(0), self.D(1), self.D(2), self.D(3)))
+        placement = self.ModelPlacement(position=(self.D(0), self.D(0), self.D(0)),
+                                        angles=(self.D(0), self.D(0), self.D(0)), size=(self.D(1), self.D(1)))
+        valid = replace(base, model_assets=(asset,),
+                        models=(self.Model3D(identifier='m', placement=placement),),
+                        required_features=('local-mm-y-up',))
+        self.assertTrue(self.native_validate(valid)['valid'])
+        self.eda_ir._python_validate(valid)
+        zero, one = self.D(0), self.D(1)
+        model = valid.models[0]
+        transform = tuple(self.D(i) for i in range(12)) + (zero, zero, zero, one)
+        scale = (one, one, one)
+        anchored_model = replace(model, asset_id=sha, transform=transform, scale=scale,
+                                 placement=replace(placement, convention='source-anchor-zxy'))
+        cases = [
+            (replace(valid, model_assets=(replace(asset, format='OBJ'),)), 'asset_meta'),
+            (replace(valid, model_assets=(replace(asset, bounds=()),)), 'asset_meta'),
+            (replace(valid, model_assets=(replace(asset, bounds=(zero, zero, zero, zero, one, one)),)), 'asset_meta'),
+            (replace(valid, model_assets=(asset, replace(asset, identifier='second'))), 'asset_duplicate'),
+            (replace(valid, models=(replace(model, placement=replace(placement, position=(zero,))),)), 'placement'),
+            (replace(valid, models=(replace(model, transform=(zero,)),)), 'transform'),
+            (replace(valid, models=(replace(model, transform=tuple(self.D(i) for i in range(16)), asset_id=''),)), 'transform'),
+            (replace(valid, models=(replace(model, transform=tuple(self.D(i) for i in range(15)) + (one,),
+                                           asset_id=sha),)), 'transform'),
+            (replace(valid, models=(replace(model, asset_id='missing', transform=transform, scale=scale),)), 'transform_asset'),
+            (replace(valid, models=(anchored_model,)), 'transform_asset'),
+            (replace(valid, models=(anchored_model,), required_features=('local-mm-y-up', 'model-placement')), 'source_anchor'),
+        ]
+        for mutated, code in cases:
+            with self.subTest(code=code):
+                result = self.native_validate(mutated)
+                self.assertFalse(result['valid'])
+                self.assertEqual(result['code'], code)
+                with self.assertRaises(self.eda_ir.DownloadError):
+                    self.eda_ir._python_validate(mutated)
+        anchored = replace(valid, models=(anchored_model,),
+                           required_features=('local-mm-y-up', 'model-placement', 'model-source-anchor'))
+        self.assertTrue(self.native_validate(anchored)['valid'])
+        self.eda_ir._python_validate(anchored)
+
+    def test_missing_native_core_falls_back_to_python_ir_validation(self):
+        component = parse_component(json.loads((FIXTURES / 'C5879483.json').read_text('utf-8')), 'C5879483')
+        expected = self.eda_ir.dumps(component)
+        payload = expected
+        with patch.object(native_core, 'native_core_path', return_value=Path(tempfile.gettempdir()) / 'missing-core.exe'):
+            self.assertFalse(native_core.available())
+            self.assertEqual(self.eda_ir.dumps(component), expected)
+            self.assertEqual(self.eda_ir.loads(payload), component)
+        with patch.object(native_core, 'call', side_effect=native_core.NativeCoreError('timeout', 'slow')):
+            self.assertEqual(self.eda_ir.dumps(component), expected)
+        self.assertEqual(self.native_validate(self.eda_ir.loads(payload)), {'valid': True})
 
 
 if __name__ == '__main__':

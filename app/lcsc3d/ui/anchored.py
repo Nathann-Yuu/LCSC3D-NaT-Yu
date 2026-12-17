@@ -131,7 +131,6 @@ class AccountPanel(AnchoredPanel):
         button.setSizePolicy(W.QSizePolicy.Maximum, W.QSizePolicy.Fixed)
         button.setMinimumWidth(88)
         button.setMinimumHeight(30)
-        button.setCursor(Qt.PointingHandCursor)
         button.setToolTip(text)
         action.changed.connect(lambda: button.setEnabled(action.isEnabled()))
         button.clicked.connect(lambda: (self.hide(), action.trigger()))

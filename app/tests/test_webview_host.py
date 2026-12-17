@@ -1,7 +1,9 @@
 """Embedded WebView2 host keeps the local preview contract without Qt WebEngine."""
 import json
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -101,6 +103,18 @@ console.log('LCSC3D_STATE:' + JSON.stringify({token: 1, status: 'ready', message
         self.assertFalse(pixmap.isNull())
         self.assertGreater(pixmap.width(), 0)
         self.assertEqual(self.view.page().profile, self.profile)
+
+    def test_shutdown_does_not_block_the_ui_while_the_host_exits(self):
+        process = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(5)'],
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        view = WebViewWidget()
+        view._process = process
+        started = time.monotonic()
+        view.shutdown()
+        elapsed = time.monotonic() - started
+        self.assertLess(elapsed, 0.3)
+        wait_until(lambda: process.poll() is not None, message='Host process was not reaped', timeout=4)
+        view.deleteLater()
 
     def test_background_updates_before_content_do_not_spawn_a_host(self):
         self.view.page().setBackgroundColor('#101010')

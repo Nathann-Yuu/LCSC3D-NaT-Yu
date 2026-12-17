@@ -10,7 +10,8 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ASSETS = {'LC-Lib.Conversion.Tools.exe', 'LC-Lib.Conversion.Tools.zip'}
+ASSETS = {'LC-Lib.Conversion.Tools.exe', 'LC-Lib.Conversion.Tools.zip',
+          'LC-Lib.Conversion.Tools-directory.zip'}
 REQUIRED_CASES = {
     'settings-logs', 'pdf-downloads', 'backups', 'export-controls', 'kicad-ad', 'store',
     'material-ui', 'live-resources', 'live-catalog', 'verify_commerce_delivery',
@@ -35,7 +36,7 @@ def verify(directory, version, commit, *, repository=ROOT):
     require(re.fullmatch(r'[0-9a-f]{40}', commit), 'Invalid source commit')
     checksums = {}
     for line in (directory / 'SHA256SUMS.txt').read_text('ascii').splitlines():
-        match = re.fullmatch(r'([0-9a-f]{64})  (LC-Lib\.Conversion\.Tools\.exe|LC-Lib\.Conversion\.Tools\.zip)', line)
+        match = re.fullmatch(r'([0-9a-f]{64})  (LC-Lib\.Conversion\.Tools\.exe|LC-Lib\.Conversion\.Tools\.zip|LC-Lib\.Conversion\.Tools-directory\.zip)', line)
         require(match is not None, 'Invalid checksum entry')
         digest, name = match.groups()
         require(name not in checksums, 'Duplicate checksum entry')
@@ -45,6 +46,7 @@ def verify(directory, version, commit, *, repository=ROOT):
     require(set(checksums) == ASSETS, 'Incomplete checksum manifest')
     with (directory / 'LC-Lib.Conversion.Tools.exe').open('rb') as stream:
         require(stream.read(2) == b'MZ', 'Invalid Windows executable')
+    directory_files = verify_directory_zip(directory / 'LC-Lib.Conversion.Tools-directory.zip')
 
     evidence = json.loads((directory / 'release-verification.json').read_text('utf-8'))
     require(evidence.get('success') is True and evidence.get('errors') == [], 'Executable acceptance failed')
@@ -73,7 +75,29 @@ def verify(directory, version, commit, *, repository=ROOT):
     source_version = re.search(r"^VERSION = '([^']+)'", git('show', commit + ':app/lcsc3d/ui/main.py').decode('utf-8'), re.M)
     require(source_version and source_version[1] == version, 'Application version differs from release')
     source_files = verify_source_zip(directory / 'LC-Lib.Conversion.Tools.zip', commit, repository=repository)
-    return dict(success=True, version=version, source_commit=commit, source_files=source_files, sha256=checksums)
+    return dict(success=True, version=version, source_commit=commit, source_files=source_files,
+                directory_files=directory_files, sha256=checksums)
+
+
+def verify_directory_zip(archive_path):
+    root_folder = 'LC-Lib.Conversion.Tools/'
+    required = {'LC-Lib.Conversion.Tools.exe', '_internal/directory-edition.marker',
+                '_internal/native/bin/lcsc3d-core.exe', '_internal/native/bin/LC-Lib.WebViewHost.exe',
+                '_internal/viewer.html', '_internal/vector_viewer.html'}
+    with zipfile.ZipFile(archive_path) as archive:
+        require(archive.testzip() is None, 'Directory ZIP is corrupt')
+        seen = set()
+        for name in archive.namelist():
+            require(name.startswith(root_folder), 'Invalid directory ZIP root')
+            relative = name.removeprefix(root_folder)
+            require(relative and not PurePosixPath(relative).is_absolute()
+                    and '..' not in PurePosixPath(relative).parts, 'Directory ZIP path escapes the folder')
+            require(relative not in seen, 'Duplicate directory ZIP entry: ' + relative)
+            seen.add(relative)
+        require(required <= seen, 'Directory ZIP is incomplete')
+        require(archive.read(root_folder + 'LC-Lib.Conversion.Tools.exe')[:2] == b'MZ',
+                'Invalid directory edition executable')
+    return len(seen)
 
 
 def verify_source_zip(archive_path, commit, *, repository=ROOT):

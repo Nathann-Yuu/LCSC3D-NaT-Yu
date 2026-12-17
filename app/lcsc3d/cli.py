@@ -83,6 +83,9 @@ def main():
                       directory=Path(test_destination) / 'logs' if test_destination else None)
     install_exception_hooks()
     log_runtime()
+    from lcsc3d.core.app_paths import directory_edition
+    log_event('INFO', 'application.edition', directory_edition=directory_edition(),
+              frozen=bool(getattr(sys, 'frozen', False)))
     from lcsc3d.ui.webview_host import webview_available
     log_event('INFO', 'preview.webview_host', available=webview_available())
     from lcsc3d.core.app_logging import install_qt_logging, start_crash_capture

@@ -849,6 +849,575 @@ static Json checkFootprint(const Json &params, string &error) {
     return result;
 }
 
+// ------------------------------------------------------------ IR validation
+enum IrKind {
+    K_STR, K_BOOL, K_INT, K_DEC, K_REC, K_OPT_REC,
+    K_TUP_DEC, K_TUP_STR, K_TUP_EXT, K_TUP_POINT, K_TUP_PIN_GRAPHIC,
+    K_TUP_UNIT, K_TUP_PROP, K_TUP_PAD_VIA_GRAPHIC, K_TUP_MODEL, K_TUP_ASSET, K_TUP_DIAG
+};
+
+struct IrField {
+    const char *name;
+    IrKind kind;
+    const char *rec;
+};
+
+struct IrIssue {
+    string code;
+    string detail;
+    bool failed() const { return !code.empty(); }
+};
+
+static void setIssue(IrIssue &issue, const string &code, const string &detail = "") {
+    if (issue.code.empty()) {
+        issue.code = code;
+        issue.detail = detail;
+    }
+}
+
+static const map<string, vector<IrField>> &irSchemas() {
+    static const vector<IrField> recordBase = {
+        {"source_id", K_STR, nullptr}, {"extensions", K_TUP_EXT, nullptr}};
+    static const map<string, vector<IrField>> schemas = {
+        {"Extension", {{"namespace", K_STR, nullptr}, {"version", K_STR, nullptr},
+                       {"payload", K_STR, nullptr}, {"required", K_BOOL, nullptr}}},
+        {"Point", {{"x", K_DEC, nullptr}, {"y", K_DEC, nullptr}}},
+        {"Stroke", {{"width", K_DEC, nullptr}, {"color", K_STR, nullptr}, {"style", K_STR, nullptr}}},
+        {"TextStyle", {{"family", K_STR, nullptr}, {"height", K_DEC, nullptr}, {"color", K_STR, nullptr},
+                       {"bold", K_BOOL, nullptr}, {"italic", K_BOOL, nullptr}}},
+        {"Graphic", {{"kind", K_STR, nullptr}, {"points", K_TUP_POINT, nullptr},
+                     {"size", K_REC, "Point"}, {"radius", K_REC, "Point"}, {"path", K_STR, nullptr},
+                     {"stroke", K_REC, "Stroke"}, {"fill", K_STR, nullptr}, {"text", K_STR, nullptr},
+                     {"text_style", K_REC, "TextStyle"}, {"rotation", K_DEC, nullptr},
+                     {"justify", K_STR, nullptr}, {"layer", K_STR, nullptr}, {"visible", K_BOOL, nullptr},
+                     {"mirrored", K_BOOL, nullptr}, {"region_type", K_STR, nullptr},
+                     {"source_kind", K_STR, nullptr}}},
+        {"Pin", {{"number", K_STR, nullptr}, {"name", K_STR, nullptr},
+                 {"connection", K_REC, "Point"}, {"body", K_REC, "Point"}, {"electrical", K_STR, nullptr},
+                 {"visible", K_BOOL, nullptr}, {"name_visible", K_BOOL, nullptr},
+                 {"number_visible", K_BOOL, nullptr}, {"inverted", K_BOOL, nullptr},
+                 {"clock", K_BOOL, nullptr}, {"color", K_STR, nullptr},
+                 {"name_style", K_REC, "TextStyle"}, {"number_style", K_REC, "TextStyle"},
+                 {"name_position", K_REC, "Point"}, {"number_position", K_REC, "Point"}}},
+        {"Pad", {{"number", K_STR, nullptr}, {"shape", K_STR, nullptr},
+                 {"center", K_REC, "Point"}, {"copper_center", K_REC, "Point"},
+                 {"size", K_REC, "Point"}, {"vertices", K_TUP_POINT, nullptr},
+                 {"rotation", K_DEC, nullptr}, {"layer", K_STR, nullptr}, {"drill", K_DEC, nullptr},
+                 {"slot_length", K_DEC, nullptr}, {"drill_rotation", K_DEC, nullptr},
+                 {"plated", K_BOOL, nullptr}, {"paste_margin", K_DEC, nullptr},
+                 {"solder_margin", K_DEC, nullptr}, {"mechanical_hole", K_BOOL, nullptr}}},
+        {"Via", {{"center", K_REC, "Point"}, {"diameter", K_DEC, nullptr}, {"drill", K_DEC, nullptr},
+                 {"start_layer", K_STR, nullptr}, {"end_layer", K_STR, nullptr}, {"net", K_STR, nullptr}}},
+        {"Property", {{"name", K_STR, nullptr}, {"value", K_STR, nullptr}}},
+        {"SymbolUnit", {{"number", K_INT, nullptr}, {"items", K_TUP_PIN_GRAPHIC, nullptr}}},
+        {"Symbol", {{"name", K_STR, nullptr}, {"reference", K_STR, nullptr},
+                    {"units", K_TUP_UNIT, nullptr}, {"properties", K_TUP_PROP, nullptr},
+                    {"licence", K_STR, nullptr}}},
+        {"Footprint", {{"name", K_STR, nullptr}, {"items", K_TUP_PAD_VIA_GRAPHIC, nullptr},
+                       {"licence", K_STR, nullptr}}},
+        {"ModelPlacement", {{"position", K_TUP_DEC, nullptr}, {"angles", K_TUP_DEC, nullptr},
+                            {"size", K_TUP_DEC, nullptr}, {"convention", K_STR, nullptr}}},
+        {"ModelAsset", {{"identifier", K_STR, nullptr}, {"name", K_STR, nullptr}, {"format", K_STR, nullptr},
+                        {"sha256", K_STR, nullptr}, {"reference_sha256", K_STR, nullptr},
+                        {"bounds", K_TUP_DEC, nullptr}, {"source_sha256", K_STR, nullptr}}},
+        {"Model3D", {{"identifier", K_STR, nullptr}, {"name", K_STR, nullptr},
+                     {"translation", K_TUP_DEC, nullptr}, {"rotation", K_TUP_DEC, nullptr},
+                     {"scale", K_TUP_DEC, nullptr}, {"placement", K_OPT_REC, "ModelPlacement"},
+                     {"asset_id", K_STR, nullptr}, {"transform", K_TUP_DEC, nullptr}}},
+        {"Diagnostic", {{"domain", K_STR, nullptr}, {"severity", K_STR, nullptr}, {"code", K_STR, nullptr},
+                        {"message", K_STR, nullptr}, {"primitive", K_STR, nullptr}}},
+        {"Component", {{"part", K_STR, nullptr}, {"title", K_STR, nullptr}, {"description", K_STR, nullptr},
+                       {"source", K_STR, nullptr}, {"source_url", K_STR, nullptr},
+                       {"footprint_name", K_STR, nullptr}, {"has_footprint", K_BOOL, nullptr},
+                       {"symbol", K_OPT_REC, "Symbol"}, {"footprint", K_OPT_REC, "Footprint"},
+                       {"models", K_TUP_MODEL, nullptr}, {"model_assets", K_TUP_ASSET, nullptr},
+                       {"diagnostics", K_TUP_DIAG, nullptr}, {"schema_version", K_STR, nullptr},
+                       {"required_features", K_TUP_STR, nullptr}}},
+    };
+    return schemas;
+}
+
+static const vector<IrField> &irFields(const string &rec) {
+    static const vector<IrField> empty;
+    static const vector<IrField> recordBase = {
+        {"source_id", K_STR, nullptr}, {"extensions", K_TUP_EXT, nullptr}};
+    if (rec == "Extension") {
+        auto it = irSchemas().find(rec);
+        return it == irSchemas().end() ? empty : it->second;
+    }
+    static map<string, vector<IrField>> combined;
+    auto it = combined.find(rec);
+    if (it != combined.end()) return it->second;
+    auto schema = irSchemas().find(rec);
+    if (schema == irSchemas().end()) return empty;
+    vector<IrField> fields = recordBase;
+    fields.insert(fields.end(), schema->second.begin(), schema->second.end());
+    return combined.emplace(rec, std::move(fields)).first->second;
+}
+
+struct DecNumber {
+    int sign = 1;
+    string digits;   // significant digits, first char non-zero; empty means zero
+    long long adjusted = 0;
+    bool zero = true;
+};
+
+static string asciiLower(string value) {
+    for (char &c : value) c = (char)std::tolower((unsigned char)c);
+    return value;
+}
+
+static bool parseDecimalString(const string &raw, DecNumber &out, IrIssue &issue) {
+    string s = trimCopy(raw);
+    out = DecNumber();
+    if (s.empty()) {
+        setIssue(issue, "decimal_invalid");
+        return false;
+    }
+    size_t pos = 0;
+    if (s[pos] == '+' || s[pos] == '-') {
+        out.sign = s[pos] == '-' ? -1 : 1;
+        pos++;
+    }
+    string rest = asciiLower(s.substr(pos));
+    if (rest == "nan" || rest == "snan" || rest == "inf" || rest == "infinity") {
+        setIssue(issue, "decimal_range");
+        return false;
+    }
+    string digitsAll, intPart, fracPart;
+    bool seenDot = false, seenDigit = false;
+    while (pos < s.size() && s[pos] != 'e' && s[pos] != 'E') {
+        char c = s[pos++];
+        if (c == '.') {
+            if (seenDot) { setIssue(issue, "decimal_invalid"); return false; }
+            seenDot = true;
+            continue;
+        }
+        if (c < '0' || c > '9') { setIssue(issue, "decimal_invalid"); return false; }
+        seenDigit = true;
+        digitsAll.push_back(c);
+        if (seenDot) fracPart.push_back(c); else intPart.push_back(c);
+    }
+    if (!seenDigit) { setIssue(issue, "decimal_invalid"); return false; }
+    long long exponent = 0;
+    if (pos < s.size() && (s[pos] == 'e' || s[pos] == 'E')) {
+        pos++;
+        int expSign = 1;
+        if (pos < s.size() && (s[pos] == '+' || s[pos] == '-')) {
+            if (s[pos] == '-') expSign = -1;
+            pos++;
+        }
+        if (pos >= s.size()) { setIssue(issue, "decimal_invalid"); return false; }
+        long long value = 0;
+        bool clamped = false;
+        while (pos < s.size()) {
+            char c = s[pos++];
+            if (c < '0' || c > '9') { setIssue(issue, "decimal_invalid"); return false; }
+            if (value < 1000000000LL) value = value * 10 + (c - '0');
+            else clamped = true;
+        }
+        exponent = expSign < 0 ? -value : value;
+        if (clamped) exponent = expSign < 0 ? -1000000000LL : 1000000000LL;
+    }
+    if (pos != s.size()) { setIssue(issue, "decimal_invalid"); return false; }
+    size_t first = digitsAll.find_first_not_of('0');
+    if (first == string::npos) {
+        out.zero = true;
+        return true;
+    }
+    out.zero = false;
+    out.digits = digitsAll.substr(first);
+    long long n = (long long)digitsAll.size();
+    long long p = (long long)intPart.size();
+    long long m = (long long)out.digits.size();
+    long long adjusted = exponent - (n - p) + (m - 1);
+    out.adjusted = adjusted;
+    if (adjusted > 7 || adjusted < -1000) {
+        setIssue(issue, "decimal_range");
+        return false;
+    }
+    if (adjusted == 7) {
+        if (out.digits[0] > '1') {
+            setIssue(issue, "decimal_range");
+            return false;
+        }
+        for (size_t i = 1; i < out.digits.size(); i++) {
+            if (out.digits[i] != '0') {
+                setIssue(issue, "decimal_range");
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static int compareDec(const DecNumber &a, const DecNumber &b) {
+    if (a.zero && b.zero) return 0;
+    if (a.zero) return b.sign > 0 ? -1 : 1;
+    if (b.zero) return a.sign > 0 ? 1 : -1;
+    if (a.sign != b.sign) return a.sign < b.sign ? -1 : 1;
+    int magnitude = 0;
+    if (a.adjusted != b.adjusted) magnitude = a.adjusted < b.adjusted ? -1 : 1;
+    else {
+        size_t length = max(a.digits.size(), b.digits.size());
+        for (size_t i = 0; i < length; i++) {
+            char ca = i < a.digits.size() ? a.digits[i] : '0';
+            char cb = i < b.digits.size() ? b.digits[i] : '0';
+            if (ca != cb) { magnitude = ca < cb ? -1 : 1; break; }
+        }
+    }
+    return a.sign > 0 ? magnitude : -magnitude;
+}
+
+static bool irDecimal(const Json *value, DecNumber &out, IrIssue &issue) {
+    if (!value || !value->isObj()) {
+        setIssue(issue, "field_type", "Decimal");
+        return false;
+    }
+    const Json *raw = value->get("@decimal");
+    if (!raw || !raw->isStr()) {
+        setIssue(issue, "field_type", "Decimal");
+        return false;
+    }
+    return parseDecimalString(raw->str, out, issue);
+}
+
+static bool validateIrType(const Json &value, IrKind kind, const char *rec, int depth, IrIssue &issue);
+
+static bool validateIrRecord(const Json &value, const string &rec, int depth, IrIssue &issue) {
+    if (depth > 60) {
+        setIssue(issue, "nesting");
+        return false;
+    }
+    if (!value.isObj()) {
+        setIssue(issue, "field_type", rec);
+        return false;
+    }
+    const Json *type = value.get("@type");
+    if (!type || !type->isStr() || type->str != rec) {
+        setIssue(issue, "field_type", rec);
+        return false;
+    }
+    const vector<IrField> &fields = irFields(rec);
+    if (fields.empty()) {
+        setIssue(issue, "field_type", rec);
+        return false;
+    }
+    set<string> known;
+    for (const auto &field : fields) {
+        known.insert(field.name);
+        const Json *member = value.get(field.name);
+        if (!member) {
+            setIssue(issue, "field_type", string("missing ") + field.name);
+            return false;
+        }
+        if (!validateIrType(*member, field.kind, field.rec, depth + 1, issue)) return false;
+    }
+    if (rec == "Extension") {
+        for (const auto &entry : value.obj) {
+            if (entry.first == "@type" || known.count(entry.first)) continue;
+            setIssue(issue, "extra_type");
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool validateIrUnion(const Json &value, const vector<string> &types, int depth, IrIssue &issue) {
+    if (!value.isObj()) {
+        setIssue(issue, "field_type_union");
+        return false;
+    }
+    const Json *type = value.get("@type");
+    if (!type || !type->isStr()) {
+        setIssue(issue, "field_type_union");
+        return false;
+    }
+    for (const auto &name : types) {
+        if (type->str == name) return validateIrRecord(value, name, depth, issue);
+    }
+    setIssue(issue, "field_type_union");
+    return false;
+}
+
+static bool validateIrType(const Json &value, IrKind kind, const char *rec, int depth, IrIssue &issue) {
+    if (depth > 60) {
+        setIssue(issue, "nesting");
+        return false;
+    }
+    switch (kind) {
+        case K_STR:
+            if (!value.isStr()) { setIssue(issue, "field_type", "str"); return false; }
+            return true;
+        case K_BOOL:
+            if (value.type != Json::BOOL) { setIssue(issue, "field_type", "bool"); return false; }
+            return true;
+        case K_INT:
+            if (value.type != Json::NUM || !std::isfinite(value.number) ||
+                    std::trunc(value.number) != value.number) {
+                setIssue(issue, "field_type", "int");
+                return false;
+            }
+            return true;
+        case K_DEC: {
+            DecNumber ignored;
+            return irDecimal(&value, ignored, issue);
+        }
+        case K_REC:
+            return validateIrRecord(value, rec ? rec : "", depth, issue);
+        case K_OPT_REC:
+            if (value.type == Json::NUL) return true;
+            return validateIrRecord(value, rec ? rec : "", depth, issue);
+        case K_TUP_DEC:
+            if (!value.isArr() || value.arr.size() > 200000) { setIssue(issue, "collection"); return false; }
+            for (const auto &item : value.arr) {
+                DecNumber ignored;
+                if (!irDecimal(&item, ignored, issue)) return false;
+            }
+            return true;
+        case K_TUP_STR:
+            if (!value.isArr() || value.arr.size() > 200000) { setIssue(issue, "collection"); return false; }
+            for (const auto &item : value.arr) {
+                if (!item.isStr()) { setIssue(issue, "field_type", "str"); return false; }
+            }
+            return true;
+        case K_TUP_EXT:
+            if (!value.isArr() || value.arr.size() > 200000) { setIssue(issue, "collection"); return false; }
+            for (const auto &item : value.arr) {
+                if (!validateIrRecord(item, "Extension", depth + 1, issue)) return false;
+            }
+            return true;
+        case K_TUP_POINT:
+            if (!value.isArr() || value.arr.size() > 200000) { setIssue(issue, "collection"); return false; }
+            for (const auto &item : value.arr) {
+                if (!validateIrRecord(item, "Point", depth + 1, issue)) return false;
+            }
+            return true;
+        case K_TUP_PIN_GRAPHIC:
+            if (!value.isArr() || value.arr.size() > 200000) { setIssue(issue, "collection"); return false; }
+            for (const auto &item : value.arr) {
+                if (!validateIrUnion(item, {"Pin", "Graphic"}, depth + 1, issue)) return false;
+            }
+            return true;
+        case K_TUP_UNIT:
+            if (!value.isArr() || value.arr.size() > 200000) { setIssue(issue, "collection"); return false; }
+            for (const auto &item : value.arr) {
+                if (!validateIrRecord(item, "SymbolUnit", depth + 1, issue)) return false;
+            }
+            return true;
+        case K_TUP_PROP:
+            if (!value.isArr() || value.arr.size() > 200000) { setIssue(issue, "collection"); return false; }
+            for (const auto &item : value.arr) {
+                if (!validateIrRecord(item, "Property", depth + 1, issue)) return false;
+            }
+            return true;
+        case K_TUP_PAD_VIA_GRAPHIC:
+            if (!value.isArr() || value.arr.size() > 200000) { setIssue(issue, "collection"); return false; }
+            for (const auto &item : value.arr) {
+                if (!validateIrUnion(item, {"Pad", "Via", "Graphic"}, depth + 1, issue)) return false;
+            }
+            return true;
+        case K_TUP_MODEL:
+            if (!value.isArr() || value.arr.size() > 200000) { setIssue(issue, "collection"); return false; }
+            for (const auto &item : value.arr) {
+                if (!validateIrRecord(item, "Model3D", depth + 1, issue)) return false;
+            }
+            return true;
+        case K_TUP_ASSET:
+            if (!value.isArr() || value.arr.size() > 200000) { setIssue(issue, "collection"); return false; }
+            for (const auto &item : value.arr) {
+                if (!validateIrRecord(item, "ModelAsset", depth + 1, issue)) return false;
+            }
+            return true;
+        case K_TUP_DIAG:
+            if (!value.isArr() || value.arr.size() > 200000) { setIssue(issue, "collection"); return false; }
+            for (const auto &item : value.arr) {
+                if (!validateIrRecord(item, "Diagnostic", depth + 1, issue)) return false;
+            }
+            return true;
+    }
+    setIssue(issue, "field_type", "unknown");
+    return false;
+}
+
+static bool parseIrInt(const string &text, long long &out) {
+    string s = trimCopy(text);
+    if (s.empty()) return false;
+    size_t pos = 0;
+    bool negative = false;
+    if (s[pos] == '+' || s[pos] == '-') { negative = s[pos] == '-'; pos++; }
+    if (pos >= s.size()) return false;
+    long long value = 0;
+    while (pos < s.size()) {
+        char c = s[pos++];
+        if (c < '0' || c > '9') return false;
+        if (value < 1000000000LL) value = value * 10 + (c - '0');
+    }
+    out = negative ? -value : value;
+    return true;
+}
+
+static DecNumber decFromJson(const Json &value) {
+    DecNumber result;
+    IrIssue ignored;
+    irDecimal(&value, result, ignored);
+    return result;
+}
+
+static Json validateIrDocument(const Json &document) {
+    Json result = jsonObj();
+    IrIssue issue;
+    if (!validateIrRecord(document, "Component", 0, issue)) {
+        result.obj["valid"] = jsonBool(false);
+        result.obj["code"] = jsonStr(issue.code);
+        result.obj["detail"] = jsonStr(issue.detail);
+        return result;
+    }
+    const string version = document.get("schema_version")->str;
+    size_t dot = version.find('.');
+    long long major = 0, minor = 0;
+    bool versionOk = dot != string::npos && version.find('.', dot + 1) == string::npos &&
+                     parseIrInt(version.substr(0, dot), major) && parseIrInt(version.substr(dot + 1), minor);
+    if (!versionOk) {
+        result.obj["valid"] = jsonBool(false);
+        result.obj["code"] = jsonStr("schema_format");
+        result.obj["detail"] = jsonStr(version);
+        return result;
+    }
+    if (major != 1 || minor < 0) {
+        result.obj["valid"] = jsonBool(false);
+        result.obj["code"] = jsonStr("schema_version");
+        result.obj["detail"] = jsonStr(version);
+        return result;
+    }
+    static const set<string> coreFeatures = {
+        "local-mm-y-up", "symbol-units", "pad-copper-drill", "through-vias",
+        "model-placement", "model-direct-placement", "model-source-anchor"};
+    set<string> features;
+    vector<string> missing;
+    for (const auto &entry : document.get("required_features")->arr) {
+        features.insert(entry.str);
+        if (!coreFeatures.count(entry.str)) missing.push_back(entry.str);
+    }
+    if (!missing.empty()) {
+        sort(missing.begin(), missing.end());
+        missing.erase(unique(missing.begin(), missing.end()), missing.end());
+        string joined;
+        for (size_t i = 0; i < missing.size(); i++) {
+            if (i) joined += ", ";
+            joined += missing[i];
+        }
+        result.obj["valid"] = jsonBool(false);
+        result.obj["code"] = jsonStr("features");
+        result.obj["detail"] = jsonStr(joined);
+        return result;
+    }
+    set<string> assets;
+    for (const auto &asset : document.get("model_assets")->arr) {
+        const string format = asset.get("format")->str;
+        const string sha = asset.get("sha256")->str;
+        bool shaOk = sha.size() == 64;
+        for (char c : sha) {
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) { shaOk = false; break; }
+        }
+        if (format != "STEP" || !shaOk) {
+            result.obj["valid"] = jsonBool(false);
+            result.obj["code"] = jsonStr("asset_meta");
+            return result;
+        }
+        const Json &bounds = *asset.get("bounds");
+        if (!bounds.arr.empty()) {
+            bool boundsOk = bounds.arr.size() == 6;
+            if (boundsOk) {
+                for (int i = 0; i < 3; i++) {
+                    if (compareDec(decFromJson(bounds.arr[i + 3]), decFromJson(bounds.arr[i])) <= 0) {
+                        boundsOk = false;
+                        break;
+                    }
+                }
+            }
+            if (!boundsOk) {
+                result.obj["valid"] = jsonBool(false);
+                result.obj["code"] = jsonStr("asset_meta");
+                return result;
+            }
+        } else if (!features.count("model-direct-placement")) {
+            result.obj["valid"] = jsonBool(false);
+            result.obj["code"] = jsonStr("asset_meta");
+            return result;
+        }
+        if (assets.count(sha)) {
+            result.obj["valid"] = jsonBool(false);
+            result.obj["code"] = jsonStr("asset_duplicate");
+            return result;
+        }
+        assets.insert(sha);
+    }
+    DecNumber zero;
+    for (const auto &model : document.get("models")->arr) {
+        const Json *placement = model.get("placement");
+        bool hasPlacement = placement && placement->isObj();
+        if (hasPlacement) {
+            const Json &position = *placement->get("position");
+            const Json &angles = *placement->get("angles");
+            const Json &size = *placement->get("size");
+            const string convention = placement->get("convention")->str;
+            bool placementOk = position.arr.size() == 3 && angles.arr.size() == 3;
+            bool sizeValid = (size.arr.empty() &&
+                              (convention == "step-origin-zxy" || convention == "source-anchor-zxy")) ||
+                             (size.arr.size() == 2 &&
+                              compareDec(decFromJson(size.arr[0]), zero) > 0 &&
+                              compareDec(decFromJson(size.arr[1]), zero) > 0);
+            if (!placementOk || !sizeValid) {
+                result.obj["valid"] = jsonBool(false);
+                result.obj["code"] = jsonStr("placement");
+                return result;
+            }
+        }
+        const Json &transform = *model.get("transform");
+        if (!transform.arr.empty()) {
+            const string assetId = model.get("asset_id")->str;
+            bool transformOk = transform.arr.size() == 16 && !assetId.empty();
+            if (transformOk) {
+                DecNumber one;
+                IrIssue ignored;
+                parseDecimalString("1", one, ignored);
+                if (compareDec(decFromJson(transform.arr[12]), zero) != 0 ||
+                        compareDec(decFromJson(transform.arr[13]), zero) != 0 ||
+                        compareDec(decFromJson(transform.arr[14]), zero) != 0 ||
+                        compareDec(decFromJson(transform.arr[15]), one) != 0) {
+                    transformOk = false;
+                }
+            }
+            if (!transformOk) {
+                result.obj["valid"] = jsonBool(false);
+                result.obj["code"] = jsonStr("transform");
+                return result;
+            }
+            const Json &scale = *model.get("scale");
+            bool scaleOk = scale.arr.size() == 3;
+            if (scaleOk) {
+                for (const auto &entry : scale.arr) {
+                    if (compareDec(decFromJson(entry), zero) <= 0) { scaleOk = false; break; }
+                }
+            }
+            if (!assets.count(assetId) || !scaleOk || !features.count("model-placement")) {
+                result.obj["valid"] = jsonBool(false);
+                result.obj["code"] = jsonStr("transform_asset");
+                return result;
+            }
+            if (hasPlacement && placement->get("convention")->str == "source-anchor-zxy" &&
+                    !features.count("model-source-anchor")) {
+                result.obj["valid"] = jsonBool(false);
+                result.obj["code"] = jsonStr("source_anchor");
+                return result;
+            }
+        }
+    }
+    result.obj["valid"] = jsonBool(true);
+    return result;
+}
+
 // --------------------------------------------------------------------- server
 static string handleRequest(const string &line) {
     Json request;
@@ -878,6 +1447,7 @@ static string handleRequest(const string &line) {
         result.obj["protocol"] = jsonNum(1);
         Json methods = jsonArr();
         methods.arr.push_back(jsonStr("footprint.check"));
+        methods.arr.push_back(jsonStr("ir.validate"));
         methods.arr.push_back(jsonStr("ping"));
         result.obj["methods"] = methods;
     } else if (method == "footprint.check") {
@@ -889,6 +1459,17 @@ static string handleRequest(const string &line) {
         } else {
             string detail;
             result = checkFootprint(*params, detail);
+            ok = true;
+        }
+    } else if (method == "ir.validate") {
+        const Json *params = request.get("params");
+        const Json *document = params && params->isObj() ? params->get("document") : nullptr;
+        if (!document) {
+            error = jsonObj();
+            error.obj["code"] = jsonStr("invalid_params");
+            error.obj["message"] = jsonStr("params.document must be an object");
+        } else {
+            result = validateIrDocument(*document);
             ok = true;
         }
     } else {
@@ -907,7 +1488,7 @@ static string handleRequest(const string &line) {
 int main(int argc, char **argv) {
     ios::sync_with_stdio(false);
     if (argc >= 2 && string(argv[1]) == "--version") {
-        cout << "lcsc3d-core 1.0.0 protocol=1\n";
+        cout << "lcsc3d-core 1.1.0 protocol=1\n";
         return 0;
     }
     if (argc >= 3 && string(argv[1]) == "--request") {

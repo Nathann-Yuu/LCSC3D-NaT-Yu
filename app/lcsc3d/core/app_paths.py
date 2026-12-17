@@ -18,6 +18,14 @@ def data_directory():
     return base / 'LCSC3D'
 
 
+def directory_edition():
+    """True for the extraction-free PyInstaller onedir build."""
+    if not getattr(sys, 'frozen', False):
+        return False
+    from lcsc3d.core.assets import RESOURCE_ROOT
+    return (RESOURCE_ROOT / 'directory-edition.marker').is_file()
+
+
 def default_download_directory():
     if getattr(sys, 'frozen', False):
         return Path(sys.executable).resolve().parent / 'LCSC3D' / 'downloads'

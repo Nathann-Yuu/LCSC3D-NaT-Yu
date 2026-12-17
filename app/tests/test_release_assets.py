@@ -38,6 +38,7 @@ class ReleaseAssetTests(unittest.TestCase):
                  'commit', '-qm', 'Fixture')
         self.commit = self.git('rev-parse', 'HEAD').decode().strip()
         (self.assets / 'LC-Lib.Conversion.Tools.exe').write_bytes(b'MZ' + b'fixture executable')
+        self.package_directory()
         self.package()
         self.evidence = dict(success=True, errors=[], version='2.4.4', source_commit=self.commit,
                              cases=[dict(name=name) for name in sorted(REQUIRED_CASES)])
@@ -53,12 +54,26 @@ class ReleaseAssetTests(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(['git', '-C', str(self.repo), *args], stderr=subprocess.PIPE)
 
+    def package_directory(self, entries=None):
+        names = entries if entries is not None else {
+            'LC-Lib.Conversion.Tools.exe': b'MZ' + b'directory executable',
+            '_internal/directory-edition.marker': b'directory edition\n',
+            '_internal/native/bin/lcsc3d-core.exe': b'MZcore',
+            '_internal/native/bin/LC-Lib.WebViewHost.exe': b'MZhost',
+            '_internal/viewer.html': b'<canvas id="canvas"></canvas>',
+            '_internal/vector_viewer.html': b'<canvas id="canvas"></canvas>',
+        }
+        with zipfile.ZipFile(self.assets / 'LC-Lib.Conversion.Tools-directory.zip', 'w') as archive:
+            for name, value in names.items():
+                archive.writestr('LC-Lib.Conversion.Tools/' + name, value)
+
     def package(self, files=None):
         with zipfile.ZipFile(self.assets / 'LC-Lib.Conversion.Tools.zip', 'w') as archive:
             for name, value in (self.files if files is None else files).items():
                 archive.writestr('LC-Lib Conversion Tools/' + name, value)
         lines = []
-        for name in ('LC-Lib.Conversion.Tools.exe', 'LC-Lib.Conversion.Tools.zip'):
+        for name in ('LC-Lib.Conversion.Tools.exe', 'LC-Lib.Conversion.Tools.zip',
+                     'LC-Lib.Conversion.Tools-directory.zip'):
             lines.append(hashlib.sha256((self.assets / name).read_bytes()).hexdigest() + '  ' + name)
         (self.assets / 'SHA256SUMS.txt').write_text('\n'.join(lines) + '\n', 'ascii')
 
@@ -129,6 +144,19 @@ class ReleaseAssetTests(unittest.TestCase):
                 self.package(files)
                 with self.assertRaises(ValueError):
                     self.verify()
+
+    def test_directory_archive_must_be_complete_and_safe(self):
+        self.package_directory({'LC-Lib.Conversion.Tools.exe': b'MZonly'})
+        self.package()
+        with self.assertRaisesRegex(ValueError, 'incomplete'):
+            self.verify()
+        self.package_directory({'../escape.txt': b'bad'})
+        self.package()
+        with self.assertRaisesRegex(ValueError, 'escapes the folder'):
+            self.verify()
+        self.package_directory()
+        self.package()
+        self.assertTrue(self.verify()['success'])
 
     def test_tag_message_keeps_exact_title_and_complete_cause_fix_and_pdf_text(self):
         content = '# LCSC3D NaT Yu 2.4.4\n\n## Cause and fix\n- Deferred UI initialization.\n\n## PDF downloads\n- Missing model/brand report.\n'

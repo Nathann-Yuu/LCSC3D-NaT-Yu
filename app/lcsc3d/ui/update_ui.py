@@ -13,6 +13,7 @@ from lcsc3d.ui.localized_widgets import (QDialog, QLabel, QPlainTextEdit, QPushB
 from lcsc3d.core.errors import Cancelled
 from lcsc3d.ui.ui_components import title_block, IconButton
 from lcsc3d.services.updater import RELEASES_URL, UpdateClient, discard_update
+from lcsc3d.core.app_paths import directory_edition
 from lcsc3d.core.app_logging import log_event, new_context, contextual, record_error, log_context
 from lcsc3d.services.store_diagnostics import record_request_error
 
@@ -158,7 +159,7 @@ class UpdateDialog(QDialog):
             self.start_worker()
         else:
             self.on_checked(release)
-            self.install.setEnabled(bool(getattr(sys, 'frozen', False)))
+            self.install.setEnabled(bool(getattr(sys, 'frozen', False)) and not directory_edition())
 
     def start_worker(self, release=None):
         self.manifest = None
@@ -191,11 +192,16 @@ class UpdateDialog(QDialog):
             self.status.setText(ui_message('当前已是最新版本（{0}）。', self.version))
             self.notes.clear()
         else:
-            suffix = '' if getattr(sys, 'frozen', False) else ui_text('\n源码运行请打开发布页面下载便携 EXE。')
+            folder = directory_edition()
+            if folder:
+                suffix = ui_text('\n当前为免解压目录版，请打开发布页面下载新版目录压缩包后覆盖解压。')
+            else:
+                suffix = '' if getattr(sys, 'frozen', False) else ui_text('\n源码运行请打开发布页面下载便携 EXE。')
             if release.size is not None:
                 self.status.setText(ui_message('发现新版本 {0}，下载约 {1:.1f} MiB。{2}', release.version, release.size / 1024**2, suffix))
             else:
                 self.status.setText(ui_message('发现新版本 {0}。{1}', release.version, suffix))
+            self.install.setEnabled(bool(getattr(sys, 'frozen', False)) and not folder)
             if release.notes:
                 self.notes.setPlainText(release.notes)
             elif release.from_release_page:
@@ -260,7 +266,7 @@ class UpdateDialog(QDialog):
                 discard_update(self.manifest)
                 self.manifest = None
         self.install.setText(ui_text('重试') if self.release is None else ui_text('下载并重启'))
-        self.install.setEnabled(self.release is None or bool(getattr(sys, 'frozen', False)))
+        self.install.setEnabled(self.release is None or (bool(getattr(sys, 'frozen', False)) and not directory_edition()))
 
     def reject(self):
         # Escape and the title-bar close button obey the same cancellation path.

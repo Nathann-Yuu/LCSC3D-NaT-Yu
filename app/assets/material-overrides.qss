@@ -19,10 +19,10 @@ QLabel#aiStatusBadge { color:%(muted)s; background:%(field)s; border:1px solid %
 QLabel#aiStatusBadge[state="ok"] { color:%(success)s; border-color:%(success)s; }
 QLabel#aiStatusBadge[state="warn"] { color:%(warning)s; border-color:%(warning)s; }
 QLabel#aiStatusBadge[state="error"] { color:%(error)s; border-color:%(error)s; }
-QLabel#footprintCheckBadge { color:%(muted)s; background:%(field)s; border:1px solid %(border)s; border-radius:11px; font-weight:600; }
-QLabel#footprintCheckBadge[state="ok"] { color:%(success)s; border-color:%(success)s; background:%(success_soft)s; }
-QLabel#footprintCheckBadge[state="warning"] { color:%(warning)s; border-color:%(warning)s; background:%(warning_soft)s; }
-QLabel#footprintCheckBadge[state="error"] { color:%(error)s; border-color:%(error)s; background:%(error_soft)s; }
+QLabel#footprintCheckBadge { color:%(muted)s; background:%(field)s; border:1px solid %(border)s; border-radius:6px; font-weight:600; }
+QLabel#footprintCheckBadge[state="ok"] { color:%(success)s; }
+QLabel#footprintCheckBadge[state="warning"] { color:%(warning)s; }
+QLabel#footprintCheckBadge[state="error"] { color:%(error)s; }
 QProgressBar#footprintCheckProgress { background:%(field)s; border:1px solid %(border)s; border-radius:4px; padding:0; }
 QProgressBar#footprintCheckProgress::chunk { background:%(accent)s; border-radius:3px; }
 QComboBox { combobox-popup:0; }

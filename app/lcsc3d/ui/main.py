@@ -55,7 +55,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.9.0'
+VERSION = '2.10.0'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -604,6 +604,7 @@ class MainWindow(FramelessMainWindow):
         buttons_layout.setContentsMargins(0, 0, 0, 0)
         buttons_layout.setSpacing(6)
         buttons_layout.addWidget(self.queue_button)
+        buttons_layout.addStretch(1)
         buttons_layout.addWidget(self.clear_button)
         input_buttons.setFixedWidth(max(104, self.queue_button.sizeHint().width(), self.clear_button.sizeHint().width()))
         self.input_buttons = input_buttons
@@ -970,7 +971,9 @@ class MainWindow(FramelessMainWindow):
         preview_header_layout.setSpacing(4)
         self.preview_top_layout = QVBoxLayout()
         self.preview_top_layout.setSpacing(15)
-        preview_head = QHBoxLayout()
+        self.preview_head_widget = QWidget()
+        preview_head = QHBoxLayout(self.preview_head_widget)
+        preview_head.setContentsMargins(0, 0, 0, 0)
         preview_head.setSpacing(8)
         self.preview_title = label(ui_text('器件预览'), 'section')
         preview_head.addWidget(self.preview_title)
@@ -987,7 +990,7 @@ class MainWindow(FramelessMainWindow):
         check_panel.addWidget(self.ai_review_button)
         self.footprint_check_slot = QStackedWidget()
         self.footprint_check_slot.setObjectName('footprintCheckSlot')
-        self.footprint_check_slot.setFixedSize(132, 26)
+        self.footprint_check_slot.setFixedSize(88, 26)
         self.footprint_check_progress_page = QWidget()
         progress_layout = QHBoxLayout(self.footprint_check_progress_page)
         progress_layout.setContentsMargins(4, 0, 4, 0)
@@ -1001,7 +1004,7 @@ class MainWindow(FramelessMainWindow):
         self.footprint_check_badge = QLabel('')
         self.footprint_check_badge.setObjectName('footprintCheckBadge')
         self.footprint_check_badge.setAlignment(Qt.AlignCenter)
-        self.footprint_check_badge.setFixedSize(132, 26)
+        self.footprint_check_badge.setFixedSize(88, 26)
         self.footprint_check_slot.addWidget(self.footprint_check_progress_page)
         self.footprint_check_slot.addWidget(self.footprint_check_badge)
         check_panel.addWidget(self.footprint_check_slot, 0, Qt.AlignVCenter)
@@ -1012,7 +1015,7 @@ class MainWindow(FramelessMainWindow):
         check_panel.addWidget(self.footprint_check_button)
         self.footprint_check_panel.setVisible(False)
         preview_head.addWidget(self.footprint_check_panel, 0, Qt.AlignVCenter)
-        self.preview_top_layout.addLayout(preview_head)
+        self.preview_top_layout.addWidget(self.preview_head_widget)
         preview_modes = QHBoxLayout()
         self.preview_mode_group = QButtonGroup(self)
         self.preview_mode_buttons = {}
@@ -1350,19 +1353,26 @@ class MainWindow(FramelessMainWindow):
     def refresh_appearance(self):
         tokens = theme_manager().tokens
         scale = tokens['font_size'] / 13
-        self.input.setFixedHeight(max(78, self.input.fontMetrics().lineSpacing() * 3 + 24))
-        for button in (self.queue_button, self.clear_button, self.symbol_style_box):
+        for button in (self.queue_button, self.clear_button, self.symbol_style_box,
+                       self.footprint_check_button, self.ai_review_button):
             button.ensurePolished()
-        for widget in (self.preview_caption, self.preview_status, self.preview_legend):
+        for widget in (self.preview_caption, self.preview_status, self.preview_legend,
+                       self.footprint_check_badge):
             widget.ensurePolished()
+        button_height = max(self.queue_button.sizeHint().height(), self.clear_button.sizeHint().height())
+        self.input.setFixedHeight(max(78, self.input.fontMetrics().lineSpacing() * 3 + 24,
+                                      button_height * 2 + 6))
+        self.input_buttons.setFixedHeight(self.input.height())
         option_height = max(30, self.symbol_style_row.minimumSizeHint().height(),
                            self.preview_legend.fontMetrics().height() + 4)
         self.preview_options.setFixedHeight(option_height)
         self.preview_caption.setFixedHeight(self.preview_caption.fontMetrics().height())
         self.preview_status_slot.setFixedHeight(self.preview_status.fontMetrics().height() + 2)
         self.input_header.setMinimumHeight(self.queue_button.sizeHint().height())
-        self.preview_top_layout.setSpacing(max(4, 2 + self.queue_button.sizeHint().height()
-                                               - self.preview_title.sizeHint().height()))
+        head_height = max(self.preview_title.sizeHint().height(), self.queue_button.sizeHint().height())
+        self.preview_head_widget.setFixedHeight(head_height)
+        self.preview_top_layout.setSpacing(max(2, 2 + self.queue_button.sizeHint().height() - head_height))
+        self.sync_footprint_badge_size()
         self.input_buttons.setFixedWidth(max(104, self.queue_button.sizeHint().width(),
                                              self.clear_button.sizeHint().width()))
         row_height = max(round(36 * scale), self.table.fontMetrics().height() + 14)
@@ -1426,9 +1436,16 @@ class MainWindow(FramelessMainWindow):
             self.settings_dialog.show()
             self.settings_dialog.raise_()
             self.settings_dialog.activateWindow()
+            self.page_changed(self.settings_dialog)
             return
         self.settings_dialog = SettingsDialog(self.preferences, self.apply_preferences, self, initial_section=initial_section)
+        self.settings_dialog.finished.connect(self.settings_closed)
         self.settings_dialog.show()
+        self.page_changed(self.settings_dialog)
+
+    def settings_closed(self, result=0):
+        if self.settings_dialog is None or not isValid(self.settings_dialog) or not self.settings_dialog.isVisible():
+            self.page_changed(self._page_host.current_page())
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -2461,6 +2478,18 @@ class MainWindow(FramelessMainWindow):
         self.web.setContextMenuPolicy(Qt.NoContextMenu)
         self.preview_stack.addWidget(self.web)
 
+    def sync_footprint_badge_size(self):
+        badge = self.footprint_check_badge
+        button = self.footprint_check_button
+        badge.ensurePolished()
+        button.ensurePolished()
+        text_width = badge.fontMetrics().horizontalAdvance(badge.text()) if badge.text() else 0
+        width = max(64, text_width + 20)
+        height = max(24, button.sizeHint().height())
+        for widget in (self.footprint_check_slot, badge):
+            if widget.width() != width or widget.height() != height:
+                widget.setFixedSize(width, height)
+
     def set_preview_mode(self, mode):
         self.preview_mode = mode
         self.update_symbol_style_controls()
@@ -2915,6 +2944,7 @@ class MainWindow(FramelessMainWindow):
         self.footprint_check_badge.setProperty('state', state)
         self.footprint_check_badge.style().unpolish(self.footprint_check_badge)
         self.footprint_check_badge.style().polish(self.footprint_check_badge)
+        self.sync_footprint_badge_size()
         self.footprint_check_slot.setCurrentWidget(self.footprint_check_badge)
         self.footprint_check_button.setEnabled(True)
         self.footprint_check_button.setToolTip(ui_text('重新执行封装几何与 IPC 检查'))

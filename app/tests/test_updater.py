@@ -343,5 +343,22 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(updater._load_plan(manifest)[2], self.target)
 
 
+class DirectoryEditionTests(unittest.TestCase):
+    def test_marker_detects_only_frozen_directory_edition(self):
+        from lcsc3d.core import app_paths
+        from lcsc3d.core import assets
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            marker = base / 'directory-edition.marker'
+            marker.write_text('directory edition\n', encoding='utf-8')
+            with patch.object(assets, 'RESOURCE_ROOT', base), patch.object(sys, 'frozen', True, create=True):
+                self.assertTrue(app_paths.directory_edition())
+            with patch.object(assets, 'RESOURCE_ROOT', base), patch.object(sys, 'frozen', False, create=True):
+                self.assertFalse(app_paths.directory_edition())
+            marker.unlink()
+            with patch.object(assets, 'RESOURCE_ROOT', base), patch.object(sys, 'frozen', True, create=True):
+                self.assertFalse(app_paths.directory_edition())
+
+
 if __name__ == '__main__':
     unittest.main()

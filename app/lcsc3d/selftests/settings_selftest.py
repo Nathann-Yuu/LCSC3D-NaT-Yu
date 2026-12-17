@@ -412,8 +412,13 @@ def start(window, destination):
             assert (get_log_directory()).is_relative_to(data_directory())
             report['app_data_settings'] = report['app_data_logs'] = True
             if getattr(sys, 'frozen', False):
-                assert Path(sys._MEIPASS).resolve().is_relative_to((data_directory() / 'runtime').resolve())
+                from lcsc3d.core.app_paths import directory_edition
+                if directory_edition():
+                    assert Path(sys._MEIPASS).resolve().is_relative_to(Path(sys.executable).resolve().parent)
+                else:
+                    assert Path(sys._MEIPASS).resolve().is_relative_to((data_directory() / 'runtime').resolve())
                 report['app_data_runtime'] = True
+                report['directory_edition'] = directory_edition()
             from lcsc3d.core.app_logging import stop_crash_capture, start_crash_capture
             stop_crash_capture()
             start_crash_capture()

@@ -492,20 +492,35 @@ class WebViewWidget(QWidget):
         try:
             if process.stdin is not None:
                 try:
-                    process.stdin.write(json.dumps({'op': 'shutdown'}).encode('utf-8') + b'\n')
-                    process.stdin.flush()
+                    if process.poll() is None:
+                        process.stdin.write(json.dumps({'op': 'shutdown'}).encode('utf-8') + b'\n')
+                        process.stdin.flush()
                 except (OSError, ValueError):
                     pass
+                try:
+                    process.stdin.close()
+                except (OSError, ValueError):
+                    pass
+        except OSError:
+            pass
+        # Reap off the UI thread so closing the window never waits for the
+        # WebView2 browser/GPU processes to finish their own shutdown.
+        threading.Thread(target=self._reap_process, args=(process,),
+                         name='webview-reaper', daemon=True).start()
+
+    @staticmethod
+    def _reap_process(process):
+        try:
             try:
-                process.wait(timeout=1.5)
+                process.wait(timeout=0.6)
             except subprocess.TimeoutExpired:
                 process.terminate()
                 try:
-                    process.wait(timeout=1)
+                    process.wait(timeout=0.6)
                 except subprocess.TimeoutExpired:
                     process.kill()
                     try:
-                        process.wait(timeout=1)
+                        process.wait(timeout=0.4)
                     except subprocess.TimeoutExpired:
                         pass
         except OSError:

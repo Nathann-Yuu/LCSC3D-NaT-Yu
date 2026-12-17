@@ -381,6 +381,34 @@ class FootprintCheckUiTests(ServiceTestCase):
         self.assertEqual(window.footprint_check_badge.property('state'), 'error')
         self.assertIn('network down', window.footprint_check_badge.toolTip())
 
+    def test_footprint_badge_is_compact_and_preview_geometry_stays_stable(self):
+        from PySide6.QtCore import QPoint
+        window = self.window
+        window.resize(1380, 880)
+        window.show()
+        self.app.processEvents()
+        window.footprint_cache['C5879483'] = {'report': self.report, 'error': ''}
+        with patch.object(window, 'show_preview'):
+            window.set_preview_mode('3d')
+            self.app.processEvents()
+            plain = {name: getattr(window, name).geometry() for name in
+                     ('preview_header', 'preview_stack', 'preview_options', 'preview_caption')}
+            window.set_preview_mode('footprint')
+            window.update_footprint_check_ui('C5879483')
+            self.app.processEvents()
+        self.assertTrue(window.footprint_check_panel.isVisibleTo(window))
+        checked = {name: getattr(window, name).geometry() for name in
+                   ('preview_header', 'preview_stack', 'preview_options', 'preview_caption')}
+        self.assertEqual(plain, checked)
+        badge = window.footprint_check_badge
+        self.assertIs(window.footprint_check_slot.currentWidget(), badge)
+        self.assertEqual(badge.size(), window.footprint_check_slot.size())
+        self.assertLessEqual(badge.width(), 96)
+        self.assertGreaterEqual(badge.width(), 64)
+        self.assertGreaterEqual(badge.height(), 24)
+        self.assertLessEqual(badge.height(), max(26, window.footprint_check_button.sizeHint().height()))
+        self.assertEqual(badge.property('state'), 'ok')
+
     def test_recheck_discards_cached_report_and_starts_a_new_check(self):
         window = self.window
         window.footprint_cache['C5879483'] = {'report': self.report, 'error': ''}

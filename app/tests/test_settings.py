@@ -341,6 +341,27 @@ class SettingsWindowTests(PreferencesTestCase):
         self.window.open_settings()
         self.assertIs(self.window.settings_dialog, dialog)
 
+    def test_settings_header_button_tracks_dialog_visibility(self):
+        w = self.window
+        self.assertFalse(w.settings_button.isChecked())
+        w.settings_button.click()
+        self.app.processEvents()
+        dialog = w.settings_dialog
+        self.assertTrue(dialog.isVisible())
+        self.assertTrue(w.settings_button.isChecked())
+        self.assertFalse(w.workspace_button.isChecked())
+        dialog.close()
+        self.app.processEvents()
+        self.assertFalse(w.settings_button.isChecked())
+        self.assertTrue(w.workspace_button.isChecked())
+        w.open_settings()
+        self.app.processEvents()
+        self.assertTrue(w.settings_button.isChecked())
+        w.settings_dialog.done(0)
+        self.app.processEvents()
+        self.assertFalse(w.settings_button.isChecked())
+        self.assertTrue(w.workspace_button.isChecked())
+
     def test_first_launch_opens_about_and_support_once(self):
         self.window.settings_dialog = None
         self.window.welcome_about_seen = False

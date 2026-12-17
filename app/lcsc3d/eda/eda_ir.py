@@ -246,7 +246,7 @@ def _validate(value, expected, depth=0):
                 raise DownloadError('IR 可选扩展字段必须为对象')
 
 
-def validate(component):
+def _python_validate(component):
     _validate(component, Component)
     try:
         major, minor = (int(v) for v in component.schema_version.split('.'))
@@ -283,6 +283,57 @@ def validate(component):
                 and 'model-source-anchor' not in component.required_features):
             raise DownloadError('IR 模型缺少 model-source-anchor 能力声明')
     return component
+
+
+_IR_NATIVE_MESSAGES = {
+    'decimal_invalid': 'EDA 坐标或尺寸无效',
+    'decimal_range': 'EDA 坐标或尺寸超出支持范围',
+    'nesting': 'IR 嵌套层级过深',
+    'field_type_union': 'IR 字段类型不匹配',
+    'collection': 'IR 集合无效或过大',
+    'extra_type': 'IR 可选扩展字段必须为对象',
+    'schema_format': 'IR 版本号无效',
+    'asset_meta': 'IR 模型资源元数据无效',
+    'asset_duplicate': 'IR 模型资源重复',
+    'placement': 'IR 模型放置参数无效',
+    'transform': 'IR 模型变换矩阵无效',
+    'transform_asset': 'IR 模型缺少资源、缩放比例或能力声明',
+    'source_anchor': 'IR 模型缺少 model-source-anchor 能力声明',
+}
+
+
+def _native_validation_message(result):
+    code = str(result.get('code') or '')
+    detail = str(result.get('detail') or '')
+    if code == 'field_type':
+        return 'IR 字段类型不匹配：' + detail
+    if code == 'schema_version':
+        return '不支持此 IR 版本：' + detail
+    if code == 'features':
+        return 'IR 需要尚不支持的能力：' + detail
+    return _IR_NATIVE_MESSAGES.get(code, 'IR 文档结构无效')
+
+
+def validate(component):
+    if isinstance(component, Component):
+        from lcsc3d.core import native_core
+        if native_core.available():
+            code = 'encode_failed'
+            try:
+                result = native_core.call('ir.validate', {'document': _encode(component)})
+            except (native_core.NativeCoreError, TypeError, ValueError, AttributeError) as exc:
+                code = getattr(exc, 'code', 'encode_failed')
+                detail = getattr(exc, 'detail', str(exc))
+                from lcsc3d.core.app_logging import log_event
+                log_event('WARNING', 'ir.native_fallback', code=code, reason_length=len(str(detail)))
+            else:
+                if isinstance(result, dict) and result.get('valid') is True:
+                    return component
+                if isinstance(result, dict) and result.get('valid') is False:
+                    raise DownloadError(_native_validation_message(result))
+                from lcsc3d.core.app_logging import log_event
+                log_event('WARNING', 'ir.native_fallback', code='protocol_error', reason_length=16)
+    return _python_validate(component)
 
 
 def dumps(component):
