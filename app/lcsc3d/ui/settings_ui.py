@@ -304,9 +304,10 @@ class SettingsDialog(QDialog):
             if index == 0:
                 self.scroll = page
         navigation.addStretch(1)
-        version = QLabel(APP_NAME + ' · v' + QApplication.applicationVersion())
-        version.setObjectName('muted')
-        navigation.addWidget(version)
+        self.version_label = QLabel(APP_NAME + '\nv' + QApplication.applicationVersion())
+        self.version_label.setObjectName('muted')
+        self.version_label.setToolTip(APP_NAME + ' v' + QApplication.applicationVersion())
+        navigation.addWidget(self.version_label)
         body.addWidget(self.navigation_panel)
 
         self.content_panel = QWidget()
@@ -336,9 +337,9 @@ class SettingsDialog(QDialog):
 
         theme_group = QGroupBox(ui_text('主题设置'))
         theme_grid = QGridLayout(theme_group)
-        theme_grid.setContentsMargins(16, 26, 16, 18)
+        theme_grid.setContentsMargins(16, 24, 16, 14)
         theme_grid.setHorizontalSpacing(18)
-        theme_grid.setVerticalSpacing(14)
+        theme_grid.setVerticalSpacing(10)
         theme_grid.setColumnStretch(0, 1)
         theme_grid.setColumnStretch(1, 1)
 
@@ -464,9 +465,9 @@ class SettingsDialog(QDialog):
 
         proxy_group = QGroupBox(ui_text('代理设置'))
         proxy_grid = QGridLayout(proxy_group)
-        proxy_grid.setContentsMargins(16, 26, 16, 18)
+        proxy_grid.setContentsMargins(16, 24, 16, 14)
         proxy_grid.setHorizontalSpacing(18)
-        proxy_grid.setVerticalSpacing(12)
+        proxy_grid.setVerticalSpacing(10)
         proxy_grid.setColumnStretch(0, 1)
         proxy_grid.setColumnStretch(1, 1)
         self.store_proxy_combo = self.proxy_combo(preferences.store_proxy)

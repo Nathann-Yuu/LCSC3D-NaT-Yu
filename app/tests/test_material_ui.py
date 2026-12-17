@@ -350,8 +350,12 @@ class MaterialUiTests(unittest.TestCase):
             self.app.processEvents()
             page = d.pages.widget(index)
             self.assertEqual(page.horizontalScrollBar().maximum(), 0)
+            if index == 0:
+                self.assertEqual(page.verticalScrollBar().maximum(), 0)
             heights[index] = d.height()
         self.assertEqual(len(set(heights.values())), 1)
+        self.assertIn('\nv', d.version_label.text())
+        self.assertTrue(d.version_label.text().startswith('LC-Lib Conversion Tools'))
         for _ in range(200):
             if d.worker is None:
                 break

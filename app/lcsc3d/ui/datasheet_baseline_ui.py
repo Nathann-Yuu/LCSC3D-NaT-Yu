@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import threading
 
-from PySide6.QtCore import Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QValidator
+from PySide6.QtCore import QPointF, QRectF, Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPen, QValidator
 from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QDoubleSpinBox, QFrame, QHBoxLayout,
-                               QSpinBox, QSplitter, QVBoxLayout, QWidget)
+                               QSizePolicy, QSpinBox, QSplitter, QVBoxLayout, QWidget)
 
 from lcsc3d.core.app_logging import contextual, log_event, new_context, record_error, safe_part
 from lcsc3d.core.errors import Cancelled
@@ -15,6 +15,7 @@ from lcsc3d.eda.datasheet_check import (DEFAULT_TOLERANCE, MAX_TOLERANCE, MIN_TO
                                         DatasheetBaseline)
 from lcsc3d.services.datasheet_baseline import (clear_baseline, extract_datasheet_candidates,
                                                 load_baseline, save_baseline)
+from lcsc3d.ui.app_theme import theme_manager
 from lcsc3d.ui.localized_widgets import QDialog, QLabel, QPushButton
 from lcsc3d.ui.pdf_preview import PdfPreview
 from lcsc3d.ui.ui_components import scroll_page, surface
@@ -90,6 +91,117 @@ class OptionalSpinBox(QSpinBox):
             return super().valueFromText(clean)
         except ValueError:
             return self.value()
+
+
+class ReviewDiagram(QWidget):
+    """Compact schematic mapping the review fields to package dimensions."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumHeight(150)
+        self.setMaximumHeight(176)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setAccessibleName(ui_text('参数示意图'))
+        theme_manager().changed.connect(self.update)
+
+    def paintEvent(self, event):
+        tokens = theme_manager().tokens
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        width, height = self.width(), self.height()
+        scale = min(width / 430.0, height / 158.0)
+        painter.translate((width - 430 * scale) / 2, (height - 158 * scale) / 2)
+        painter.scale(scale, scale)
+        ink = QColor(tokens['text'])
+        muted = QColor(tokens['muted'])
+        border = QColor(tokens['border'])
+        accent = QColor(tokens['accent_ink'])
+        pad_fill = QColor(tokens['accent'])
+        pad_fill.setAlpha(185)
+        body_fill = QColor(tokens['field'])
+        font = painter.font()
+        font.setPixelSize(11)
+        font.setBold(True)
+        painter.setFont(font)
+
+        def text_center(x, y, value, color=None):
+            painter.setPen(QPen(color or ink))
+            painter.drawText(QRectF(x - 12, y - 8, 24, 16), Qt.AlignCenter, value)
+
+        def hdim(x1, x2, y, value, label_y=None):
+            painter.setPen(QPen(accent, 1.1))
+            painter.drawLine(QPointF(x1, y), QPointF(x2, y))
+            for x in (x1, x2):
+                painter.drawLine(QPointF(x, y - 3), QPointF(x, y + 3))
+            text_center((x1 + x2) / 2, (label_y if label_y is not None else y - 11), value, accent)
+
+        def vdim(x, y1, y2, value, label_x=None):
+            painter.setPen(QPen(accent, 1.1))
+            painter.drawLine(QPointF(x, y1), QPointF(x, y2))
+            for y in (y1, y2):
+                painter.drawLine(QPointF(x - 3, y), QPointF(x + 3, y))
+            text_center((label_x if label_x is not None else x + 12), (y1 + y2) / 2, value, accent)
+
+        # Top view: body, six pads, dimensions L / W / e / X / Y / N
+        body = QRectF(104, 34, 96, 68)
+        painter.setPen(QPen(border, 1.2))
+        painter.setBrush(body_fill)
+        painter.drawRoundedRect(body, 7, 7)
+        painter.setPen(QPen(accent, 1))
+        painter.setBrush(pad_fill)
+        for center_y in (46, 70, 94):
+            painter.drawRoundedRect(QRectF(76, center_y - 5, 28, 10), 2, 2)
+            painter.drawRoundedRect(QRectF(200, center_y - 5, 28, 10), 2, 2)
+        hdim(104, 200, 20, 'L', 10)
+        vdim(60, 34, 102, 'W', 46)
+        vdim(236, 46, 70, 'e', 248)
+        vdim(262, 41, 99, 'Y', 275)
+        hdim(76, 228, 116, 'X', 130)
+        painter.setPen(QPen(accent, 1))
+        painter.drawLine(QPointF(236, 25), QPointF(216, 41))
+        text_center(244, 20, 'N', accent)
+
+        # Side view: body height H
+        painter.setPen(QPen(border, 1.2))
+        painter.setBrush(body_fill)
+        painter.drawRoundedRect(QRectF(309, 38, 82, 32), 5, 5)
+        painter.setPen(QPen(accent, 1.4))
+        painter.drawLine(QPointF(309, 58), QPointF(298, 58))
+        painter.drawLine(QPointF(298, 58), QPointF(298, 67))
+        painter.drawLine(QPointF(391, 58), QPointF(402, 58))
+        painter.drawLine(QPointF(402, 58), QPointF(402, 67))
+        vdim(406, 38, 70, 'H', 418)
+
+        # Single pad detail: shorter side b and longer side l
+        painter.setPen(QPen(accent, 1))
+        painter.setBrush(pad_fill)
+        painter.drawRoundedRect(QRectF(328, 102, 58, 24), 3, 3)
+        hdim(328, 386, 136, 'l', 148)
+        vdim(316, 102, 126, 'b', 305)
+
+        # Subtle separator between top view and details
+        painter.setPen(QPen(border, 1, Qt.DotLine))
+        painter.drawLine(QPointF(293, 30), QPointF(293, 132))
+        painter.end()
+
+
+class ResizeHandle(QWidget):
+    """Border grip for resizing the frameless dialog like a native window."""
+
+    def __init__(self, edges, cursor, parent=None):
+        super().__init__(parent)
+        self.edges = edges
+        self.setCursor(cursor)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            handle = self.window().windowHandle()
+            if handle is not None and handle.startSystemResize(self.edges):
+                event.accept()
+                return
+        super().mousePressEvent(event)
 
 
 class DatasheetExtractWorker(QThread):
@@ -170,11 +282,13 @@ class DatasheetReviewDialog(QDialog):
         self.setAttribute(Qt.WA_StyledBackground, True)
         screen = parent.screen() if parent is not None and hasattr(parent, 'screen') else None
         available = (screen or QApplication.primaryScreen()).availableGeometry()
-        width = min(980, max(760, available.width() - 200))
-        height = min(620, max(480, available.height() - 160))
+        width = min(1280, max(900, available.width() - 120))
+        height = min(860, max(620, available.height() - 120))
+        width = min(width, max(760, available.width() - 40))
+        height = min(height, max(540, available.height() - 40))
         self.resize(width, height)
-        self.setMinimumSize(min(720, max(600, available.width() - 100)),
-                            min(460, max(400, available.height() - 100)))
+        self.setMinimumSize(min(860, max(720, available.width() - 80)),
+                            min(560, max(480, available.height() - 80)))
 
         root = QVBoxLayout(self)
         root.setContentsMargins(1, 1, 1, 1)
@@ -234,6 +348,20 @@ class DatasheetReviewDialog(QDialog):
         content_layout = QVBoxLayout(content)
         content_layout.setContentsMargins(0, 0, 8, 0)
         content_layout.setSpacing(8)
+
+        diagram_card, diagram_layout = surface()
+        diagram_layout.setContentsMargins(12, 10, 12, 10)
+        diagram_layout.setSpacing(4)
+        diagram_title = QLabel(ui_text('参数示意'))
+        diagram_title.setObjectName('reviewSectionTitle')
+        diagram_layout.addWidget(diagram_title)
+        self.diagram = ReviewDiagram()
+        diagram_layout.addWidget(self.diagram)
+        legend = QLabel(ui_text('示意：L/W = 本体长/宽，H = 本体高；e = 相邻焊盘中心最小间距；b/l = 单个焊盘的短边/长边；X/Y = 全部焊盘外沿总跨距；N = 焊盘/引脚数量。IC 与阻容感、二极管、晶体管等均使用本表，不适用项留空。'))
+        legend.setObjectName('muted')
+        legend.setWordWrap(True)
+        diagram_layout.addWidget(legend)
+        content_layout.addWidget(diagram_card)
 
         fields_card, fields_layout = surface()
         fields_layout.setContentsMargins(14, 12, 14, 12)
@@ -335,6 +463,20 @@ class DatasheetReviewDialog(QDialog):
         body_layout.addLayout(buttons)
         inner.addWidget(body, 1)
 
+        self._resize_handles = []
+        for edges, shape in (
+                (Qt.LeftEdge | Qt.TopEdge, Qt.SizeFDiagCursor),
+                (Qt.RightEdge | Qt.TopEdge, Qt.SizeBDiagCursor),
+                (Qt.LeftEdge | Qt.BottomEdge, Qt.SizeBDiagCursor),
+                (Qt.RightEdge | Qt.BottomEdge, Qt.SizeFDiagCursor),
+                (Qt.LeftEdge, Qt.SizeHorCursor),
+                (Qt.RightEdge, Qt.SizeHorCursor),
+                (Qt.TopEdge, Qt.SizeVerCursor),
+                (Qt.BottomEdge, Qt.SizeVerCursor)):
+            handle = ResizeHandle(edges, shape, self)
+            handle.raise_()
+            self._resize_handles.append((edges, handle))
+        self._layout_resize_handles()
         self._load_existing()
         self._auto_start_timer = QTimer(self)
         self._auto_start_timer.setSingleShot(True)
@@ -345,7 +487,32 @@ class DatasheetReviewDialog(QDialog):
         if not self._positioned:
             self._positioned = True
             self._center_on_parent()
+        self._layout_resize_handles()
         super().showEvent(event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._layout_resize_handles()
+
+    def _layout_resize_handles(self):
+        handles = getattr(self, '_resize_handles', None)
+        if not handles:
+            return
+        margin = 5
+        w, h = self.width(), self.height()
+        rects = (
+            (0, 0, margin, margin),
+            (w - margin, 0, margin, margin),
+            (0, h - margin, margin, margin),
+            (w - margin, h - margin, margin, margin),
+            (0, margin, margin, max(0, h - 2 * margin)),
+            (w - margin, margin, margin, max(0, h - 2 * margin)),
+            (margin, 0, max(0, w - 2 * margin), margin),
+            (margin, h - margin, max(0, w - 2 * margin), margin),
+        )
+        for (_, handle), (x, y, rw, rh) in zip(handles, rects):
+            handle.setGeometry(x, y, rw, rh)
+            handle.raise_()
 
     def _center_on_parent(self):
         parent = self.parentWidget()

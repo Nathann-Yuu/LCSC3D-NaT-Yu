@@ -591,14 +591,15 @@
         const hasDiagram = !!(findings.length && diagram && (diagram.footprint || diagram.model));
         const cardW = Math.min(hasDiagram ? 540 : 440, W - 32);
         const closeW = 104, closeH = 32;
-        const closeSpace = modelScan.persist ? closeW + 14 : 12;
+        const closeVisible = !!modelScan.persist;
         const diagW = hasDiagram ? Math.max(78, Math.min(104, cardW * 0.22)) : 0;
         const cardH = Math.max(hasDiagram ? 124 : 0, 98 + findings.length * 20);
         const x = (W - cardW) / 2;
-        const contentRight = x + cardW - closeSpace - (diagW ? diagW + 12 : 0);
+        const contentRight = x + cardW - 14 - (diagW ? diagW + 12 : 0);
         const textMax = Math.max(80, contentRight - (x + 58));
         const metricsRoom = metrics.length ? 64 : 12;
-        const y = Math.max(42, Math.min((H - cardH) / 2, H - cardH - metricsRoom));
+        const topPad = closeVisible ? closeH + 18 : 42;
+        const y = Math.max(topPad, Math.min((H - cardH) / 2, H - cardH - metricsRoom));
         modelScan.closeRect = null;
         const ringT = Math.min(1, age / 520);
         if (ringT < 1) {
@@ -627,16 +628,6 @@
         ctx.fillText(fitModelScanText(ctx, modelScan.config.summary || (state === 'ok' ? '3D 模型校对通过' : '3D 模型校对完成'), textMax), x + 58, y + 18);
         ctx.fillStyle = 'rgba(180,225,242,0.72)'; ctx.font = '10px ' + mono;
         ctx.fillText(fitModelScanText(ctx, 'MODEL CHECK COMPLETE // ' + String(modelScan.config.title || ''), textMax), x + 58, y + 38);
-        if (modelScan.persist) {
-          const bx = x + cardW - closeW - 14, by = y + (cardH - closeH) / 2;
-          modelScan.closeRect = {x:bx, y:by, w:closeW, h:closeH};
-          ctx.fillStyle = 'rgba(6, 22, 36, 0.94)'; ctx.strokeStyle = color + 'cc'; ctx.lineWidth = 1.4;
-          modelRoundRect(ctx, bx, by, closeW, closeH, 16); ctx.fill(); ctx.stroke();
-          ctx.fillStyle = 'rgba(236, 252, 255, 0.96)'; ctx.font = '12px ' + uiFont;
-          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillText('× ' + fitModelScanText(ctx, modelScan.config.closeLabel || '关闭校对', closeW - 20), bx + closeW / 2, by + closeH / 2 + 0.5);
-          ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-        }
         findings.forEach((finding, index) => {
           const tone = finding.severity === 'error' ? '#f87171' : finding.severity === 'warning' ? '#fbbf24' : '#7dd3fc';
           const fy = y + 58 + index * 20;
@@ -652,12 +643,23 @@
         });
         if (hasDiagram) {
           const dh = Math.max(78, Math.min(96, cardH - 42));
-          drawModelDiagram(ctx, x + cardW - closeSpace - diagW, y + (cardH - dh) / 2,
+          drawModelDiagram(ctx, x + cardW - 14 - diagW, y + (cardH - dh) / 2,
                            diagW, dh, diagram, state, color, findings, now, mono, uiFont);
         }
         ctx.fillStyle = 'rgba(182,214,229,0.78)'; ctx.font = '9px ' + uiFont;
         ctx.fillText(fitModelScanText(ctx, modelScan.config.disclaimer || '校准不能确保一定准确，投产使用前请务必再次核对', cardW - 36), x + 18, y + cardH - 19);
         ctx.restore();
+        if (closeVisible) {
+          const bx = x + cardW - closeW, by = y - closeH - 8;
+          modelScan.closeRect = {x:bx, y:by, w:closeW, h:closeH};
+          ctx.save(); ctx.globalAlpha = alpha * progress;
+          ctx.fillStyle = 'rgba(6, 22, 36, 0.94)'; ctx.strokeStyle = color + 'cc'; ctx.lineWidth = 1.4;
+          modelRoundRect(ctx, bx, by, closeW, closeH, 16); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = 'rgba(236, 252, 255, 0.96)'; ctx.font = '12px ' + uiFont;
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText('× ' + fitModelScanText(ctx, modelScan.config.closeLabel || '关闭校对', closeW - 20), bx + closeW / 2, by + closeH / 2 + 0.5);
+          ctx.restore();
+        }
       }
       ctx.restore();
     }

@@ -1473,5 +1473,8 @@ ENGLISH.update({
     "已确认的确认值": "Confirmed values",
     "3D 模型几何不可用或缺少有效放置，无法比对手册本体尺寸": "3D model geometry is unavailable or placement is invalid; cannot compare manually checked body dimensions",
     "正在等待 3D 模型加载完成…": "Waiting for the 3D model to finish loading…",
+    "参数示意图": "Parameter diagram",
+    "参数示意": "Parameter diagram",
+    "示意：L/W = 本体长/宽，H = 本体高；e = 相邻焊盘中心最小间距；b/l = 单个焊盘的短边/长边；X/Y = 全部焊盘外沿总跨距；N = 焊盘/引脚数量。IC 与阻容感、二极管、晶体管等均使用本表，不适用项留空。": "Diagram: L/W = body length/width, H = body height; e = minimum center-to-center pitch between adjacent pads; b/l = shorter/longer side of one pad; X/Y = overall outer-edge span of all pads; N = pad/pin count. The same table applies to ICs, resistors, capacitors, inductors, diodes and transistors; leave fields that do not apply blank.",
 }
 )

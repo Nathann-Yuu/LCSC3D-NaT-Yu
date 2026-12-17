@@ -464,7 +464,8 @@ class FootprintCheckUiTests(ServiceTestCase):
         self.assertTrue(scanning['manual'] is False)
         script = (Path(__file__).resolve().parents[1] / 'vector_viewer.html').read_text('utf-8')
         for token in ('consumeFootprintScanPointer', 'scan.persist', 'LCSC3D_SCAN_DISMISSED:footprint',
-                      '关闭校对', '校准不能确保一定准确，投产使用前请务必再次核对', 'SCAN_MIN_MS = 1800'):
+                      '关闭校对', '校准不能确保一定准确，投产使用前请务必再次核对', 'SCAN_MIN_MS = 1800',
+                      'const bx = x + cardW - closeW, by = y - closeH - 8;'):
             self.assertIn(token, script)
 
     def test_download_table_headers_and_cells_are_centered(self):

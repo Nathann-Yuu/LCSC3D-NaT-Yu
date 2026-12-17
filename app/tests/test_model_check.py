@@ -303,7 +303,7 @@ class ModelCheckUiTests(unittest.TestCase):
         for token in ('startModelScan', 'updateModelScan', 'stopModelScan', 'drawModelDiagram',
                       'consumeModelScanPointer', 'LCSC3D_SCAN_DISMISSED:3d',
                       'TOP VIEW', 'MODEL CHECK COMPLETE', '校准不能确保一定准确，投产使用前请务必再次核对',
-                      'MODEL_SCAN_MIN_MS = 1800'):
+                      'MODEL_SCAN_MIN_MS = 1800', 'const bx = x + cardW - closeW, by = y - closeH - 8;'):
             self.assertIn(token, viewer)
 
 
