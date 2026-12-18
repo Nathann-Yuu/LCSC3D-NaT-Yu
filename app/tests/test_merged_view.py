@@ -20,8 +20,8 @@ from lcsc3d.core.app_settings import Preferences
 from lcsc3d.core.errors import Cancelled
 from lcsc3d.ui.app_theme import theme_manager
 from lcsc3d.ui.library_preview import LibraryPreview, VectorPreview
-from lcsc3d.ui.merged_view import (MergedSvgPanel, MergedViewDialog, MergedViewWorker,
-                                   prepare_svg)
+from lcsc3d.ui.merged_view import (SELECTION_COLOR, MergedSvgPanel, MergedViewDialog,
+                                   MergedViewWorker, prepare_svg)
 from test_footprint_check import make_component, make_pad
 
 FIXTURES = Path(__file__).parent / 'fixtures'
@@ -244,10 +244,9 @@ class MergedViewTests(unittest.TestCase):
         self.assertTrue(panel.set_document(VectorPreview(SYMBOL_SVG, 'SYM', 2)))
         self.app.processEvents()
 
-        accent = theme_manager().tokens['accent']
+        target = QColor(SELECTION_COLOR)
 
-        def accent_pixels():
-            target = QColor(accent)
+        def highlight_pixels():
             image = panel.grab().toImage()
             count = 0
             for y in range(image.height()):
@@ -259,14 +258,14 @@ class MergedViewTests(unittest.TestCase):
                         count += 1
             return count
 
-        before = accent_pixels()
+        before = highlight_pixels()
         panel.set_selected('1')
         self.app.processEvents()
-        selected = accent_pixels()
+        selected = highlight_pixels()
         self.assertGreater(selected, before + 40)
         panel.set_selected('')
         self.app.processEvents()
-        self.assertEqual(accent_pixels(), before)
+        self.assertEqual(highlight_pixels(), before)
         panel.close()
 
     def test_selected_footprint_recolors_real_pad_and_keeps_hole_dark(self):
@@ -284,20 +283,23 @@ class MergedViewTests(unittest.TestCase):
 
         center = panel.hotspot_center('1')
         second = panel.hotspot_center('2')
-        accent = QColor(theme_manager().tokens['accent'])
+        offset = QPointF(panel.hotspot_rect('1').width() * 0.28, 0.0)
+        pad_point = center + offset
+        second_point = second + offset
+        expected = QColor(SELECTION_COLOR)
         panel.set_selected('1')
         self.app.processEvents()
-        selected_color = sample(center)
-        self.assertLess(abs(selected_color.red() - accent.red()), 20)
-        self.assertLess(abs(selected_color.green() - accent.green()), 20)
-        self.assertLess(abs(selected_color.blue() - accent.blue()), 20)
-        other_color = sample(second)
+        selected_color = sample(pad_point)
+        self.assertLess(abs(selected_color.red() - expected.red()), 20)
+        self.assertLess(abs(selected_color.green() - expected.green()), 20)
+        self.assertLess(abs(selected_color.blue() - expected.blue()), 20)
+        other_color = sample(second_point)
         self.assertGreater(other_color.red(), 180)
         self.assertLess(other_color.green(), 80)
         self.assertLess(other_color.blue(), 80)
         panel.set_selected('')
         self.app.processEvents()
-        restored = sample(center)
+        restored = sample(pad_point)
         self.assertGreater(restored.red(), 180)
         self.assertLess(restored.green(), 80)
         self.assertLess(restored.blue(), 80)
@@ -313,25 +315,27 @@ class MergedViewTests(unittest.TestCase):
         image = hole_panel.grab().toImage()
         ratio = image.devicePixelRatio()
         hole = hole_panel.hotspot_center('1')
-        hole_color = image.pixelColor(round(hole.x() * ratio), round(hole.y() * ratio))
+        scale = hole_panel.hotspot_rect('1').width() / 16.4
+        hole_point = hole + QPointF(1.8 * scale, 0.0)
+        hole_color = image.pixelColor(round(hole_point.x() * ratio), round(hole_point.y() * ratio))
         self.assertLess(hole_color.red(), 70)
         self.assertLess(hole_color.green(), 70)
         self.assertLess(hole_color.blue(), 70)
-        scale = hole_panel.hotspot_rect('1').width() / 16.4
         ring = hole + QPointF(5.0 * scale, 0.0)
         ring_color = image.pixelColor(round(ring.x() * ratio), round(ring.y() * ratio))
-        self.assertLess(abs(ring_color.red() - accent.red()), 20)
-        self.assertLess(abs(ring_color.green() - accent.green()), 20)
-        self.assertLess(abs(ring_color.blue() - accent.blue()), 20)
+        self.assertLess(abs(ring_color.red() - expected.red()), 20)
+        self.assertLess(abs(ring_color.green() - expected.green()), 20)
+        self.assertLess(abs(ring_color.blue() - expected.blue()), 20)
         hole_panel.close()
 
-    def test_selected_color_uses_theme_accent_and_follows_changes(self):
+    def test_selected_color_is_distinct_from_artwork_palette(self):
         panel = MergedSvgPanel('footprint')
         self.addCleanup(panel.deleteLater)
         panel.resize(300, 240)
         panel.show()
         self.assertTrue(panel.set_document(VectorPreview(FOOTPRINT_SVG, 'FP', 2)))
-        center = panel.hotspot_center('1')
+        center = panel.hotspot_center('1') + QPointF(
+            panel.hotspot_rect('1').width() * 0.28, 0.0)
         panel.set_selected('1')
         self.app.processEvents()
 
@@ -340,15 +344,89 @@ class MergedViewTests(unittest.TestCase):
             ratio = image.devicePixelRatio()
             return image.pixelColor(round(center.x() * ratio), round(center.y() * ratio))
 
+        expected = QColor(SELECTION_COLOR)
         for accent, mode in (('#c026d3', 'light'), ('#10b981', 'dark')):
             theme_manager().apply(Preferences(theme_mode=mode, accent_color=accent))
             self.app.processEvents()
             sample = center_color()
-            expected = QColor(accent)
             self.assertLess(abs(sample.red() - expected.red()), 20)
             self.assertLess(abs(sample.green() - expected.green()), 20)
             self.assertLess(abs(sample.blue() - expected.blue()), 20)
+        for existing in ('#FF0000', '#0000FF', '#FFCC00', '#800080', '#FF00FF', '#00FF00',
+                           '#000000', '#FFFFFF'):
+            other = QColor(existing)
+            distance = (abs(expected.red() - other.red())
+                        + abs(expected.green() - other.green())
+                        + abs(expected.blue() - other.blue()))
+            self.assertGreater(distance, 100, existing)
         panel.close()
+
+    def test_footprint_adds_pad_numbers_like_separate_view(self):
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="12" viewBox="0 0 20 12">'
+            '<style>*[layerid="1"] {stroke:#FF0000;fill:#FF0000;}</style>'
+            '<g c_partid="part_pad" number="A8" id="padA8" layerid="1" c_origin="10,6" '
+            'c_width="3" c_height="3" c_rotation="0">'
+            '<rect layerid="1" x="8.5" y="4.5" width="3" height="3"/></g>'
+            '</svg>').encode('utf-8')
+        footprint = prepare_svg(svg, 'footprint')
+        texts = {}
+        for node in footprint.root.iter():
+            if str(node.tag).endswith('text') and node.text:
+                texts[str(node.text)] = node
+        self.assertIn('A8', texts)
+        self.assertEqual(texts['A8'].get('text-anchor'), 'middle')
+        self.assertEqual(texts['A8'].get('fill').upper(), '#FFFFFF')
+        self.assertGreater(float(texts['A8'].get('font-size')), 0.0)
+        panel = MergedSvgPanel('footprint')
+        self.addCleanup(panel.deleteLater)
+        panel.resize(300, 240)
+        panel.show()
+        self.assertTrue(panel.set_document(VectorPreview(svg, 'FP', 2)))
+        self.app.processEvents()
+        image = panel.grab().toImage()
+        ratio = image.devicePixelRatio()
+        rect = panel.hotspot_rect('A8')
+        white = 0
+        for y in range(max(0, int(rect.top() * ratio)), min(image.height(), int(rect.bottom() * ratio))):
+            for x in range(max(0, int(rect.left() * ratio)), min(image.width(), int(rect.right() * ratio))):
+                color = image.pixelColor(x, y)
+                if (color.green() > 60 and color.blue() > 60
+                        and abs(color.green() - color.blue()) <= 25):
+                    white += 1
+        self.assertGreater(white, 10)
+        panel.close()
+
+    def test_dialog_with_cached_preview_keeps_artwork_while_reopening(self):
+        cad_data = json.loads((FIXTURES / 'C5879483.json').read_text(encoding='utf-8'))
+        api_box = []
+        def factory(cancelled):
+            api = FakeApi(cancelled, cad_data=cad_data, obj='')
+            api_box.append(api)
+            return api
+        dialog = MergedViewDialog('C5879483', None, initial_preview=preview_fixture(),
+                                  auto_load=False, api_factory=factory)
+        self.addCleanup(dialog.deleteLater)
+        dialog.show()
+        self.app.processEvents()
+        self.assertEqual(dialog.symbol_panel.hotspot_numbers(), ('1', '2'))
+        self.assertEqual(dialog.footprint_panel.hotspot_numbers(), ('1', '2'))
+        dialog.auto_load = True
+        dialog.start_loading()
+        self.assertIsNotNone(dialog.symbol_panel.scene)
+        self.assertIsNotNone(dialog.footprint_panel.scene)
+        self.assertNotIn('正在加载', dialog.symbol_panel.message)
+        self.assertNotIn('正在加载', dialog.footprint_panel.message)
+        for _ in range(150):
+            if dialog.worker is None:
+                break
+            QTest.qWait(20)
+        self.app.processEvents()
+        self.assertIsNone(dialog.worker)
+        self.assertEqual(dialog.symbol_panel.hotspot_numbers(), ('1', '2'))
+        self.assertEqual(dialog.footprint_panel.hotspot_numbers(), ('1', '2'))
+        self.assertEqual(api_box[0].calls[0][0], 'cad')
+        dialog.close()
 
     def test_dialog_is_non_modal_not_topmost_and_links_pin_clicks(self):
         dialog = MergedViewDialog('C1', None, initial_preview=preview_fixture(), auto_load=False)

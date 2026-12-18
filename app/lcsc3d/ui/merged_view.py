@@ -33,6 +33,7 @@ from lcsc3d.ui.webview_host import WebViewPage, WebViewProfile, WebViewWidget, w
 
 SYMBOL_BACKGROUND = '#ffffff'
 FOOTPRINT_BACKGROUND = '#000000'
+SELECTION_COLOR = '#00A651'
 _GEOMETRY_MARGIN = 0.2
 _MAX_PIN_LABEL = 24
 SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
@@ -177,6 +178,46 @@ def _style_tree(root, kind):
     visit(root)
 
 
+def _add_pad_numbers(root):
+    """Overlay numbered pad labels, matching the separate WebView2 preview."""
+    labels = ET.SubElement(root, f'{{{SVG_NAMESPACE}}}g',
+                           {'data-pad-numbers': 'true', 'pointer-events': 'none'})
+    for node in list(root.iter()):
+        if node.get('c_partid') != 'part_pad':
+            continue
+        number = str(node.get('number') or '').strip()
+        if not number:
+            continue
+        if any(_local(child.tag).lower() == 'text' for child in node.iter()):
+            continue
+        origin = str(node.get('c_origin') or '').replace(',', ' ').split()
+        try:
+            x, y = float(origin[0]), float(origin[1])
+        except (IndexError, ValueError):
+            continue
+        width = abs(_float(node.get('c_width')))
+        height = abs(_float(node.get('c_height')))
+        size = min(width, height) if width > 0 and height > 0 else 0.0
+        if size > 0:
+            font_size = min(1.0, size * 0.9 / max(1.0, len(number) * 0.65))
+        else:
+            font_size = 1.0
+        attrs = {
+            'x': f'{x:.4f}',
+            'y': f'{y + font_size * 0.35:.4f}',
+            'text-anchor': 'middle',
+            'font-family': 'Consolas',
+            'font-size': f'{font_size:.4f}',
+            'fill': '#FFFFFF',
+            'stroke': '#000000',
+            'stroke-width': '0.02',
+        }
+        text = ET.SubElement(labels, f'{{{SVG_NAMESPACE}}}text', attrs)
+        text.text = number
+    if len(labels) == 0:
+        root.remove(labels)
+
+
 def _svg_bytes(root):
     return ET.tostring(root, encoding='utf-8', xml_declaration=False)
 
@@ -248,6 +289,8 @@ def prepare_svg(svg_bytes, kind):
         raise ValueError('document is not SVG')
     viewbox = _view_box(root)
     _style_tree(root, kind)
+    if kind == 'footprint':
+        _add_pad_numbers(root)
     renderer = QSvgRenderer(QByteArray(_svg_bytes(root)))
     if not renderer.isValid():
         raise ValueError('SVG renderer is invalid')
@@ -380,15 +423,14 @@ def _highlight_pad(node, color):
         element.set('stroke-opacity', '1')
 
 
-def selection_renderer(scene, kind, number, color):
+def selection_renderer(scene, kind, number):
     """Clone the styled SVG and recolor the real pin/pad element for selection."""
     if scene is None or scene.root is None:
         return None
     hotspot = scene.hotspots.get(str(number))
     if hotspot is None or not hotspot.element_id:
         return None
-    parsed = QColor(str(color or ''))
-    color = parsed.name() if parsed.isValid() else '#087af5'
+    color = SELECTION_COLOR
     root = copy.deepcopy(scene.root)
     target = _find_element(root, hotspot.element_id)
     if target is None:
@@ -416,7 +458,6 @@ class MergedSvgPanel(QWidget):
         self.hovered_number = ''
         self._selected_renderer = None
         self._selected_renderer_for = ''
-        self._selected_renderer_color = ''
         self.zoom = 1.0
         self.pan = QPointF(0.0, 0.0)
         self._press = None
@@ -430,7 +471,6 @@ class MergedSvgPanel(QWidget):
         theme_manager().changed.connect(self._theme_changed)
 
     def _theme_changed(self):
-        self._refresh_selection_renderer()
         self.update()
 
     def set_document(self, document, error=''):
@@ -439,7 +479,6 @@ class MergedSvgPanel(QWidget):
         self.hovered_number = ''
         self._selected_renderer = None
         self._selected_renderer_for = ''
-        self._selected_renderer_color = ''
         self.zoom = 1.0
         self.pan = QPointF(0.0, 0.0)
         self.message = ''
@@ -468,7 +507,6 @@ class MergedSvgPanel(QWidget):
         self.hovered_number = ''
         self._selected_renderer = None
         self._selected_renderer_for = ''
-        self._selected_renderer_color = ''
         self.message = message
         self.update()
 
@@ -482,29 +520,22 @@ class MergedSvgPanel(QWidget):
             self.update()
 
     def _refresh_selection_renderer(self):
-        color = str(theme_manager().tokens.get('accent') or '#087af5')
-        parsed = QColor(color)
-        color = parsed.name() if parsed.isValid() else '#087af5'
         if not self.selected_number or self.scene is None:
             self._selected_renderer = None
             self._selected_renderer_for = ''
-            self._selected_renderer_color = ''
             return
-        if (self.selected_number == self._selected_renderer_for
-                and color == self._selected_renderer_color):
+        if self.selected_number == self._selected_renderer_for:
             return
         self._selected_renderer = None
         self._selected_renderer_for = ''
-        self._selected_renderer_color = ''
         try:
-            renderer = selection_renderer(self.scene, self.kind, self.selected_number, color)
+            renderer = selection_renderer(self.scene, self.kind, self.selected_number)
         except (ValueError, ET.ParseError) as exc:
             record_error(exc, 'merged_view.selection_style_failed', viewer=self.kind)
             return
         if renderer is not None:
             self._selected_renderer = renderer
             self._selected_renderer_for = self.selected_number
-            self._selected_renderer_color = color
 
     def reset_view(self):
         self.zoom = 1.0
@@ -1184,10 +1215,11 @@ class MergedViewDialog(QDialog):
             worker.finished.connect(lambda w=worker: self._worker_finished(w))
             log_event('INFO', 'merged_view.opened', part=safe_part(self.part),
                       initial_preview=self.preview is not None)
-            self.symbol_panel.clear(ui_text('正在加载符号…'))
-            self.footprint_panel.clear(ui_text('正在加载封装…'))
-            self.symbol_count.setText('')
-            self.footprint_count.setText('')
+            if need_library:
+                self.symbol_panel.clear(ui_text('正在加载符号…'))
+                self.footprint_panel.clear(ui_text('正在加载封装…'))
+                self.symbol_count.setText('')
+                self.footprint_count.setText('')
             worker.start()
 
     def _worker_finished(self, worker):
