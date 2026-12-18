@@ -8,7 +8,9 @@ from PySide6.QtCore import QEvent, QMargins, QPointF, QThread, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QPalette
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPdfWidgets import QPdfView
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox,
+                               QHBoxLayout, QLineEdit, QPlainTextEdit, QStackedWidget,
+                               QTextEdit, QVBoxLayout, QWidget)
 import shiboken6
 
 from lcsc3d.core.app_logging import (contextual, log_event, new_context, record_error, safe_part)
@@ -91,6 +93,13 @@ class PdfPreview(QWidget):
         self.zoom = 1.0
         self.load_state = ('empty', ui_text('选择器件后加载数据手册'))
         self._fit_timer = None
+        self._space_pan = False
+        self._space_dragging = False
+        self._space_start = None
+        self._space_scroll = (0, 0)
+        self._space_moved = False
+        self._override_cursor = False
+        self._app = QApplication.instance()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
@@ -128,8 +137,13 @@ class PdfPreview(QWidget):
         self.view.setZoomMode(QPdfView.ZoomMode.FitToWidth)
         self.view.setPageSpacing(8)
         self.view.setDocumentMargins(QMargins(8, 8, 8, 8))
+        self.view.setFocusPolicy(Qt.StrongFocus)
+        self.view.viewport().setFocusPolicy(Qt.StrongFocus)
+        self.view.setToolTip(ui_text('放大后可按住空格键拖动手型平移'))
         self.view.pageNavigator().currentPageChanged.connect(self.update_page_label)
         self.view.viewport().installEventFilter(self)
+        if self._app is not None:
+            self._app.installEventFilter(self)
         theme_manager().changed.connect(self.refresh_theme)
         self.refresh_theme()
         self.stack.addWidget(self.notice)
@@ -183,6 +197,7 @@ class PdfPreview(QWidget):
         self.set_state('loading', ui_text('正在刷新官方数据手册…'))
 
     def show_error(self, message):
+        self._end_space_pan()
         self._set_document(None)
         self.document_path = ''
         self.notice.setText(message)
@@ -239,6 +254,7 @@ class PdfPreview(QWidget):
             return False
         self._set_document(document)
         self.document_path = path
+        self._end_space_pan()
         self.zoom = 1.0
         self.view.setZoomMode(QPdfView.ZoomMode.FitToWidth)
         self.view.pageNavigator().jump(0, QPointF(0, 0), 0.0)
@@ -386,6 +402,7 @@ class PdfPreview(QWidget):
     def fit_page(self):
         if self.document is None:
             return
+        self._end_space_pan()
         self.zoom = 1.0
         self.view.setZoomMode(QPdfView.ZoomMode.FitToWidth)
 
@@ -396,12 +413,116 @@ class PdfPreview(QWidget):
             log_event('INFO' if opened else 'WARNING', 'preview.pdf_external_open', part=safe_part(self.part), opened=opened)
 
     def eventFilter(self, watched, event):
+        if event.type() in (QEvent.KeyPress, QEvent.KeyRelease) and event.key() == Qt.Key_Space:
+            if self.isVisible() and self.window() is not None and self.window().isActiveWindow() and self._space_target_allowed():
+                if event.type() == QEvent.KeyPress:
+                    return self._space_key_pressed()
+                return self._space_key_released()
+            if event.type() == QEvent.KeyRelease and self._space_pan:
+                self._end_space_pan()
+            return False
+        if watched is self.view.viewport() and self._space_pan:
+            if self._handle_space_mouse(event):
+                return True
+        if watched is self.window() and event.type() == QEvent.WindowDeactivate:
+            self._end_space_pan()
+            return False
         if watched is self.view.viewport() and event.type() == QEvent.Wheel and event.modifiers() & Qt.ControlModifier:
+            self._end_space_pan()
             self.zoom_step(1.25 if event.angleDelta().y() > 0 else 0.8, event.position())
             return True
         return super().eventFilter(watched, event)
 
+    def hideEvent(self, event):
+        self._end_space_pan()
+        super().hideEvent(event)
+
+    def closeEvent(self, event):
+        self._end_space_pan()
+        super().closeEvent(event)
+
+    def _pan_available(self):
+        if self.document is None or self.stack.currentWidget() is not self.view:
+            return False
+        if self.view.zoomMode() != QPdfView.ZoomMode.Custom:
+            return False
+        return (self.view.horizontalScrollBar().maximum() > 0
+                or self.view.verticalScrollBar().maximum() > 0)
+
+    def _restore_pan_cursor(self):
+        if self._override_cursor:
+            QApplication.restoreOverrideCursor()
+            self._override_cursor = False
+
+    def _space_target_allowed(self):
+        focus = QApplication.focusWidget()
+        if isinstance(focus, (QLineEdit, QAbstractSpinBox, QAbstractItemView, QComboBox,
+                              QTextEdit, QPlainTextEdit)):
+            return False
+        if self.view.viewport().underMouse():
+            return True
+        return (focus is self.view or focus is self.view.viewport()
+                or (focus is not None and self.view.isAncestorOf(focus)))
+
+    def _space_key_pressed(self):
+        if not self._pan_available():
+            return False
+        if not self._space_pan:
+            self._space_pan = True
+            self._space_dragging = False
+            self._space_start = None
+            self._space_moved = False
+            QApplication.setOverrideCursor(Qt.OpenHandCursor)
+            self._override_cursor = True
+        return True
+
+    def _end_space_pan(self):
+        log_moved = self._space_dragging or self._space_moved
+        self._space_pan = False
+        self._space_dragging = False
+        self._space_start = None
+        self._space_moved = False
+        self._restore_pan_cursor()
+        if log_moved:
+            log_event('DEBUG', 'preview.pdf_space_pan', part=safe_part(self.part),
+                      zoom=round(self.zoom, 2))
+
+    def _space_key_released(self):
+        if self._space_pan:
+            self._end_space_pan()
+            return True
+        return False
+
+    def _handle_space_mouse(self, event):
+        if event.type() == QEvent.MouseButtonPress:
+            if event.button() != Qt.LeftButton:
+                return False
+            self._space_dragging = True
+            self._space_start = event.position()
+            horizontal, vertical = self.view.horizontalScrollBar(), self.view.verticalScrollBar()
+            self._space_scroll = (horizontal.value(), vertical.value())
+            QApplication.changeOverrideCursor(Qt.ClosedHandCursor)
+            return True
+        if event.type() == QEvent.MouseMove and self._space_dragging:
+            delta = event.position() - self._space_start
+            horizontal, vertical = self.view.horizontalScrollBar(), self.view.verticalScrollBar()
+            target_x = max(0, min(horizontal.maximum(), self._space_scroll[0] - round(delta.x())))
+            target_y = max(0, min(vertical.maximum(), self._space_scroll[1] - round(delta.y())))
+            if target_x != horizontal.value() or target_y != vertical.value():
+                self._space_moved = True
+                horizontal.setValue(target_x)
+                vertical.setValue(target_y)
+            return True
+        if event.type() == QEvent.MouseButtonRelease:
+            if event.button() == Qt.LeftButton and self._space_dragging:
+                self._space_dragging = False
+                if self._space_pan:
+                    QApplication.changeOverrideCursor(Qt.OpenHandCursor)
+                return True
+        return False
+
     def clear(self):
+        self._end_space_pan()
         self.part, self.title, self.files = '', '', []
         self.document_path = ''
         self._set_document(None)

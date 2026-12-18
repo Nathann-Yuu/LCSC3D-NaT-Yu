@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lcsc3d.core.errors import Cancelled, DownloadError
 from lcsc3d.core.i18n import set_language
-from lcsc3d.eda.datasheet_check import (DatasheetBaseline, compare_footprint_datasheet,
+from lcsc3d.eda.datasheet_check import (PACKAGE_TYPE_LABELS, DatasheetBaseline,
+                                        classify_package_type, compare_footprint_datasheet,
                                         compare_model_datasheet, footprint_measurements,
                                         parse_datasheet_pages)
 from lcsc3d.eda.easyeda_import import parse_component
@@ -160,6 +161,32 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(parse_datasheet_pages(['LCSC3D PDF preview 12345']).candidates, {})
         extraction = parse_datasheet_pages(['Package Dimensions (mm)\nBody Length L = 0.00 mm\nPitch e = 99 mm'])
         self.assertEqual(extraction.candidates, {})
+
+    def test_package_type_detection_covers_bga_through_hole_ic_and_chip(self):
+        cases = {
+            'BGA-100_L10.0-W10.0-P1.0': 'bga',
+            'WLCSP-49': 'bga',
+            '插件,P=2.54mm': 'through_hole',
+            'DIP-8_L9.2-W6.4': 'through_hole',
+            '弯插,P=2mm': 'through_hole',
+            'CONN-TH_X2026WR-2-04D-46SN': 'through_hole',
+            'TO-220-3': 'through_hole',
+            'LQFN-56_L7.0-W7.0-P0.4-EP': 'quad',
+            'LQFP-48_L7.0-W7.0-P0.50-LS9.0-BL': 'quad',
+            'SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL': 'dual',
+            'RES-ARRAY-SMD_0603-8P-L3.2-W1.6-BL': 'dual',
+            '0603': 'chip',
+            'SMD3225-2P': 'chip',
+            'SOD-123': 'chip',
+            'TO-252-2': 'generic',
+            'HY951180A': 'generic',
+        }
+        for package, expected in cases.items():
+            with self.subTest(package=package):
+                self.assertEqual(classify_package_type(package), expected)
+                self.assertIn(expected, PACKAGE_TYPE_LABELS)
+        self.assertEqual(classify_package_type('', (), ['Unknown through-hole connector']), 'through_hole')
+        self.assertEqual(classify_package_type('', ('LQFP100', 'TFBGA100')), 'generic')
 
     def test_baseline_validation_and_mapping(self):
         baseline = DatasheetBaseline.from_mapping({
@@ -457,6 +484,43 @@ class DialogAndUiTests(IsolatedCase):
         self.assertEqual(dialog.discard_button.property('variant'), 'danger')
         self.assertFalse(dialog.keep_button.property('variant') == 'danger')
 
+    def test_review_diagram_adapts_to_package_type_and_close_button_is_flush(self):
+        from PySide6.QtCore import QBuffer, QIODevice
+        from lcsc3d.ui.datasheet_baseline_ui import DatasheetReviewDialog, ReviewDiagram
+        dialog = DatasheetReviewDialog('C2040', package='BGA-100_L10.0-W10.0-P1.0')
+        self.addCleanup(lambda: (dialog.force_close(), dialog.deleteLater()))
+        dialog._auto_start_timer.stop()
+        dialog.show()
+        self.app.processEvents()
+        self.assertEqual(dialog.package_type, 'bga')
+        self.assertEqual(dialog.diagram.package_type, 'bga')
+        self.assertIn('BGA', dialog.package_label.text())
+        self.assertIn('BGA', dialog.legend_label.text())
+        self.assertEqual(dialog.field_labels['pad_count'].text(), '焊盘/锡球数量')
+        header = dialog.close_button.parentWidget()
+        self.assertEqual(dialog.close_button.x() + dialog.close_button.width(), header.width())
+        self.assertEqual(dialog.close_button.y(), 0)
+        self.assertLessEqual(header.height() - (dialog.close_button.y() + dialog.close_button.height()), 1)
+
+        diagram = ReviewDiagram()
+        self.addCleanup(diagram.deleteLater)
+        diagram.resize(430, 168)
+        renders = {}
+        for kind in PACKAGE_TYPE_LABELS:
+            diagram.set_package_type(kind)
+            buffer = QBuffer()
+            buffer.open(QIODevice.WriteOnly)
+            self.assertTrue(diagram.grab().save(buffer, 'PNG'))
+            renders[kind] = bytes(buffer.data())
+        self.assertEqual(len(set(renders.values())), len(PACKAGE_TYPE_LABELS))
+
+        other = DatasheetReviewDialog('C2040', package='插件,P=2.54mm')
+        self.addCleanup(lambda: (other.force_close(), other.deleteLater()))
+        other._auto_start_timer.stop()
+        self.assertEqual(other.package_type, 'through_hole')
+        self.assertIn('通孔', other.package_label.text())
+        self.assertEqual(other.field_labels['pad_count'].text(), '引脚/焊盘数量')
+
     def test_unified_check_chip_status_and_idle_activation(self):
         from lcsc3d.ui.check_chip import CheckChip
         chip = CheckChip('封装校对')
@@ -478,6 +542,8 @@ class DialogAndUiTests(IsolatedCase):
 
     def extract_result(self):
         return {'part': 'C2040', 'title': 'Demo', 'pages': 2,
+                'package': 'LQFP-48_L7.0-W7.0-P0.50-LS9.0-BL', 'package_type': 'quad',
+                'packages': ['LQFP48'],
                 'source_file': 'demo.pdf', 'source_sha256': 'b' * 64, 'source_pages': [1],
                 'candidates': {
                     'body_l': {'value': 7.0, 'page': 1, 'snippet': 'Body Length L = 7.00 mm'},
@@ -509,6 +575,8 @@ class DialogAndUiTests(IsolatedCase):
         self.assertIn('Body Length L = 7.00 mm', dialog.evidence_labels['body_l'].text())
         self.assertIn('已解析 2 页', dialog.status.text())
         self.assertEqual(dialog.state_badge.text(), '● 待确认')
+        self.assertEqual(dialog.package_type, 'quad')
+        self.assertIn('四边引脚 IC', dialog.package_label.text())
         dialog.spin_fields['pitch'].setValue(0.45)
         self.assertTrue(dialog.save_current())
         self.assertEqual(len(saved), 1)
@@ -539,7 +607,8 @@ class DialogAndUiTests(IsolatedCase):
         from lcsc3d.ui.datasheet_baseline_ui import DatasheetReviewDialog
         from qt_wait import wait_until
         result = self.extract_result()
-        result.update({'pages': 357, 'packages': ['LQFP100', 'TFBGA100'],
+        result.update({'pages': 357, 'package': '', 'package_type': 'generic',
+                       'packages': ['LQFP100', 'TFBGA100'],
                        'ambiguous_packages': True, 'candidates': {}})
         dialog = DatasheetReviewDialog('C730183')
         self.addCleanup(lambda: (dialog.force_close(), dialog.deleteLater()))

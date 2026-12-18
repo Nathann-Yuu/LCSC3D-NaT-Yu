@@ -456,7 +456,7 @@ class FootprintCheckUiTests(ServiceTestCase):
         self.assertTrue(any('stopFootprintScan' in call for call in calls))
         self.assertTrue(payload['persist'])
         self.assertEqual(payload['closeLabel'], '关闭校对')
-        self.assertEqual(payload['disclaimer'], '校准不能确保一定准确，投产使用前请务必再次核对')
+        self.assertEqual(payload['disclaimer'], '校对不能确保一定准确，投产使用前请务必再次核对')
         self.assertEqual(scanning['disclaimer'], payload['disclaimer'])
         self.assertFalse(window.footprint_scan_payload('C5879483', {'report': self.report, 'error': ''})['persist'])
         self.assertTrue(window.footprint_scan_payload(
@@ -464,8 +464,8 @@ class FootprintCheckUiTests(ServiceTestCase):
         self.assertTrue(scanning['manual'] is False)
         script = (Path(__file__).resolve().parents[1] / 'vector_viewer.html').read_text('utf-8')
         for token in ('consumeFootprintScanPointer', 'scan.persist', 'LCSC3D_SCAN_DISMISSED:footprint',
-                      '关闭校对', '校准不能确保一定准确，投产使用前请务必再次核对', 'SCAN_MIN_MS = 1800',
-                      'const bx = x + cardW - closeW, by = y - closeH - 8;'):
+                      '关闭校对', '校对不能确保一定准确，投产使用前请务必再次核对', 'SCAN_MIN_MS = 1800',
+                      'closeGap = 10', 'const bx = x + cardW - closeW, by = y - closeH - closeGap;'):
             self.assertIn(token, script)
 
     def test_download_table_headers_and_cells_are_centered(self):

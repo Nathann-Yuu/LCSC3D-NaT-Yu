@@ -21,7 +21,7 @@ from lcsc3d.core.errors import Cancelled, DownloadError
 from lcsc3d.services.download_progress import BatchProgress
 from lcsc3d.core.output_transaction import OutputTransaction
 from lcsc3d.services.pdf_download import DatasheetBatch, write_missing_report
-from lcsc3d.core.app_settings import proxy_for_url, proxy_mode
+from lcsc3d.core.app_settings import get_preferences, proxy_for_url, proxy_mode
 from lcsc3d.eda.symbol_style import normalize_symbol_style
 from lcsc3d.core.app_logging import (log_event, record_error, traced, log_context, submit_logged,
                          safe_part, network_target)
@@ -301,6 +301,33 @@ class NetworkApi:
         if tiers and tiers[0].get('price') not in (None, ''):
             result['price'] = tiers[0]['price']
         log_event('DEBUG', 'component.storefront_metadata', found=True,
+                  has_stock='stock' in result, has_price='price' in result)
+        return result
+
+    def get_domestic_metadata(self, part: str) -> dict:
+        """Read current mainland CNY price and stock from the official item page."""
+        self.check_cancelled()
+        from lcsc3d.services.store import StoreClient
+        from lcsc3d.services.network_retry import retry_call
+        page = retry_call(lambda: StoreClient().search_results_page(part, 1, self.cancelled),
+                          self.cancelled, stage='storefront_domestic_metadata',
+                          event='component.storefront_domestic_metadata_retry',
+                          fields={'part': safe_part(part)})
+        self.check_cancelled()
+        item = next((row for row in (page.get('items') if isinstance(page, dict) else ()) or ()
+                     if isinstance(row, dict) and row.get('part') == part), None)
+        if not item:
+            log_event('DEBUG', 'component.domestic_metadata', found=False)
+            return {}
+        result = {}
+        stock = item.get('stock')
+        if isinstance(stock, (int, float)) and not isinstance(stock, bool) and stock >= 0:
+            result['stock'] = int(stock)
+        tiers = item.get('price_tiers') or []
+        if (isinstance(tiers, list) and tiers and isinstance(tiers[0], dict)
+                and tiers[0].get('price') not in (None, '')):
+            result['price'] = tiers[0]['price']
+        log_event('DEBUG', 'component.domestic_metadata', found=bool(result),
                   has_stock='stock' in result, has_price='price' in result)
         return result
 
@@ -718,6 +745,7 @@ def get_component_metadata(part: str, api: NetworkApi) -> dict:
         # A missing/malformed 3D association must not hide a valid part title.
         record_error(exc, 'component.model_reference_invalid', level='WARNING')
     brand = ''
+    package = ''
     try:
         c_para = data.get('dataStr', {}).get('head', {}).get('c_para', {})
         if isinstance(c_para, dict):
@@ -726,8 +754,19 @@ def get_component_metadata(part: str, api: NetworkApi) -> dict:
                     brand = str(value).strip()[:160]
                     if brand:
                         break
+            value = c_para.get('package')
+            if isinstance(value, str):
+                package = ' '.join(value.split())[:160]
     except (AttributeError, TypeError):
         brand = ''
+    if not package:
+        try:
+            detail = data.get('packageDetail')
+            value = detail.get('title') if isinstance(detail, dict) else ''
+            if isinstance(value, str):
+                package = ' '.join(value.split())[:160]
+        except (AttributeError, TypeError):
+            package = ''
     lcsc = data.get('lcsc') if isinstance(data.get('lcsc'), dict) else {}
     szlcsc = data.get('szlcsc') if isinstance(data.get('szlcsc'), dict) else {}
     def commerce_value(commerce, key):
@@ -740,6 +779,26 @@ def get_component_metadata(part: str, api: NetworkApi) -> dict:
         return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
     stock = commerce_value(lcsc, 'stock')
     price = commerce_value(lcsc, 'price')
+    price_symbol = 'US$' if price is not None else ''
+    domestic_price = False
+    if get_preferences().language != 'en_US':
+        lookup_domestic = getattr(api, 'get_domestic_metadata', None)
+        if callable(lookup_domestic):
+            try:
+                domestic = lookup_domestic(part)
+            except Cancelled:
+                raise
+            except Exception as exc:
+                record_error(exc, 'component.domestic_metadata_failed', level='WARNING')
+            else:
+                if isinstance(domestic, dict):
+                    domestic_stock = domestic.get('stock')
+                    if domestic_stock is not None and (stock is None or (numeric(stock) is not None and numeric(stock) <= 0)):
+                        stock = domestic_stock
+                    if domestic.get('price') not in (None, ''):
+                        price = domestic['price']
+                        price_symbol = '¥'
+                        domestic_price = True
     stock_number = numeric(stock)
     needs_fallback = price is None or stock is None or (stock_number is not None and stock_number <= 0)
     if needs_fallback:
@@ -755,15 +814,18 @@ def get_component_metadata(part: str, api: NetworkApi) -> dict:
                 fallback_stock = fallback.get('stock') if isinstance(fallback, dict) else None
                 if fallback_stock is not None and (stock is None or (numeric(stock) is not None and numeric(stock) <= 0)):
                     stock = fallback_stock
-                if price is None and isinstance(fallback, dict) and fallback.get('price') not in (None, ''):
+                if (not domestic_price and price is None and isinstance(fallback, dict)
+                        and fallback.get('price') not in (None, '')):
                     price = fallback['price']
+                    price_symbol = 'US$'
     if stock is None or (numeric(stock) is not None and numeric(stock) <= 0):
         alternate = commerce_value(szlcsc, 'stock')
         if alternate is not None and (numeric(alternate) is None or numeric(alternate) > 0):
             stock = alternate
     api.check_cancelled()
-    return {'title': title, 'model': model_name, 'brand': brand,
-            'stock': '' if stock is None else stock, 'price': '' if price is None else price}
+    return {'title': title, 'model': model_name, 'brand': brand, 'package': package,
+            'stock': '' if stock is None else stock, 'price': '' if price is None else price,
+            'currency_symbol': price_symbol if price not in (None, '') else ''}
 
 
 @traced('download.part', lambda part, options, *a, **kw: {'part': safe_part(part), 'formats': options.formats}, level='INFO')

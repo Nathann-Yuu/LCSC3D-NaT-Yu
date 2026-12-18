@@ -590,7 +590,7 @@
         const diagram = modelScan.config.diagram;
         const hasDiagram = !!(findings.length && diagram && (diagram.footprint || diagram.model));
         const cardW = Math.min(hasDiagram ? 540 : 440, W - 32);
-        const closeW = 104, closeH = 32;
+        const closeW = 104, closeH = 32, closeGap = 10;
         const closeVisible = !!modelScan.persist;
         const diagW = hasDiagram ? Math.max(78, Math.min(104, cardW * 0.22)) : 0;
         const cardH = Math.max(hasDiagram ? 124 : 0, 98 + findings.length * 20);
@@ -598,7 +598,7 @@
         const contentRight = x + cardW - 14 - (diagW ? diagW + 12 : 0);
         const textMax = Math.max(80, contentRight - (x + 58));
         const metricsRoom = metrics.length ? 64 : 12;
-        const topPad = closeVisible ? closeH + 18 : 42;
+        const topPad = closeVisible ? closeH + closeGap + 10 : 42;
         const y = Math.max(topPad, Math.min((H - cardH) / 2, H - cardH - metricsRoom));
         modelScan.closeRect = null;
         const ringT = Math.min(1, age / 520);
@@ -647,10 +647,10 @@
                            diagW, dh, diagram, state, color, findings, now, mono, uiFont);
         }
         ctx.fillStyle = 'rgba(182,214,229,0.78)'; ctx.font = '9px ' + uiFont;
-        ctx.fillText(fitModelScanText(ctx, modelScan.config.disclaimer || '校准不能确保一定准确，投产使用前请务必再次核对', cardW - 36), x + 18, y + cardH - 19);
+        ctx.fillText(fitModelScanText(ctx, modelScan.config.disclaimer || '校对不能确保一定准确，投产使用前请务必再次核对', cardW - 36), x + 18, y + cardH - 19);
         ctx.restore();
         if (closeVisible) {
-          const bx = x + cardW - closeW, by = y - closeH - 8;
+          const bx = x + cardW - closeW, by = y - closeH - closeGap;
           modelScan.closeRect = {x:bx, y:by, w:closeW, h:closeH};
           ctx.save(); ctx.globalAlpha = alpha * progress;
           ctx.fillStyle = 'rgba(6, 22, 36, 0.94)'; ctx.strokeStyle = color + 'cc'; ctx.lineWidth = 1.4;

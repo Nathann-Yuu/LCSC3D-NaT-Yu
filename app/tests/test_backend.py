@@ -57,7 +57,7 @@ class Tests(unittest.TestCase):
         api = FakeApi(title=' RP2040 ')
         with self.importer() as importer, patch.object(api, 'get_step_3d_model') as step, \
                 patch.object(api, 'get_raw_3d_model_obj') as obj:
-            self.assertEqual(get_component_metadata('C2040', api), {'title': 'RP2040', 'model': 'QFN/56', 'brand': '', 'stock': '', 'price': ''})
+            self.assertEqual(get_component_metadata('C2040', api), {'title': 'RP2040', 'model': 'QFN/56', 'brand': '', 'package': '', 'stock': '', 'price': '', 'currency_symbol': ''})
         importer.assert_called_once_with({'title': ' RP2040 ', 'lcsc': {'id': 2392}})
         step.assert_not_called()
         obj.assert_not_called()
@@ -66,10 +66,10 @@ class Tests(unittest.TestCase):
         for error in (KeyError('packageDetail'), TypeError('bad shape')):
             with self.subTest(error=error), patch('lcsc3d.services.backend.model_reference', side_effect=error):
                 self.assertEqual(get_component_metadata('C2040', FakeApi(title='RP2040')),
-                                 {'title': 'RP2040', 'model': '', 'brand': '', 'stock': '', 'price': ''})
+                                 {'title': 'RP2040', 'model': '', 'brand': '', 'package': '', 'stock': '', 'price': '', 'currency_symbol': ''})
         with patch('lcsc3d.services.backend.model_reference', return_value=None):
             self.assertEqual(get_component_metadata('C2040', FakeApi(title='RP2040')),
-                             {'title': 'RP2040', 'model': '', 'brand': '', 'stock': '', 'price': ''})
+                             {'title': 'RP2040', 'model': '', 'brand': '', 'package': '', 'stock': '', 'price': '', 'currency_symbol': ''})
 
     def test_component_metadata_reads_brand_stock_and_unit_price(self):
         class MetadataApi(FakeApi):
@@ -79,7 +79,7 @@ class Tests(unittest.TestCase):
         with patch('lcsc3d.services.backend.model_reference', return_value=None):
             self.assertEqual(get_component_metadata('C2040', MetadataApi()),
                              {'title': 'RP2040', 'model': '', 'brand': 'Raspberry Pi(树莓派)',
-                              'stock': 62600, 'price': 0.0034})
+                              'package': '', 'stock': 62600, 'price': 0.0034, 'currency_symbol': 'US$'})
 
     def test_component_metadata_uses_storefront_fallback_for_missing_or_zero_stock(self):
         class FallbackApi(FakeApi):
@@ -98,6 +98,51 @@ class Tests(unittest.TestCase):
             self.assertEqual((missing['stock'], missing['price']), (1933, '2.3421'))
             fallback_failed = get_component_metadata('C5220127', FallbackApi({}, {}))
             self.assertEqual((fallback_failed['stock'], fallback_failed['price']), (922, ''))
+
+    def test_component_metadata_prefers_domestic_cny_price_for_chinese_ui(self):
+        class DomesticApi(FakeApi):
+            def __init__(self, lcsc):
+                super().__init__()
+                self.lcsc = lcsc
+                self.domestic_calls = 0
+
+            def get_cad_data_of_component(self, part):
+                return {'title': 'RP2040', 'lcsc': self.lcsc}
+
+            def get_domestic_metadata(self, part):
+                self.domestic_calls += 1
+                return {'stock': 1234, 'price': '6.50'}
+
+        with patch('lcsc3d.services.backend.model_reference', return_value=None):
+            api = DomesticApi({'id': 2392, 'stock': 0, 'price': 0.0034})
+            info = get_component_metadata('C2040', api)
+            self.assertEqual((info['price'], info['currency_symbol'], info['stock']),
+                             ('6.50', '¥', 1234))
+            self.assertEqual(api.domestic_calls, 1)
+            english = DomesticApi({'id': 2392, 'stock': 100, 'price': 0.0034})
+            with patch('lcsc3d.services.backend.get_preferences',
+                       return_value=SimpleNamespace(language='en_US')):
+                info = get_component_metadata('C2040', english)
+            self.assertEqual((info['price'], info['currency_symbol']), (0.0034, 'US$'))
+            self.assertEqual(english.domestic_calls, 0)
+
+    def test_domestic_metadata_uses_mainland_item_price_and_retries_transient_failure(self):
+        calls = []
+
+        class FakeDomesticStore:
+            def search_results_page(self, part, page, cancelled):
+                calls.append(part)
+                if len(calls) == 1:
+                    raise StoreError('商城请求失败：安全连接建立失败，请检查网络或代理。')
+                return {'items': [{'part': part, 'stock': 1234,
+                                   'price_tiers': [{'quantity': 1, 'price': '6.50'}]}]}
+
+        api = NetworkApi(threading.Event())
+        with patch('lcsc3d.services.store.StoreClient', FakeDomesticStore), \
+                patch('lcsc3d.services.network_retry.wait_cancelled'):
+            result = api.get_domestic_metadata('C2040')
+        self.assertEqual(result, {'stock': 1234, 'price': '6.50'})
+        self.assertEqual(calls, ['C2040', 'C2040'])
 
     def test_storefront_metadata_retries_transient_tls_failure(self):
         calls = []

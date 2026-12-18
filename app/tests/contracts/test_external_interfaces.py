@@ -72,6 +72,7 @@ class NetworkContractTests(unittest.TestCase):
         self.enterContext(patch.object(backend, 'PAYLOAD_CACHE', cache))
         self.api = backend.NetworkApi(use_cache=False)
         self.enterContext(patch.object(self.api, 'get_storefront_metadata', return_value={}))
+        self.enterContext(patch.object(self.api, 'get_domestic_metadata', return_value={}))
         self.enterContext(patch.object(self.api.cancelled, 'wait', side_effect=AssertionError('Unexpected retry wait')))
 
     def replay_mirror(self, urls, index, body, content_type='application/json'):
@@ -123,8 +124,11 @@ class NetworkContractTests(unittest.TestCase):
                     self.assertEqual((attrs['c_etype'], attrs['uuid'], attrs['title']), ('outline3D', asset, model))
                     self.assertEqual(model_reference(cad), ModelReference(model, asset))
                     self.assertEqual(model_library_reference(cad), ModelReference(model, library) if library else None)
+                    expected_package = (cad['dataStr']['head']['c_para'].get('package')
+                                        or cad['packageDetail'].get('title') or '')
                     self.assertEqual(backend.get_component_metadata(part, self.api),
-                                     {'title': title, 'model': model, 'brand': '', 'stock': '', 'price': ''})
+                                     {'title': title, 'model': model, 'brand': '', 'package': expected_package,
+                                      'stock': '', 'price': '', 'currency_symbol': ''})
                     self.assert_requests(expected * 3)
 
     def test_component_rejects_missing_success_and_list_result(self):

@@ -76,7 +76,23 @@ Run the single-file `LC-Lib.Conversion.Tools.exe` directly, or extract `LC-Lib.C
   <img src="docs/images/readme/datasheet-review.png" alt="Datasheet check dialog with parameter diagram and field table" width="100%">
 </p>
 
-<p align="center"><sub>The datasheet PDF is embedded on the left, while the right side provides a parameter diagram, candidate values, page numbers and source snippets. The dialog resizes freely, and ICs, passives, diodes and transistors share the same set of fields.</sub></p>
+<p align="center"><sub>The datasheet PDF is embedded on the left, while the right side provides a parameter diagram, candidate values, page numbers and source snippets. The dialog resizes freely, the diagram adapts to the detected package type, and ICs, passives, diodes and transistors share the same set of fields.</sub></p>
+
+### Workspace and 3D model preview
+
+<p align="center">
+  <img src="docs/images/readme/workspace-3d.png" alt="3D model preview and download list" width="100%">
+</p>
+
+<p align="center"><sub>Load parts in batches, manage the download list on the left and inspect the 3D model linked by the LCSC EDA library on the right.</sub></p>
+
+### In-app PDF datasheet preview
+
+<p align="center">
+  <img src="docs/images/readme/datasheet-pdf.png" alt="In-app PDF datasheet preview" width="100%">
+</p>
+
+<p align="center"><sub>Page, zoom and fit to width without leaving the app; after zooming in, hold Space for hand-drag panning.</sub></p>
 
 ### LCSC storefront · Favorites and cart
 
@@ -102,7 +118,7 @@ Run the single-file `LC-Lib.Conversion.Tools.exe` directly, or extract `LC-Lib.C
 
 ### Parts and download list
 
-- Enter C-numbers or import parts from the storefront, with automatic titles, brands, stock and reference prices; newline, space and comma separators are accepted, and repeated loads append without duplicates.
+- Enter C-numbers or import parts from the storefront, with automatic titles, brands, stock and reference prices; the Chinese UI prefers mainland CNY prices (`¥`) while English uses LCSC International USD prices (`US$`); newline, space and comma separators are accepted, and repeated loads append without duplicates.
 - Check/invert selection, delete checked parts, preview, cancel and batch-download; deleting a list entry does not remove downloaded files.
 - The default export folder is the `LCSC3D\downloads` folder next to the portable EXE, and can be changed in the UI.
 
@@ -120,7 +136,7 @@ Run the single-file `LC-Lib.Conversion.Tools.exe` directly, or extract `LC-Lib.C
 - **3D model**: WebGL rendering of LCSC EDA library models with drag-to-rotate, wheel zoom, right-drag pan and fit to window.
 - **Symbol / footprint**: official SVG previews with zoom, pan and fit to window; for Altium Designer targets you can switch between JLCEDA / AD symbol styles and multi-unit symbols.
 - **Product photos**: previous / next, wheel zoom, Ctrl+wheel switching and drag-to-pan; the current frame stays visible until the next image loads.
-- **PDF datasheet**: in-app QtPdf preview with paging, zoom, fit-to-width and save; datasheets resolve the official item page through the EDA part id first, unaffected by storefront search re-authentication.
+- **PDF datasheet**: in-app QtPdf preview with paging, zoom, fit-to-width and save; after zooming beyond the viewport, hold Space for hand-drag panning; datasheets resolve the official item page through the EDA part id first, unaffected by storefront search re-authentication.
 - 3D and symbol/footprint previews render through the system Microsoft Edge WebView2 runtime; product parameters use aligned two-column tables and storefront tables show hover image/text summaries.
 
 ### Checks and datasheet review
@@ -128,9 +144,9 @@ Run the single-file `LC-Lib.Conversion.Tools.exe` directly, or extract `LC-Lib.C
 - **Unified status chips**: Footprint check, 3D check and Datasheet check in the preview header share one status set (Unchecked / Checking / Passed / Confirmed / Review / Error), with details on hover.
 - **Footprint check**: automatic deterministic checks in the footprint preview and during export for symbol pin vs. pad numbers, pad overlap, drills and annular rings, slots, multi-layer pads, abnormal extents and silkscreen presence, with a canvas scan HUD showing real stages and results; two-terminal SMD resistors, capacitors and inductors are compared with IPC-7351 nominal density (B) reference pads for pitch, length and width with graded warnings (manufacturer datasheet land patterns take precedence over IPC references). On warnings/errors or manual checks the result stays on canvas until Dismiss check, located just above the result card edge, is clicked.
 - **3D check**: transforms the OBJ model envelope linked by the LCSC EDA library by placement parameters and compares it with the footprint pad extent and L/W/H annotations in package/model names, showing offset, scale errors, ~90° orientation mismatches and dimension deviations on a top-view alignment diagram with numbered markers; the result waits until the 3D model finishes loading in the canvas before displaying and finishing the scan. Passing automatic checks close automatically, while warnings/errors or manual checks keep the process and result until Dismiss check above the result card edge is clicked.
-- **Datasheet check**: clicking the Datasheet check status chip opens a standalone compact embedded PDF review dialog (no native system dialogs). The left side shows the datasheet PDF with paging and zoom; the right side provides a parameter diagram marking L / W / H / e / b / l / X / Y and pad/pin count, plus candidate values, page numbers and source snippets extracted from PDF text by local rules (no AI). Clicking a candidate jumps to that page; fields accept direct typing and clearing returns them to unset. The dialog is larger by default, centered and freely resizable by edges or corners; ICs and passives, diodes and transistors share the same field set — fill in dimensions from the datasheet or recommended land pattern and leave inapplicable fields blank.
+- **Datasheet check**: clicking the Datasheet check status chip opens a standalone compact embedded PDF review dialog (no native system dialogs). The left side shows the datasheet PDF with paging and zoom; the right side switches to a package-specific parameter diagram based on the detected package type (BGA / grid array, through-hole, quad-sided IC, dual-sided IC, two-terminal chip, or a generic fallback), marking L / W / H / e / b / l / X / Y and pad/pin count, plus candidate values, page numbers and source snippets extracted from PDF text by local rules (no AI). Clicking a candidate jumps to that page; fields accept direct typing and clearing returns them to unset. The dialog is larger by default, centered and freely resizable by edges or corners; ICs and passives, diodes and transistors share the same field set — fill in dimensions from the datasheet or recommended land pattern and leave inapplicable fields blank.
 - **Manual confirmation and comparison**: candidates never apply automatically; confirm against the original text and click Save and re-check. Confirmed values compare footprint pad count, pitch, pad width/length and outer span, plus 3D body L/W/H (90° L/W swap allowed) and model center offset; values beyond tolerance warn and beyond twice tolerance error. Datasheets containing multiple package variants are not auto-filled and require manual entry for the current package.
-- **Data scope**: without a manual datasheet check, checks only compare the LCSC EDA library OBJ against footprint and name annotations; even after manual confirmation, Pin 1 polarity/pin semantics and manufacturer CAD/STEP model comparison are not included, and a match with datasheets or the physical part is not guaranteed. Every result banner shows the disclaimer "Calibration cannot guarantee accuracy; verify again before production use".
+- **Data scope**: without a manual datasheet check, checks only compare the LCSC EDA library OBJ against footprint and name annotations; even after manual confirmation, Pin 1 polarity/pin semantics and manufacturer CAD/STEP model comparison are not included, and a match with datasheets or the physical part is not guaranteed. Every result banner shows the disclaimer "Verification cannot guarantee accuracy; verify again before production use".
 - **AI service**: the **Settings → AI service** page is currently a reserved placeholder marked as not developed; footprint checks, IPC comparison, datasheet checks and 3D model verification do not rely on AI.
 
 ### Export and 3D

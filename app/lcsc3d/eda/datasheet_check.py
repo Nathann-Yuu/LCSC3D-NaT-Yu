@@ -185,6 +185,66 @@ _PACKAGE_TOKEN = re.compile(r'(?i)\b(?:LQFP|TQFP|QFP|QFN|DFN|UFBGA|TFBGA|FBGA|BG
 _TOC_LEADER = re.compile(r'\.{3,}|…')
 _PIN_COUNT_TOKEN = re.compile(r'(?i)\b(?:LQFP|TQFP|QFP|QFN|DFN|UFBGA|TFBGA|FBGA|BGA|WLCSP)-?(\d{1,4})(?![+0-9])')
 _TABLE_FIELDS = {'D': 'body_l', 'E': 'body_w', 'A': 'body_h', 'e': 'pitch'}
+_PACKAGE_BGA = re.compile(r'(?i)(?<![A-Z])(?:[TUWV]?FBGA|BGA|WLCSP|CSP|LGA)(?![A-Z])|球栅')
+_PACKAGE_THROUGH_HOLE = re.compile(
+    r'(?i)(?<![A-Z])(?:P?DIP|CDIP|SIP|ZIP|THT|PIN.?HEADER|HEADER|HDR|WAFER|'
+    r'TO-?(?:92|126|220|247|218|251|202|39|5|99|3P|264))(?![A-Z0-9])|'
+    r'(?<![A-Z])CONN[-_]?TH(?![A-Z])|(?<=[-_])TH(?![A-Z0-9])|'
+    r'插件|直插|弯插|卧插|插板|通孔|排针|排母|插针|焊针|接插件')
+_PACKAGE_THROUGH_HOLE_TEXT = re.compile(r'(?i)through[-\s]?hole|通孔|直插|插件|插入式|\bTHT\b|\bDIP[-\s]?\d')
+_PACKAGE_QUAD = re.compile(r'(?i)(?<![A-Z])(?:[LTUVW]?QFP|[LTUVW]?QFN|SQFP|PLCC|LCC)(?![A-Z])|四边')
+_PACKAGE_DUAL = re.compile(
+    r'(?i)(?<![A-Z])(?:SOIC|SOP|SSOP|TSSOP|MSOP|HSOP|SO-?\d+|SOT(?:-?\d+)?|SC-?70|SC-?88|'
+    r'DFN|SON|WSON|USON|XSON|ARRAY)(?![A-Z])|\b(?!2P)\d{1,3}P(?![A-Z0-9])|双边')
+_PACKAGE_CHIP = re.compile(
+    r'(?i)(?<![A-Z0-9])(?:0201|0402|0603|0805|1206|1210|1812|2010|2512)(?![A-Z0-9])|'
+    r'(?<![A-Z])(?:SOD-?\d+|DO-?\d+(?:-?\d+)?[A-Z]{0,3}|SMA|SMB|SMC|MELF|MINIMELF|MICROMELF|SC-?76)(?![A-Z])|'
+    r'\b2P(?![A-Z0-9])|片式')
+PACKAGE_TYPE_LABELS = {
+    'bga': 'BGA / 栅格阵列封装',
+    'through_hole': '插件 / 通孔封装',
+    'quad': '四边引脚 IC',
+    'dual': '双边引脚 IC',
+    'chip': '片式 / 两端封装',
+    'generic': '通用封装',
+}
+_PACKAGE_CLASSIFIERS = (
+    ('bga', _PACKAGE_BGA),
+    ('through_hole', _PACKAGE_THROUGH_HOLE),
+    ('quad', _PACKAGE_QUAD),
+    ('dual', _PACKAGE_DUAL),
+    ('chip', _PACKAGE_CHIP),
+)
+
+
+def _classify_package_text(value):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    for kind, pattern in _PACKAGE_CLASSIFIERS:
+        if pattern.search(value):
+            return kind
+    return None
+
+
+def classify_package_type(package='', packages=(), pages=()):
+    """Classify the package for a suitable schematic without guessing details.
+
+    An explicit package/footprint name wins. Datasheet package tokens are only
+    used when they agree on one type; unknown input stays ``generic``.
+    """
+    explicit = _classify_package_text(package)
+    if explicit:
+        return explicit
+    found = {kind for kind in (_classify_package_text(item) for item in packages or ()) if kind}
+    if len(found) == 1:
+        return next(iter(found))
+    if len(found) > 1:
+        return 'generic'
+    if isinstance(pages, (list, tuple)):
+        for page in pages:
+            if isinstance(page, str) and _PACKAGE_THROUGH_HOLE_TEXT.search(page):
+                return 'through_hole'
+    return 'generic'
 
 
 def _line_patterns():

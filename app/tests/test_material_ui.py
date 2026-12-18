@@ -378,10 +378,10 @@ class MaterialUiTests(unittest.TestCase):
                               'brand': 'Raspberry Pi(树莓派)', 'stock': 62600, 'price': 0.0034}, '')
         self.assertEqual([w.table.item(0, col).text() for col in (main.MODEL_COLUMN, main.BRAND_COLUMN,
                                                                  main.STOCK_COLUMN, main.PRICE_COLUMN)],
-                         ['RP2040', 'Raspberry Pi(树莓派)', '62,600', 'US$0.0034'])
+                         ['RP2040', 'Raspberry Pi(树莓派)', '62,600', '¥0.0034'])
         w.update_component_info(w.info_revision, 'C2040', {'title': 'RP2040', 'model': 'QFN/56'}, '')
         self.assertEqual([w.table.item(0, col).text() for col in (main.BRAND_COLUMN, main.STOCK_COLUMN, main.PRICE_COLUMN)],
-                         ['Raspberry Pi(树莓派)', '62,600', 'US$0.0034'])
+                         ['Raspberry Pi(树莓派)', '62,600', '¥0.0034'])
 
     def test_wrapped_result_details_and_export_controls_never_overlap(self):
         w = self.window

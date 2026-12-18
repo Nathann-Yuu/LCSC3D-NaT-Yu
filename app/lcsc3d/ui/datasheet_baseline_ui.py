@@ -12,7 +12,7 @@ from lcsc3d.core.app_logging import contextual, log_event, new_context, record_e
 from lcsc3d.core.errors import Cancelled
 from lcsc3d.core.i18n import message as ui_message, text as ui_text
 from lcsc3d.eda.datasheet_check import (DEFAULT_TOLERANCE, MAX_TOLERANCE, MIN_TOLERANCE,
-                                        DatasheetBaseline)
+                                        PACKAGE_TYPE_LABELS, DatasheetBaseline, classify_package_type)
 from lcsc3d.services.datasheet_baseline import (clear_baseline, extract_datasheet_candidates,
                                                 load_baseline, save_baseline)
 from lcsc3d.ui.app_theme import theme_manager
@@ -33,6 +33,34 @@ DOUBLE_FIELDS = (
 )
 INT_FIELDS = (('pad_count', '焊盘/引脚数量'),)
 ALL_FIELDS = DOUBLE_FIELDS + INT_FIELDS
+DEFAULT_FIELD_TITLES = dict(ALL_FIELDS)
+TYPE_FIELD_TITLES = {
+    'bga': {
+        'pitch': '锡球间距 e（mm）',
+        'pad_width': '焊盘/锡球宽 b（mm，圆形取直径）',
+        'pad_length': '焊盘/锡球长 l（mm，圆形 b=l）',
+        'pad_count': '焊盘/锡球数量',
+    },
+    'through_hole': {
+        'pitch': '引脚间距 e（mm）',
+        'pad_width': '焊盘宽 b（mm，圆形取外径）',
+        'pad_length': '焊盘长 l（mm，圆形 b=l）',
+        'pad_count': '引脚/焊盘数量',
+    },
+    'chip': {
+        'pitch': '焊盘中心距 e（mm）',
+        'pad_width': '焊盘宽 b（mm，较短边）',
+        'pad_length': '焊盘长 l（mm，较长边）',
+    },
+}
+DIAGRAM_LEGENDS = {
+    'generic': '示意：L/W = 本体长/宽，H = 本体高；e = 相邻焊盘中心最小间距；b/l = 单个焊盘的短边/长边；X/Y = 全部焊盘外沿总跨距；N = 焊盘/引脚数量。未识别到具体封装类型时使用此通用示意，不适用项留空。',
+    'bga': '示意（BGA / 栅格阵列）：L/W = 本体长/宽，H = 本体高；e = 相邻锡球中心间距；b/l = 锡球或焊盘直径（圆形时 b = l）；X/Y = 最外锡球/焊盘外沿总跨距；N = 锡球/焊盘数量。',
+    'through_hole': '示意（插件 / 通孔封装）：L/W = 本体长/宽，H = 本体高；e = 相邻引脚中心最小间距；b/l = 单个焊盘（铜环）外径，圆形焊盘 b = l；X/Y = 最外引脚焊盘外沿总跨距；N = 引脚/焊盘数量。',
+    'quad': '示意（四边引脚 IC）：L/W = 本体长/宽，H = 本体高；e = 相邻焊盘中心最小间距；b/l = 单个焊盘的短边/长边；X/Y = 全部焊盘外沿总跨距；N = 焊盘/引脚数量。',
+    'dual': '示意（双边引脚 IC）：L/W = 本体长/宽，H = 本体高；e = 相邻焊盘中心最小间距；b/l = 单个焊盘的短边/长边；X/Y = 全部焊盘外沿总跨距；N = 焊盘/引脚数量。',
+    'chip': '示意（片式阻容感 / 二极管等两端封装）：L/W = 本体长/宽，H = 本体高；e = 两个焊盘中心间距；b/l = 单个焊盘的短边/长边；X/Y = 两焊盘外沿总跨距；N = 焊盘/引脚数量。',
+}
 
 
 class OptionalDoubleSpinBox(QDoubleSpinBox):
@@ -94,23 +122,30 @@ class OptionalSpinBox(QSpinBox):
 
 
 class ReviewDiagram(QWidget):
-    """Compact schematic mapping the review fields to package dimensions."""
+    """Package-aware schematic mapping the review fields to dimensions."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setMinimumHeight(150)
-        self.setMaximumHeight(176)
+        self.package_type = 'generic'
+        self.setMinimumHeight(158)
+        self.setMaximumHeight(184)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setAccessibleName(ui_text('参数示意图'))
         theme_manager().changed.connect(self.update)
+
+    def set_package_type(self, package_type):
+        value = package_type if package_type in PACKAGE_TYPE_LABELS else 'generic'
+        if value != self.package_type:
+            self.package_type = value
+            self.update()
 
     def paintEvent(self, event):
         tokens = theme_manager().tokens
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         width, height = self.width(), self.height()
-        scale = min(width / 430.0, height / 158.0)
-        painter.translate((width - 430 * scale) / 2, (height - 158 * scale) / 2)
+        scale = min(width / 430.0, height / 168.0)
+        painter.translate((width - 430 * scale) / 2, (height - 168 * scale) / 2)
         painter.scale(scale, scale)
         ink = QColor(tokens['text'])
         muted = QColor(tokens['muted'])
@@ -119,6 +154,7 @@ class ReviewDiagram(QWidget):
         pad_fill = QColor(tokens['accent'])
         pad_fill.setAlpha(185)
         body_fill = QColor(tokens['field'])
+        bg_fill = QColor(tokens['bg'])
         font = painter.font()
         font.setPixelSize(11)
         font.setBold(True)
@@ -126,62 +162,178 @@ class ReviewDiagram(QWidget):
 
         def text_center(x, y, value, color=None):
             painter.setPen(QPen(color or ink))
-            painter.drawText(QRectF(x - 12, y - 8, 24, 16), Qt.AlignCenter, value)
+            painter.drawText(QRectF(x - 14, y - 8, 28, 16), Qt.AlignCenter, value)
 
-        def hdim(x1, x2, y, value, label_y=None):
+        def hdim(x1, x2, y, value, label_y=None, arrow=True):
             painter.setPen(QPen(accent, 1.1))
             painter.drawLine(QPointF(x1, y), QPointF(x2, y))
-            for x in (x1, x2):
-                painter.drawLine(QPointF(x, y - 3), QPointF(x, y + 3))
+            if arrow:
+                for x in (x1, x2):
+                    painter.drawLine(QPointF(x, y - 3), QPointF(x, y + 3))
             text_center((x1 + x2) / 2, (label_y if label_y is not None else y - 11), value, accent)
 
-        def vdim(x, y1, y2, value, label_x=None):
+        def vdim(x, y1, y2, value, label_x=None, arrow=True):
             painter.setPen(QPen(accent, 1.1))
             painter.drawLine(QPointF(x, y1), QPointF(x, y2))
-            for y in (y1, y2):
-                painter.drawLine(QPointF(x - 3, y), QPointF(x + 3, y))
+            if arrow:
+                for y in (y1, y2):
+                    painter.drawLine(QPointF(x - 3, y), QPointF(x + 3, y))
             text_center((label_x if label_x is not None else x + 12), (y1 + y2) / 2, value, accent)
 
-        # Top view: body, six pads, dimensions L / W / e / X / Y / N
-        body = QRectF(104, 34, 96, 68)
-        painter.setPen(QPen(border, 1.2))
-        painter.setBrush(body_fill)
-        painter.drawRoundedRect(body, 7, 7)
-        painter.setPen(QPen(accent, 1))
-        painter.setBrush(pad_fill)
-        for center_y in (46, 70, 94):
-            painter.drawRoundedRect(QRectF(76, center_y - 5, 28, 10), 2, 2)
-            painter.drawRoundedRect(QRectF(200, center_y - 5, 28, 10), 2, 2)
-        hdim(104, 200, 20, 'L', 10)
-        vdim(60, 34, 102, 'W', 46)
-        vdim(236, 46, 70, 'e', 248)
-        vdim(262, 41, 99, 'Y', 275)
-        hdim(76, 228, 116, 'X', 130)
-        painter.setPen(QPen(accent, 1))
-        painter.drawLine(QPointF(236, 25), QPointF(216, 41))
-        text_center(244, 20, 'N', accent)
+        def body_rect(x, y, w, h, radius=7):
+            painter.setPen(QPen(border, 1.2))
+            painter.setBrush(body_fill)
+            painter.drawRoundedRect(QRectF(x, y, w, h), radius, radius)
 
-        # Side view: body height H
-        painter.setPen(QPen(border, 1.2))
-        painter.setBrush(body_fill)
-        painter.drawRoundedRect(QRectF(309, 38, 82, 32), 5, 5)
-        painter.setPen(QPen(accent, 1.4))
-        painter.drawLine(QPointF(309, 58), QPointF(298, 58))
-        painter.drawLine(QPointF(298, 58), QPointF(298, 67))
-        painter.drawLine(QPointF(391, 58), QPointF(402, 58))
-        painter.drawLine(QPointF(402, 58), QPointF(402, 67))
-        vdim(406, 38, 70, 'H', 418)
+        def smd_pad(x, y, w, h, radius=2):
+            painter.setPen(QPen(accent, 1))
+            painter.setBrush(pad_fill)
+            painter.drawRoundedRect(QRectF(x, y, w, h), radius, radius)
 
-        # Single pad detail: shorter side b and longer side l
-        painter.setPen(QPen(accent, 1))
-        painter.setBrush(pad_fill)
-        painter.drawRoundedRect(QRectF(328, 102, 58, 24), 3, 3)
-        hdim(328, 386, 136, 'l', 148)
-        vdim(316, 102, 126, 'b', 305)
+        def circle_pad(cx, cy, outer, hole=0):
+            painter.setPen(QPen(accent, 1))
+            painter.setBrush(pad_fill)
+            painter.drawEllipse(QPointF(cx, cy), outer, outer)
+            if hole:
+                painter.setBrush(bg_fill)
+                painter.drawEllipse(QPointF(cx, cy), hole, hole)
 
-        # Subtle separator between top view and details
-        painter.setPen(QPen(border, 1, Qt.DotLine))
-        painter.drawLine(QPointF(293, 30), QPointF(293, 132))
+        def side_view():
+            body_rect(309, 38, 82, 32, 5)
+            painter.setPen(QPen(accent, 1.4))
+            painter.drawLine(QPointF(309, 58), QPointF(298, 58))
+            painter.drawLine(QPointF(298, 58), QPointF(298, 67))
+            painter.drawLine(QPointF(391, 58), QPointF(402, 58))
+            painter.drawLine(QPointF(402, 58), QPointF(402, 67))
+            vdim(406, 38, 70, 'H', 418)
+
+        def separator():
+            painter.setPen(QPen(border, 1, Qt.DotLine))
+            painter.drawLine(QPointF(293, 30), QPointF(293, 134))
+
+        def pad_detail():
+            smd_pad(328, 102, 58, 24, 3)
+            hdim(328, 386, 140, 'l', 152)
+            vdim(316, 102, 126, 'b', 304)
+
+        def circle_detail():
+            circle_pad(357, 114, 17, 7)
+            hdim(340, 374, 144, 'l', 156)
+            vdim(326, 97, 131, 'b', 312)
+
+        def paint_generic():
+            body_rect(104, 34, 96, 68)
+            for center_y in (46, 70, 94):
+                smd_pad(76, center_y - 5, 28, 10)
+                smd_pad(200, center_y - 5, 28, 10)
+            hdim(104, 200, 20, 'L', 10)
+            vdim(60, 34, 102, 'W', 46)
+            vdim(236, 46, 70, 'e', 250)
+            vdim(262, 41, 99, 'Y', 277)
+            hdim(76, 228, 118, 'X', 131)
+            painter.setPen(QPen(accent, 1))
+            painter.drawLine(QPointF(236, 25), QPointF(216, 41))
+            text_center(244, 20, 'N', accent)
+            side_view()
+            pad_detail()
+            separator()
+
+        def paint_dual():
+            body_rect(108, 40, 88, 68)
+            for center_y in (49, 65, 81, 97):
+                smd_pad(78, center_y - 4.5, 28, 9)
+                smd_pad(198, center_y - 4.5, 28, 9)
+            hdim(108, 196, 22, 'L', 12)
+            vdim(64, 40, 108, 'W', 50)
+            vdim(232, 49, 65, 'e', 244)
+            vdim(262, 44.5, 101.5, 'Y', 276)
+            hdim(78, 226, 126, 'X', 139)
+            painter.setPen(QPen(accent, 1))
+            painter.drawLine(QPointF(234, 27), QPointF(214, 45))
+            text_center(242, 21, 'N', accent)
+            side_view()
+            pad_detail()
+            separator()
+
+        def paint_quad():
+            body_rect(114, 46, 72, 58)
+            for center_x in (130, 150, 170):
+                smd_pad(center_x - 4.5, 28, 9, 16)
+                smd_pad(center_x - 4.5, 106, 9, 16)
+            for center_y in (60, 75, 90):
+                smd_pad(96, center_y - 4.5, 16, 9)
+                smd_pad(188, center_y - 4.5, 16, 9)
+            hdim(114, 186, 20, 'L', 11)
+            vdim(92, 46, 104, 'W', 78)
+            vdim(212, 60, 75, 'e', 224)
+            vdim(246, 28, 122, 'Y', 260)
+            hdim(96, 204, 138, 'X', 150)
+            painter.setPen(QPen(accent, 1))
+            painter.drawLine(QPointF(208, 18), QPointF(190, 30))
+            text_center(216, 14, 'N', accent)
+            side_view()
+            pad_detail()
+            separator()
+
+        def paint_bga():
+            body_rect(112, 38, 92, 66)
+            for row, cy in enumerate((51, 67, 83, 99)):
+                for col, cx in enumerate((125, 143, 161, 179)):
+                    circle_pad(cx, cy, 4.2)
+                    if row == 0 and col == 0:
+                        painter.setPen(QPen(ink, 1.1))
+                        painter.setBrush(Qt.NoBrush)
+                        painter.drawEllipse(QPointF(cx, cy), 6.3, 6.3)
+            hdim(112, 204, 20, 'L', 11)
+            vdim(98, 38, 104, 'W', 82)
+            vdim(210, 51, 67, 'e', 222)
+            vdim(240, 46.8, 103.2, 'Y', 254)
+            hdim(120.8, 183.2, 126, 'X', 138)
+            painter.setPen(QPen(accent, 1))
+            painter.drawLine(QPointF(210, 27), QPointF(184, 48))
+            text_center(218, 22, 'N', accent)
+            side_view()
+            circle_detail()
+            separator()
+
+        def paint_through_hole():
+            body_rect(108, 40, 88, 56)
+            for cx in (122, 144, 166, 188):
+                circle_pad(cx, 40, 7.5, 3)
+                circle_pad(cx, 96, 7.5, 3)
+            hdim(108, 196, 18, 'L', 9)
+            vdim(94, 40, 96, 'W', 78)
+            hdim(122, 144, 116, 'e', 105)
+            hdim(114.5, 195.5, 138, 'X', 127)
+            vdim(212, 32.5, 103.5, 'Y', 226)
+            painter.setPen(QPen(accent, 1))
+            painter.drawLine(QPointF(208, 20), QPointF(188, 34))
+            text_center(218, 15, 'N', accent)
+            side_view()
+            circle_detail()
+            separator()
+
+        def paint_chip():
+            body_rect(128, 44, 46, 48, 5)
+            smd_pad(92, 50, 30, 36, 3)
+            smd_pad(180, 50, 30, 36, 3)
+            hdim(128, 174, 22, 'L', 12)
+            vdim(84, 44, 92, 'W', 70)
+            hdim(107, 195, 130, 'e', 142)
+            hdim(92, 210, 112, 'X', 122)
+            vdim(224, 50, 86, 'Y', 238)
+            painter.setPen(QPen(accent, 1))
+            painter.drawLine(QPointF(222, 30), QPointF(196, 52))
+            text_center(230, 24, 'N', accent)
+            side_view()
+            pad_detail()
+            separator()
+
+        painters = {
+            'generic': paint_generic, 'dual': paint_dual, 'quad': paint_quad,
+            'bga': paint_bga, 'through_hole': paint_through_hole, 'chip': paint_chip,
+        }
+        painters.get(self.package_type, paint_generic)()
         painter.end()
 
 
@@ -259,13 +411,17 @@ class DatasheetReviewDialog(QDialog):
         self._page_host = None
         self._page_finished = False
 
-    def __init__(self, part, parent=None):
+    def __init__(self, part, parent=None, *, package='', package_type=''):
         super().__init__(parent)
         self.part = (part or '').upper()
+        self.package_name = ' '.join(package.split())[:160] if isinstance(package, str) else ''
+        self.package_type = (package_type if package_type in PACKAGE_TYPE_LABELS
+                             else classify_package_type(self.package_name))
         self.extraction = None
         self.baseline = load_baseline(self.part)
         self.worker = None
         self.spin_fields = {}
+        self.field_labels = {}
         self.evidence_buttons = {}
         self.evidence_labels = {}
         self._evidence_pages = {}
@@ -302,11 +458,11 @@ class DatasheetReviewDialog(QDialog):
 
         header = ReviewHeader(self)
         header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(18, 6, 0, 6)
+        header_layout.setContentsMargins(18, 0, 0, 0)
         header_layout.setSpacing(10)
         self.header_title = QLabel(ui_message('手册核对 · {0}', self.part))
         self.header_title.setObjectName('reviewTitle')
-        header_layout.addWidget(self.header_title)
+        header_layout.addWidget(self.header_title, 0, Qt.AlignVCenter)
         self.state_badge = QLabel('')
         self.state_badge.setObjectName('checkChip')
         self.state_badge.setAlignment(Qt.AlignCenter)
@@ -314,6 +470,7 @@ class DatasheetReviewDialog(QDialog):
         header_layout.addWidget(self.state_badge, 0, Qt.AlignVCenter)
         header_layout.addStretch(1)
         self.close_button = WindowButton('close', '关闭', header)
+        self.close_button.setFixedWidth(46)
         self.close_button.clicked.connect(self.reject)
         header_layout.addWidget(self.close_button)
         inner.addWidget(header)
@@ -355,12 +512,16 @@ class DatasheetReviewDialog(QDialog):
         diagram_title = QLabel(ui_text('参数示意'))
         diagram_title.setObjectName('reviewSectionTitle')
         diagram_layout.addWidget(diagram_title)
+        self.package_label = QLabel('')
+        self.package_label.setObjectName('muted')
+        self.package_label.setWordWrap(True)
+        diagram_layout.addWidget(self.package_label)
         self.diagram = ReviewDiagram()
         diagram_layout.addWidget(self.diagram)
-        legend = QLabel(ui_text('示意：L/W = 本体长/宽，H = 本体高；e = 相邻焊盘中心最小间距；b/l = 单个焊盘的短边/长边；X/Y = 全部焊盘外沿总跨距；N = 焊盘/引脚数量。IC 与阻容感、二极管、晶体管等均使用本表，不适用项留空。'))
-        legend.setObjectName('muted')
-        legend.setWordWrap(True)
-        diagram_layout.addWidget(legend)
+        self.legend_label = QLabel('')
+        self.legend_label.setObjectName('muted')
+        self.legend_label.setWordWrap(True)
+        diagram_layout.addWidget(self.legend_label)
         content_layout.addWidget(diagram_card)
 
         fields_card, fields_layout = surface()
@@ -463,6 +624,7 @@ class DatasheetReviewDialog(QDialog):
         body_layout.addLayout(buttons)
         inner.addWidget(body, 1)
 
+        self._apply_package_type()
         self._resize_handles = []
         for edges, shape in (
                 (Qt.LeftEdge | Qt.TopEdge, Qt.SizeFDiagCursor),
@@ -548,6 +710,7 @@ class DatasheetReviewDialog(QDialog):
         line.setSpacing(8)
         label = QLabel(ui_text(title))
         label.setObjectName('reviewFieldLabel')
+        self.field_labels[key] = label
         line.addWidget(label)
         line.addStretch(1)
         line.addWidget(spin)
@@ -579,6 +742,23 @@ class DatasheetReviewDialog(QDialog):
         self.state_badge.style().unpolish(self.state_badge)
         self.state_badge.style().polish(self.state_badge)
         self.state_badge.updateGeometry()
+
+    def _apply_package_type(self):
+        kind = self.package_type if self.package_type in PACKAGE_TYPE_LABELS else 'generic'
+        self.package_type = kind
+        self.diagram.set_package_type(kind)
+        self.legend_label.setText(ui_text(DIAGRAM_LEGENDS[kind]))
+        caption = ui_message('封装类型：{0}', ui_text(PACKAGE_TYPE_LABELS[kind]))
+        if self.package_name:
+            short = self.package_name if len(self.package_name) <= 36 else self.package_name[:34] + '…'
+            caption += ui_message(' · 当前封装：{0}', short)
+        self.package_label.setText(caption)
+        self.package_label.setToolTip(self.package_name)
+        titles = dict(DEFAULT_FIELD_TITLES)
+        titles.update(TYPE_FIELD_TITLES.get(kind, {}))
+        for key, label in self.field_labels.items():
+            if key in titles:
+                label.setText(ui_text(titles[key]))
 
     def _load_existing(self):
         self._loading_values = True
@@ -691,6 +871,16 @@ class DatasheetReviewDialog(QDialog):
         if part != self.part or self._shutting_down:
             return
         self.extraction = result if isinstance(result, dict) else {}
+        package = self.extraction.get('package')
+        if isinstance(package, str) and package.strip() and not self.package_name:
+            self.package_name = ' '.join(package.split())[:160]
+        package_type = self.extraction.get('package_type')
+        packages = self.extraction.get('packages') or []
+        if package_type in PACKAGE_TYPE_LABELS:
+            self.package_type = package_type
+        elif self.package_name or packages:
+            self.package_type = classify_package_type(self.package_name, packages)
+        self._apply_package_type()
         candidates = self.extraction.get('candidates') or {}
         files = self.extraction.get('files') or []
         if files:

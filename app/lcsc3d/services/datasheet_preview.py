@@ -48,6 +48,8 @@ def _read_cached(part):
         if not isinstance(manifest, dict):
             raise ValueError('manifest')
         title = manifest.get('title') if isinstance(manifest.get('title'), str) else part
+        package = manifest.get('package') if isinstance(manifest.get('package'), str) else ''
+        package = ' '.join(package.split())[:160]
         entries = manifest.get('files')
         if not isinstance(entries, list) or not entries:
             raise ValueError('files')
@@ -61,7 +63,7 @@ def _read_cached(part):
             path = folder / name
             validate_pdf(path.read_bytes())
             files.append({'url': url, 'path': str(path)})
-        return {'part': part, 'title': title or part, 'files': files, 'from_cache': True}
+        return {'part': part, 'title': title or part, 'package': package, 'files': files, 'from_cache': True}
     except FileNotFoundError:
         return None
     except (OSError, ValueError, TypeError, KeyError, DownloadError) as exc:
@@ -110,6 +112,8 @@ def ensure_datasheet(part, cancelled, progress=None, refresh=False):
         raise Cancelled()
     title = product.get('title') if isinstance(product.get('title'), str) else ''
     title = title or part
+    package = product.get('package') if isinstance(product.get('package'), str) else ''
+    package = ' '.join(package.split())[:160]
     raw_links = product.get('datasheets')
     links = list(dict.fromkeys(url for url in raw_links if isinstance(url, str))) if isinstance(raw_links, list) else []
     if not links:
@@ -137,7 +141,7 @@ def ensure_datasheet(part, cancelled, progress=None, refresh=False):
         files.append({'url': url, 'path': str(path)})
         if progress is not None:
             progress((index + 1) / len(links))
-    manifest = {'title': title, 'saved_at': int(time.time()), 'files': entries}
+    manifest = {'title': title, 'package': package, 'saved_at': int(time.time()), 'files': entries}
     _write_bytes(folder / 'manifest.json', json.dumps(manifest, ensure_ascii=False, indent=2).encode('utf-8'))
     for leftover in folder.glob('*.pdf'):
         if leftover.name not in {entry['file'] for entry in entries}:
@@ -148,4 +152,4 @@ def ensure_datasheet(part, cancelled, progress=None, refresh=False):
     _prune_cache(folder)
     log_event('INFO', 'preview.pdf_fetched', part=safe_part(part), files=len(files),
               bytes=sum(entry['bytes'] for entry in entries))
-    return {'part': part, 'title': title, 'files': files, 'from_cache': False}
+    return {'part': part, 'title': title, 'package': package, 'files': files, 'from_cache': False}

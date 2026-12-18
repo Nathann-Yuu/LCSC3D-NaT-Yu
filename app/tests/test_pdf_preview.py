@@ -33,7 +33,8 @@ class FakeBatch:
         self.cancelled, FakeBatch.instances = cancelled, FakeBatch.instances + 1
 
     def product(self, part):
-        return {'title': self.title, 'datasheets': list(self.links)}
+        return {'title': self.title, 'package': 'LQFP-48_L7.0-W7.0-P0.50-LS9.0-BL',
+                    'datasheets': list(self.links)}
 
     def payload(self, url, on_bytes=None):
         payload = FIXTURE.read_bytes()
@@ -60,6 +61,7 @@ class DatasheetCacheTests(unittest.TestCase):
         result = ensure_datasheet('C2040', threading.Event(), progress.append)
         self.assertFalse(result['from_cache'])
         self.assertEqual((result['part'], result['title'], len(result['files'])), ('C2040', 'RP2040', 1))
+        self.assertEqual(result['package'], 'LQFP-48_L7.0-W7.0-P0.50-LS9.0-BL')
         path = Path(result['files'][0]['path'])
         self.assertEqual(path.read_bytes(), FIXTURE.read_bytes())
         self.assertTrue(str(path).lower().startswith(str(cache_directory()).lower()))
@@ -68,6 +70,7 @@ class DatasheetCacheTests(unittest.TestCase):
         calls = FakeBatch.instances
         cached = ensure_datasheet('C2040', threading.Event())
         self.assertTrue(cached['from_cache'])
+        self.assertEqual(cached['package'], result['package'])
         self.assertEqual(Path(cached['files'][0]['path']), path)
         self.assertEqual(FakeBatch.instances, calls)
         refreshed = ensure_datasheet('C2040', threading.Event(), refresh=True)
@@ -190,6 +193,42 @@ class PdfPreviewWidgetTests(unittest.TestCase):
         moved = self.widget.document_point(center)
         self.assertLess(abs(moved.x() - mid.x()), 1.5)
         self.assertLess(abs(moved.y() - mid.y()), 1.5)
+
+    def test_space_key_switches_to_hand_pan_after_zoom(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtTest import QTest
+        self.widget.resize(520, 420)
+        self.widget.begin_part('C2040')
+        self.assertTrue(self.widget.show_result('C2040', self.result()))
+        self.app.processEvents()
+        self.assertFalse(self.widget._pan_available())
+        self.assertFalse(self.widget._space_key_pressed())
+        self.assertIsNone(QApplication.overrideCursor())
+        self.widget.set_zoom(2.5)
+        self.app.processEvents()
+        self.assertTrue(self.widget._pan_available())
+        horizontal = self.widget.view.horizontalScrollBar()
+        vertical = self.widget.view.verticalScrollBar()
+        horizontal.setValue(horizontal.maximum() // 2)
+        vertical.setValue(vertical.maximum() // 2)
+        self.app.processEvents()
+        before = (horizontal.value(), vertical.value())
+        self.assertTrue(self.widget._space_key_pressed())
+        self.assertTrue(self.widget._space_pan)
+        self.assertEqual(QApplication.overrideCursor().shape(), Qt.OpenHandCursor)
+        viewport = self.widget.view.viewport()
+        QTest.mousePress(viewport, Qt.LeftButton, pos=QPoint(180, 140))
+        QTest.mouseMove(viewport, QPoint(100, 80))
+        QTest.mouseRelease(viewport, Qt.LeftButton, pos=QPoint(100, 80))
+        self.app.processEvents()
+        self.assertGreater(horizontal.value(), before[0])
+        self.assertGreater(vertical.value(), before[1])
+        self.assertTrue(self.widget._space_key_released())
+        self.assertFalse(self.widget._space_pan)
+        self.assertIsNone(QApplication.overrideCursor())
+        self.widget.fit_button.click()
+        self.app.processEvents()
+        self.assertFalse(self.widget._pan_available())
 
     def test_multiple_documents_can_be_selected(self):
         second = self.folder / 'second.pdf'

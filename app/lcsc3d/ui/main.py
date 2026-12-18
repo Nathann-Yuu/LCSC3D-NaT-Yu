@@ -59,7 +59,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.13.1'
+VERSION = '2.13.2'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -79,7 +79,7 @@ def format_stock_value(value):
     return f'{number:,}' if number >= 0 else '—'
 
 
-def format_price_value(value):
+def format_price_value(value, symbol='¥'):
     if value is None or value == '':
         return '—'
     try:
@@ -88,7 +88,8 @@ def format_price_value(value):
         return '—'
     if not amount.is_finite() or amount < 0:
         return '—'
-    return 'US$' + format(amount.normalize(), 'f')
+    prefix = symbol if isinstance(symbol, str) and symbol else '¥'
+    return prefix + format(amount.normalize(), 'f')
 
 
 def label(text, role=None):
@@ -1768,16 +1769,17 @@ class MainWindow(FramelessMainWindow):
     def component_tooltip(info):
         values = {'title': info.get('title', ''), 'model': info.get('model', ''),
                   'brand': info.get('brand', ''), 'stock': format_stock_value(info.get('stock')) if info.get('stock') not in (None, '') else '',
-                  'price': format_price_value(info.get('price')) if info.get('price') not in (None, '') else ''}
+                  'price': format_price_value(info.get('price'), info.get('currency_symbol') or '¥') if info.get('price') not in (None, '') else ''}
         return '\n'.join(ui_message('{0}：{1}', label, values[key])
                           for key, label in (('title', ui_text('型号')), ('model', ui_text('模型')),
                                              ('brand', ui_text('品牌')), ('stock', ui_text('库存')),
                                              ('price', ui_text('单价'))) if values[key])
 
     def _update_metadata_items(self, row, info):
+        price_symbol = info.get('currency_symbol') or '¥'
         for column, key, formatter in ((BRAND_COLUMN, 'brand', lambda value: str(value).strip() if value not in (None, '') else '—'),
                                        (STOCK_COLUMN, 'stock', format_stock_value),
-                                       (PRICE_COLUMN, 'price', format_price_value)):
+                                       (PRICE_COLUMN, 'price', lambda value: format_price_value(value, price_symbol))):
             item = self.table.item(row, column)
             if item is None:
                 continue
@@ -1817,13 +1819,13 @@ class MainWindow(FramelessMainWindow):
             display_info = dict(previous)
             display_info.update(title=result.title or previous.get('title', ''),
                                 model=result.model or previous.get('model', ''))
-            candidates = {key: (first_value(info.get(key), previous.get(key),
-                                            result.brand if key == 'brand' else '')
-                                if key == 'brand' else first_value(info.get(key), previous.get(key)))
-                          for key in ('brand', 'stock', 'price')}
+            candidates = {key: first_value(info.get(key), previous.get(key),
+                                           result.brand if key == 'brand' else '')
+                          for key in ('brand', 'stock', 'price', 'package')}
         else:
             display_info = dict(info)
-            candidates = {key: first_value(info.get(key), previous.get(key)) for key in ('brand', 'stock', 'price')}
+            candidates = {key: first_value(info.get(key), previous.get(key))
+                          for key in ('brand', 'stock', 'price', 'package')}
         for key, value in candidates.items():
             if value not in (None, ''):
                 display_info[key] = value
@@ -2995,7 +2997,7 @@ class MainWindow(FramelessMainWindow):
     def footprint_scan_payload(self, part, entry=None, persist=False, manual=False):
         stages = self.footprint_scan_stages()
         common = {'title': part, 'part': part, 'stages': stages, 'closeLabel': ui_text('关闭校对'),
-                  'disclaimer': ui_text('校准不能确保一定准确，投产使用前请务必再次核对'),
+                  'disclaimer': ui_text('校对不能确保一定准确，投产使用前请务必再次核对'),
                   'manual': bool(manual)}
         if entry is None:
             return {**common, 'state': 'scanning', 'metrics': [], 'findings': [],
@@ -3195,7 +3197,7 @@ class MainWindow(FramelessMainWindow):
     def model_scan_payload(self, part, entry=None, persist=False, manual=False):
         stages = self.model_scan_stages()
         common = {'title': part, 'part': part, 'stages': stages, 'closeLabel': ui_text('关闭校对'),
-                  'disclaimer': ui_text('校准不能确保一定准确，投产使用前请务必再次核对'),
+                  'disclaimer': ui_text('校对不能确保一定准确，投产使用前请务必再次核对'),
                   'manual': bool(manual)}
         if entry is None:
             return {**common, 'state': 'scanning', 'metrics': [], 'findings': [], 'diagram': None,
@@ -3502,7 +3504,12 @@ class MainWindow(FramelessMainWindow):
             self.datasheet_dialog.raise_()
             self.datasheet_dialog.activateWindow()
             return self.datasheet_dialog
-        dialog = DatasheetReviewDialog(part, self)
+        entry = self.footprint_cache.get(part)
+        report = entry.get('report') if isinstance(entry, dict) else None
+        package = str(report.get('package') or '') if isinstance(report, dict) else ''
+        if not package:
+            package = str(self.component_info.get(part, {}).get('package') or '')
+        dialog = DatasheetReviewDialog(part, self, package=package)
         dialog.saved.connect(self.datasheet_baseline_saved)
         dialog.cleared.connect(self.datasheet_baseline_cleared)
         dialog.finished.connect(lambda result, d=dialog: self._datasheet_dialog_finished(d))

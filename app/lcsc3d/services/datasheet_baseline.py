@@ -11,7 +11,8 @@ import time
 from lcsc3d.core.app_logging import log_event, record_error, safe_part
 from lcsc3d.core.app_paths import data_directory, replace_file
 from lcsc3d.core.errors import Cancelled, DownloadError
-from lcsc3d.eda.datasheet_check import (DatasheetBaseline, MAX_PAGES, parse_datasheet_pages)
+from lcsc3d.eda.datasheet_check import (DatasheetBaseline, MAX_PAGES, classify_package_type,
+                                        parse_datasheet_pages)
 from lcsc3d.services.datasheet_preview import ensure_datasheet
 
 PART = re.compile(r'C[0-9]{1,18}')
@@ -171,11 +172,14 @@ def extract_datasheet_candidates(part, cancelled=None, refresh=False, pdf_ready=
         all_pages.extend(pages)
         file_infos.append({'name': path.name, 'sha256': digest, 'pages': total})
     extraction = parse_datasheet_pages(all_pages)
+    package = result.get('package') if isinstance(result.get('package'), str) else ''
+    package_type = classify_package_type(package, extraction.packages, all_pages)
     log_event('INFO', 'datasheet.extract_completed', part=safe_part(part),
               pdf_files=len(file_infos), pages=extraction.pages,
-              candidates=len(extraction.candidates))
+              candidates=len(extraction.candidates), package_type=package_type)
     return {
         'part': part, 'title': result.get('title') or part,
+        'package': package, 'package_type': package_type,
         'files': viewer_files,
         'pages': extraction.pages,
         'source_file': ', '.join(info['name'] for info in file_infos)[:180],

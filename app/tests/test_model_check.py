@@ -251,7 +251,7 @@ class ModelCheckUiTests(unittest.TestCase):
         self.assertFalse(scanning['persist'])
         self.assertTrue(window.model_scan_payload('C20197', manual=True)['persist'])
         self.assertEqual(scanning['closeLabel'], '关闭校对')
-        self.assertEqual(scanning['disclaimer'], '校准不能确保一定准确，投产使用前请务必再次核对')
+        self.assertEqual(scanning['disclaimer'], '校对不能确保一定准确，投产使用前请务必再次核对')
         report = check_model(fixture('C20197'), box_obj(-1.6, 1.6, -0.8, 0.8, 0, 0.5)).to_dict()
         ok = window.model_scan_payload('C20197', {'report': report, 'error': ''})
         self.assertEqual(ok['state'], 'ok')
@@ -302,8 +302,8 @@ class ModelCheckUiTests(unittest.TestCase):
         viewer = (Path(__file__).resolve().parents[1] / 'viewer.html').read_text('utf-8')
         for token in ('startModelScan', 'updateModelScan', 'stopModelScan', 'drawModelDiagram',
                       'consumeModelScanPointer', 'LCSC3D_SCAN_DISMISSED:3d',
-                      'TOP VIEW', 'MODEL CHECK COMPLETE', '校准不能确保一定准确，投产使用前请务必再次核对',
-                      'MODEL_SCAN_MIN_MS = 1800', 'const bx = x + cardW - closeW, by = y - closeH - 8;'):
+                      'TOP VIEW', 'MODEL CHECK COMPLETE', '校对不能确保一定准确，投产使用前请务必再次核对',
+                      'MODEL_SCAN_MIN_MS = 1800', 'closeGap = 10', 'const bx = x + cardW - closeW, by = y - closeH - closeGap;'):
             self.assertIn(token, viewer)
 
 
