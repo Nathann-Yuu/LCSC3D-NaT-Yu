@@ -28,6 +28,7 @@ DOUBLE_FIELDS = (
     ('pitch', '引脚间距 e（mm）'),
     ('pad_width', '焊盘宽 b（mm，较短边）'),
     ('pad_length', '焊盘长 l（mm，较长边）'),
+    ('hole_diameter', '焊盘内孔直径 d（mm）'),
     ('pad_span_x', '焊盘外沿跨距 X（mm）'),
     ('pad_span_y', '焊盘外沿跨距 Y（mm）'),
 )
@@ -45,6 +46,7 @@ TYPE_FIELD_TITLES = {
         'pitch': '引脚间距 e（mm）',
         'pad_width': '焊盘宽 b（mm，圆形取外径）',
         'pad_length': '焊盘长 l（mm，圆形 b=l）',
+        'hole_diameter': '焊盘内孔直径 d（mm）',
         'pad_count': '引脚/焊盘数量',
     },
     'chip': {
@@ -54,9 +56,9 @@ TYPE_FIELD_TITLES = {
     },
 }
 DIAGRAM_LEGENDS = {
-    'generic': '示意：L/W = 本体长/宽，H = 本体高；e = 相邻焊盘中心最小间距；b/l = 单个焊盘的短边/长边；X/Y = 全部焊盘外沿总跨距；N = 焊盘/引脚数量。未识别到具体封装类型时使用此通用示意，不适用项留空。',
+    'generic': '示意：L/W = 本体长/宽，H = 本体高；e = 相邻焊盘中心最小间距；b/l = 单个焊盘的短边/长边；d = 插件焊盘内孔直径；X/Y = 全部焊盘外沿总跨距；N = 焊盘/引脚数量。未识别到具体封装类型时使用此通用示意，不适用项留空。',
     'bga': '示意（BGA / 栅格阵列）：L/W = 本体长/宽，H = 本体高；e = 相邻锡球中心间距；b/l = 锡球或焊盘直径（圆形时 b = l）；X/Y = 最外锡球/焊盘外沿总跨距；N = 锡球/焊盘数量。',
-    'through_hole': '示意（插件 / 通孔封装）：L/W = 本体长/宽，H = 本体高；e = 相邻引脚中心最小间距；b/l = 单个焊盘（铜环）外径，圆形焊盘 b = l；X/Y = 最外引脚焊盘外沿总跨距；N = 引脚/焊盘数量。',
+    'through_hole': '示意（插件 / 通孔封装）：L/W = 本体长/宽，H = 本体高；e = 相邻引脚中心最小间距；b/l = 单个焊盘（铜环）外径，圆形焊盘 b = l；d = 焊盘内孔直径（钻孔）；X/Y = 最外引脚焊盘外沿总跨距；N = 引脚/焊盘数量。',
     'quad': '示意（四边引脚 IC）：L/W = 本体长/宽，H = 本体高；e = 相邻焊盘中心最小间距；b/l = 单个焊盘的短边/长边；X/Y = 全部焊盘外沿总跨距；N = 焊盘/引脚数量。',
     'dual': '示意（双边引脚 IC）：L/W = 本体长/宽，H = 本体高；e = 相邻焊盘中心最小间距；b/l = 单个焊盘的短边/长边；X/Y = 全部焊盘外沿总跨距；N = 焊盘/引脚数量。',
     'chip': '示意（片式阻容感 / 二极管等两端封装）：L/W = 本体长/宽，H = 本体高；e = 两个焊盘中心间距；b/l = 单个焊盘的短边/长边；X/Y = 两焊盘外沿总跨距；N = 焊盘/引脚数量。',
@@ -207,6 +209,14 @@ class ReviewDiagram(QWidget):
             painter.drawLine(QPointF(402, 58), QPointF(402, 67))
             vdim(406, 38, 70, 'H', 418)
 
+        def bga_side_view():
+            body_rect(309, 38, 82, 26, 5)
+            painter.setPen(QPen(accent, 1))
+            painter.setBrush(pad_fill)
+            for cx in (323, 344, 365, 386):
+                painter.drawEllipse(QPointF(cx, 69), 5, 5)
+            vdim(406, 38, 74, 'H', 418)
+
         def separator():
             painter.setPen(QPen(border, 1, Qt.DotLine))
             painter.drawLine(QPointF(293, 30), QPointF(293, 134))
@@ -216,8 +226,15 @@ class ReviewDiagram(QWidget):
             hdim(328, 386, 140, 'l', 152)
             vdim(316, 102, 126, 'b', 304)
 
-        def circle_detail():
-            circle_pad(357, 114, 17, 7)
+        def circle_detail(hole=7):
+            circle_pad(357, 114, 17, hole)
+            if hole:
+                detail_font = painter.font()
+                detail_font.setPixelSize(9)
+                painter.setFont(detail_font)
+                text_center(357, 114, 'd', accent)
+                detail_font.setPixelSize(11)
+                painter.setFont(detail_font)
             hdim(340, 374, 144, 'l', 156)
             vdim(326, 97, 131, 'b', 312)
 
@@ -292,8 +309,8 @@ class ReviewDiagram(QWidget):
             painter.setPen(QPen(accent, 1))
             painter.drawLine(QPointF(212, 24), QPointF(189, 43))
             text_center(220, 19, 'N', accent)
-            side_view()
-            circle_detail()
+            bga_side_view()
+            circle_detail(hole=0)
             separator()
 
         def paint_through_hole():
@@ -531,7 +548,7 @@ class DatasheetReviewDialog(QDialog):
         steps.setObjectName('muted')
         steps.setWordWrap(True)
         fields_layout.addWidget(steps)
-        hint = QLabel(ui_text('留空表示该项不作为核对基准；焊盘宽/长为单个焊盘的较短边/较长边中位数。'))
+        hint = QLabel(ui_text('留空表示该项不作为核对基准；焊盘宽/长为单个焊盘的较短边/较长边中位数，内孔直径取钻孔中位数。'))
         hint.setObjectName('muted')
         hint.setWordWrap(True)
         fields_layout.addWidget(hint)

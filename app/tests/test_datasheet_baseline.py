@@ -369,6 +369,50 @@ class FootprintDatasheetTests(unittest.TestCase):
         self.assertEqual(report.errors, 3)
         self.assertEqual(report.warnings, 1)
 
+    def test_swapped_span_axes_match_best_orientation_and_report_swap(self):
+        baseline = DatasheetBaseline.from_mapping({
+            'part': 'C1', 'pad_span_x': 0.95, 'pad_span_y': 2.65, 'tolerance': 0.15})
+        report = check_footprint(self.component(), baseline=baseline)
+        self.assertEqual(report.errors, 0)
+        self.assertEqual(report.warnings, 0)
+        self.assertTrue(report.datasheet['swapped_axes'])
+        self.assertEqual(report.datasheet['mismatched'], [])
+        mismatch = DatasheetBaseline.from_mapping({
+            'part': 'C1', 'pad_span_x': 0.6, 'pad_span_y': 2.5, 'tolerance': 0.1})
+        report = check_footprint(self.component(), baseline=mismatch)
+        self.assertTrue(report.datasheet['swapped_axes'])
+        self.assertEqual(report.datasheet['mismatched'], ['pad_span_x'])
+        self.assertIn('跨距 Y（对应手册 X）', str(report.findings[0].message))
+
+    def test_through_hole_pads_measure_outer_size_and_median_drill(self):
+        pads = [
+            make_pad('1', 0, 0, 1.6, 1.6, shape='ellipse', drill=1.0),
+            make_pad('2', 2.54, 0, 1.6, 1.6, shape='ellipse', drill=1.0),
+            make_pad('3', 5.08, 0, 2.0, 2.0, shape='ellipse', drill=1.2),
+            make_pad('4', 7.62, 0, 2.4, 1.2, shape='oval', drill=1.4, rotation=90),
+            make_pad('', 10, 0, 3.2, 3.2, shape='ellipse', drill=3.2, mechanical=True),
+        ]
+        component = make_component('TH', pads=pads, pins=('1', '2', '3', '4'))
+        measured = footprint_measurements(component)
+        self.assertEqual(measured['pad_count'], 4)
+        self.assertEqual(measured['pad_width'], 1.6)
+        self.assertEqual(measured['pad_length'], 1.8)
+        self.assertEqual(measured['hole_diameter'], 1.1)
+        self.assertEqual(measured['pitch'], 2.54)
+        self.assertAlmostEqual(measured['pad_span_x'], 9.02)
+        baseline = DatasheetBaseline.from_mapping({
+            'part': 'C1', 'pad_width': 1.6, 'pad_length': 1.8, 'hole_diameter': 0.9,
+            'tolerance': 0.2})
+        report = check_footprint(component, baseline=baseline)
+        self.assertNotIn('hole_diameter', report.datasheet['mismatched'])
+        self.assertIn('hole_diameter', report.datasheet['compared'])
+        bad = DatasheetBaseline.from_mapping({
+            'part': 'C1', 'hole_diameter': 1.6, 'tolerance': 0.1})
+        report = check_footprint(component, baseline=bad)
+        codes = {finding.code: finding.severity for finding in report.findings}
+        self.assertEqual(codes['datasheet_hole_diameter_mismatch'], 'error')
+        self.assertEqual(report.datasheet['mismatched'], ['hole_diameter'])
+
     def test_baseline_without_pad_fields_or_missing_pads_is_informational(self):
         baseline = DatasheetBaseline.from_mapping({'part': 'C1', 'body_l': 3.0})
         report = check_footprint(self.component(), baseline=baseline)
@@ -591,6 +635,34 @@ class DialogAndUiTests(IsolatedCase):
         min_y, max_y = min(p[1] for p in pads), max(p[1] for p in pads)
         self.assertLessEqual(abs((min_x - 112) - (204 - max_x)), 2)
         self.assertLessEqual(abs((min_y - 38) - (104 - max_y)), 2)
+
+    def test_bga_side_view_places_balls_below_body_and_detail_has_no_hole(self):
+        from lcsc3d.ui.datasheet_baseline_ui import ReviewDiagram
+        diagram = ReviewDiagram()
+        self.addCleanup(diagram.deleteLater)
+        diagram.set_package_type('bga')
+        diagram.resize(430, 168)
+        image = diagram.grab().toImage()
+        tokens = __import__('lcsc3d.ui.app_theme', fromlist=['theme_manager']).theme_manager().tokens
+        accent = __import__('PySide6.QtGui', fromlist=['QColor']).QColor(tokens['accent'])
+        def is_blue(x, y):
+            color = image.pixelColor(x, y)
+            return color.blue() - color.red() > 30 and color.blue() > 120
+        # Body ends at y=64; solder balls sit below it down to y=74.
+        self.assertTrue(any(is_blue(x, 69) for x in range(315, 395)))
+        self.assertFalse(any(is_blue(x, 55) for x in range(315, 395)))
+        # BGA ball/pad detail is solid, without a through-hole center.
+        center = image.pixelColor(357, 114)
+        self.assertTrue(is_blue(357, 114))
+        self.assertGreater(center.blue() - center.red(), 30)
+
+    def test_through_hole_review_shows_hole_field_and_legend(self):
+        from lcsc3d.ui.datasheet_baseline_ui import DatasheetReviewDialog
+        dialog = DatasheetReviewDialog('C1', package='插件,P=2.54mm')
+        self.addCleanup(dialog.deleteLater)
+        self.assertIn('hole_diameter', dialog.spin_fields)
+        self.assertIn('内孔直径', dialog.legend_label.text())
+        self.assertIn('d', dialog.legend_label.text())
 
     def test_explicit_extract_clears_stale_baseline_values_without_candidates(self):
         from lcsc3d.ui.datasheet_baseline_ui import DatasheetReviewDialog

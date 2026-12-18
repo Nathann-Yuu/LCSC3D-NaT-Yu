@@ -17,9 +17,10 @@ from lcsc3d.eda.eda_ir import Pad
 MAX_PAGES = 1500
 MAX_PAGE_CHARS = 200_000
 FIELD_KEYS = ('body_l', 'body_w', 'body_h', 'pad_count', 'pitch',
-              'pad_width', 'pad_length', 'pad_span_x', 'pad_span_y')
+              'pad_width', 'pad_length', 'hole_diameter', 'pad_span_x', 'pad_span_y')
 MODEL_FIELDS = ('body_l', 'body_w', 'body_h')
-FOOTPRINT_FIELDS = ('pad_count', 'pitch', 'pad_width', 'pad_length', 'pad_span_x', 'pad_span_y')
+FOOTPRINT_FIELDS = ('pad_count', 'pitch', 'pad_width', 'pad_length', 'hole_diameter',
+                    'pad_span_x', 'pad_span_y')
 DEFAULT_TOLERANCE = 0.15
 MIN_TOLERANCE = 0.01
 MAX_TOLERANCE = 2.0
@@ -82,6 +83,7 @@ class DatasheetBaseline:
     pitch: float | None = None
     pad_width: float | None = None
     pad_length: float | None = None
+    hole_diameter: float | None = None
     pad_span_x: float | None = None
     pad_span_y: float | None = None
     tolerance: float = DEFAULT_TOLERANCE
@@ -112,6 +114,7 @@ class DatasheetBaseline:
             pad_count=_pad_count(values.get('pad_count')),
             pitch=_dimension(values.get('pitch')), pad_width=_dimension(values.get('pad_width')),
             pad_length=_dimension(values.get('pad_length')),
+            hole_diameter=_dimension(values.get('hole_diameter')),
             pad_span_x=_dimension(values.get('pad_span_x')), pad_span_y=_dimension(values.get('pad_span_y')),
             tolerance=_tolerance(values.get('tolerance')),
             source_file=_clean_source(values.get('source_file'), 180),
@@ -290,6 +293,10 @@ def _line_patterns():
             (re.compile(r'(?i)\bpad\s*\(?\s*l\s*\)?\s*[:=]?\s*' + _NUM + _PLUS_MINUS + r'\s*(?:mm|毫米)'), None),
             (re.compile(r'焊盘长(?:度)?\s*[:：=]?\s*' + _NUM + _PLUS_MINUS + r'\s*(?:mm|毫米)?'), 'mm_context'),
         ),
+        'hole_diameter': (
+            (re.compile(r'(?i)\b(?:plated\s+|finished\s+)?(?:hole|drill)\s*(?:diameter|dia\.?|size)?\s*[:=]?\s*' + _NUM + _PLUS_MINUS + _UNIT), 'mm_context'),
+            (re.compile(r'(?:内孔|钻孔|孔径)(?:直径)?\s*[:：=]?\s*' + _NUM + _PLUS_MINUS + r'\s*(?:mm|毫米)?'), 'mm_context'),
+        ),
         'pad_span_x': (
             (re.compile(r'(?i)\b(?:(?:outer|pad|land(?:\s*pattern)?)\s+)?span\s*[xX]\s*[:=]?\s*' + _NUM + _PLUS_MINUS + _UNIT), 'mm_context'),
             (re.compile(r'(?i)\bspan\s*[xX]\b\s*[:=]?\s*' + _NUM + _PLUS_MINUS + _UNIT), 'mm_context'),
@@ -331,7 +338,7 @@ def _field_value_valid(field, value):
     limits = {
         'body_l': (0.05, 500), 'body_w': (0.05, 500), 'body_h': (0.01, 500),
         'pitch': (0.1, 30), 'pad_width': (0.02, 100), 'pad_length': (0.02, 100),
-        'pad_span_x': (0.05, 500), 'pad_span_y': (0.05, 500),
+        'hole_diameter': (0.02, 100), 'pad_span_x': (0.05, 500), 'pad_span_y': (0.05, 500),
     }
     low, high = limits[field]
     return low <= value <= high
@@ -594,7 +601,7 @@ def footprint_measurements(component):
     if not pads:
         return {}
     numbers = {str(pad.number) for pad in pads}
-    widths, lengths = [], []
+    widths, lengths, drills = [], [], []
     centers, points = [], []
     for pad in pads:
         polygon = _pad_polygon(pad)
@@ -603,6 +610,9 @@ def footprint_measurements(component):
         extent_x, extent_y = max(xs) - min(xs), max(ys) - min(ys)
         widths.append(min(extent_x, extent_y))
         lengths.append(max(extent_x, extent_y))
+        drill = float(pad.drill)
+        if drill > 0:
+            drills.append(drill)
         points.extend(polygon)
         centers.append((float(pad.copper_center.x), float(pad.copper_center.y), str(pad.number)))
     pitch = None
@@ -625,6 +635,9 @@ def footprint_measurements(component):
         result['pad_width'] = round(width, 4)
     if length is not None:
         result['pad_length'] = round(length, 4)
+    hole = _median(drills)
+    if hole is not None:
+        result['hole_diameter'] = round(hole, 4)
     if pitch is not None:
         result['pitch'] = round(pitch, 4)
     result['pad_count'] = len(numbers)
@@ -636,8 +649,8 @@ def _mm(value):
     return text if text not in ('', '-0') else '0'
 
 
-def _baseline_meta(baseline, provided, compared, mismatched):
-    return {
+def _baseline_meta(baseline, provided, compared, mismatched, **extra):
+    meta = {
         'status': 'confirmed',
         'source_file': baseline.source_file,
         'source_sha256': baseline.source_sha256,
@@ -645,11 +658,18 @@ def _baseline_meta(baseline, provided, compared, mismatched):
         'tolerance': baseline.tolerance,
         'provided': list(provided), 'compared': list(compared), 'mismatched': list(mismatched),
     }
+    meta.update(extra)
+    return meta
 
 
 _FOOTPRINT_LABELS = {
     'pitch': '引脚间距', 'pad_width': '焊盘宽', 'pad_length': '焊盘长',
+    'hole_diameter': '焊盘内孔直径',
     'pad_span_x': '焊盘外沿跨距 X', 'pad_span_y': '焊盘外沿跨距 Y',
+}
+_SWAPPED_SPAN_LABELS = {
+    'pad_span_x': '焊盘外沿跨距 Y（对应手册 X）',
+    'pad_span_y': '焊盘外沿跨距 X（对应手册 Y）',
 }
 
 
@@ -678,9 +698,25 @@ def compare_footprint_datasheet(component, baseline):
                     'error', 'datasheet_pad_count_mismatch',
                     ui_message('封装焊盘编号数 {0} 与手册核对引脚数 {1} 不一致',
                                actual, baseline.pad_count)))
-    for key in ('pitch', 'pad_width', 'pad_length', 'pad_span_x', 'pad_span_y'):
+    spans = [(key, getattr(baseline, key)) for key in ('pad_span_x', 'pad_span_y')
+             if getattr(baseline, key) is not None]
+    swapped_axes = False
+
+    def span_actual(key, swapped):
+        mapped = ('pad_span_y' if key == 'pad_span_x' else 'pad_span_x') if swapped else key
+        return measurements.get(mapped)
+
+    if spans and measurements.get('pad_span_x') is not None and measurements.get('pad_span_y') is not None:
+        direct_cost = sum(abs(span_actual(key, False) - value) for key, value in spans)
+        swapped_cost = sum(abs(span_actual(key, True) - value) for key, value in spans)
+        swapped_axes = swapped_cost + 1e-9 < direct_cost
+    comparisons = [('pitch', measurements.get('pitch')),
+                   ('pad_width', measurements.get('pad_width')),
+                   ('pad_length', measurements.get('pad_length')),
+                   ('hole_diameter', measurements.get('hole_diameter'))]
+    comparisons += [(key, span_actual(key, swapped_axes)) for key, _ in spans]
+    for key, actual in comparisons:
         expected = getattr(baseline, key)
-        actual = measurements.get(key)
         if expected is None or actual is None:
             continue
         compared.append(key)
@@ -688,7 +724,7 @@ def compare_footprint_datasheet(component, baseline):
         if difference <= tolerance + 1e-9:
             continue
         mismatched.append(key)
-        label = _FOOTPRINT_LABELS[key]
+        label = _SWAPPED_SPAN_LABELS[key] if swapped_axes and key in _SWAPPED_SPAN_LABELS else _FOOTPRINT_LABELS[key]
         if difference > 2 * tolerance + 1e-9:
             findings.append(DatasheetFinding(
                 'error', f'datasheet_{key}_mismatch',
@@ -703,7 +739,7 @@ def compare_footprint_datasheet(component, baseline):
     findings.append(DatasheetFinding(
         'info', 'datasheet_footprint_checked',
         ui_message('手册核对（封装）比对完成：{0} 项字段在容差内，{1} 项存在偏差', matched, len(mismatched))))
-    return findings, _baseline_meta(baseline, provided, compared, mismatched)
+    return findings, _baseline_meta(baseline, provided, compared, mismatched, swapped_axes=swapped_axes)
 
 
 def _datasheet_dimension_check(findings, axis, actual, expected, field_label, tolerance, mismatched):

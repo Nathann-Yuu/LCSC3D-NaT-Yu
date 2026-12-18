@@ -1,0 +1,310 @@
+"""Merged symbol / footprint / 3D view: SVG parsing, pin linkage and lifecycle."""
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from xml.etree import ElementTree as ET
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QWidget
+
+from lcsc3d.core.app_logging import close_logging
+from lcsc3d.core.app_settings import Preferences
+from lcsc3d.core.errors import Cancelled
+from lcsc3d.ui.app_theme import theme_manager
+from lcsc3d.ui.library_preview import LibraryPreview, VectorPreview
+from lcsc3d.ui.merged_view import (MergedSvgPanel, MergedViewDialog, MergedViewWorker,
+                                   prepare_svg)
+from test_footprint_check import make_component, make_pad
+
+FIXTURES = Path(__file__).parent / 'fixtures'
+
+SYMBOL_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">'
+    '<g c_partid="part_pin" c_spicepin="1" c_origin="10,15" id="pin1">'
+    '<path d="M10 15 H30" stroke="#000000" fill="none"/>'
+    '<text x="34" y="18">OUT</text><text x="5" y="25">1</text></g>'
+    '<g c_partid="part_pin" c_spicepin="2" c_origin="10,40" id="pin2">'
+    '<path d="M10 40 H30" stroke="#000000" fill="none"/>'
+    '<text x="34" y="43">IN</text><text x="5" y="50">2</text></g>'
+    '</svg>').encode('utf-8')
+
+FOOTPRINT_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">'
+    '<style>*[layerid="1"] {stroke:#FF0000;fill:#FF0000;}</style>'
+    '<g c_partid="part_pad" number="1" id="pad1" layerid="1" c_origin="20,15" '
+    'c_width="10" c_height="6" c_rotation="0"><rect layerid="1" x="15" y="12" width="10" height="6"/></g>'
+    '<g c_partid="part_pad" number="2" id="pad2" layerid="1" c_origin="70,40" '
+    'c_width="10" c_height="6" c_rotation="90"><rect layerid="1" x="65" y="37" width="10" height="6"/></g>'
+    '</svg>').encode('utf-8')
+
+
+def preview_fixture():
+    return LibraryPreview(
+        title='TEST',
+        symbols=(VectorPreview(SYMBOL_SVG, 'SYM', 2),),
+        footprint=VectorPreview(FOOTPRINT_SVG, 'FP', 2),
+    )
+
+
+def component_fixture():
+    pads = [make_pad('1', 0, 0, 1.6, 1.6, drill=0.9),
+            make_pad('2', 5, 0, 0.8, 0.8)]
+    return make_component('TEST', pads=pads, pins=('1', '2'))
+
+
+class FakeApi:
+    def __init__(self, cancelled, *, svg_data=None, cad_data=None, obj='',
+                 fail_svg=False, fail_cad=False, fail_model=False):
+        self.cancelled = cancelled
+        self.svg_data = svg_data
+        self.cad_data = cad_data
+        self.obj = obj
+        self.fail_svg = fail_svg
+        self.fail_cad = fail_cad
+        self.fail_model = fail_model
+        self.calls = []
+
+    def check_cancelled(self):
+        if self.cancelled.is_set():
+            raise Cancelled()
+
+    def get_svg_data_of_component(self, part):
+        self.calls.append(('svg', part))
+        if self.fail_svg:
+            raise RuntimeError('svg failed')
+        return self.svg_data
+
+    def get_cad_data_of_component(self, part):
+        self.calls.append(('cad', part))
+        if self.fail_cad:
+            raise RuntimeError('cad failed')
+        return self.cad_data
+
+    def get_raw_3d_model_obj(self, uuid):
+        self.calls.append(('model', uuid))
+        if self.fail_model:
+            raise RuntimeError('model failed')
+        return self.obj
+
+
+class MergedViewTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if QApplication.instance() is None:
+            QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
+        cls.app = QApplication.instance() or QApplication([])
+        cls.app.setStyle('Fusion')
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        env = patch.dict(os.environ, LOCALAPPDATA=directory.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(close_logging)
+        theme_manager().apply(Preferences(theme_mode='light'))
+
+    def test_prepare_svg_builds_hotspots_and_names(self):
+        symbol = prepare_svg(SYMBOL_SVG, 'symbol')
+        self.assertEqual(symbol.order, ('1', '2'))
+        self.assertEqual(symbol.name('1'), 'OUT')
+        self.assertEqual(symbol.name('2'), 'IN')
+        self.assertTrue(symbol.renderer.isValid())
+        footprint = prepare_svg(FOOTPRINT_SVG, 'footprint')
+        self.assertEqual(footprint.order, ('1', '2'))
+        self.assertTrue(footprint.renderer.isValid())
+        first = footprint.hotspots['1'].bounds
+        second = footprint.hotspots['2'].bounds
+        self.assertGreater(first.width(), first.height())
+        self.assertGreater(second.height(), second.width())
+        self.assertAlmostEqual(second.center().x(), 70, places=1)
+        self.assertAlmostEqual(second.center().y(), 40, places=1)
+
+    def test_prepare_svg_rejects_empty_or_invalid_input(self):
+        for bad in (b'', b'<html/>', b'<svg'):
+            with self.subTest(bad=bad):
+                with self.assertRaises((ValueError, ET.ParseError)):
+                    prepare_svg(bad, 'symbol')
+
+    def test_footprint_drops_negative_radius_shapes_from_official_svg(self):
+        svg = FOOTPRINT_SVG.replace(
+            b'<g c_partid="part_pad" number="1"',
+            b'<ellipse layerid="5" cx="50" cy="30" rx="-400" ry="-400"/>'
+            b'<g c_partid="part_pad" number="1"').replace(
+            b'<style>', b'<style>*[layerid="5"] {stroke:#808080;fill:#808080;}')
+        panel = MergedSvgPanel('footprint')
+        self.addCleanup(panel.deleteLater)
+        panel.resize(260, 220)
+        self.assertTrue(panel.set_document(VectorPreview(svg, 'FP', 2)))
+        panel.show()
+        self.app.processEvents()
+        image = panel.grab().toImage()
+        ratio = image.devicePixelRatio()
+        background = image.pixelColor(round(image.width() / 2), round(8 * ratio))
+        self.assertEqual(background.name(), '#000000')
+        center = panel.hotspot_center('1')
+        pad = image.pixelColor(round(center.x() * ratio), round(center.y() * ratio))
+        self.assertGreater(pad.red(), 150)
+        panel.close()
+
+    def test_panel_click_links_and_footprint_uses_official_colors(self):
+        panel = MergedSvgPanel('footprint')
+        self.addCleanup(panel.deleteLater)
+        panel.resize(260, 220)
+        self.assertTrue(panel.set_document(VectorPreview(FOOTPRINT_SVG, 'FP', 2)))
+        self.assertEqual(panel.hotspot_numbers(), ('1', '2'))
+        clicks = []
+        panel.pinClicked.connect(clicks.append)
+        panel.show()
+        self.app.processEvents()
+        image = panel.grab().toImage()
+        ratio = image.devicePixelRatio()
+        center = panel.hotspot_center('1')
+        color = image.pixelColor(round(center.x() * ratio), round(center.y() * ratio))
+        self.assertGreater(color.red(), 150)
+        self.assertLess(color.green(), 100)
+        QTest.mouseClick(panel, Qt.LeftButton, pos=center.toPoint())
+        QTest.mouseClick(panel, Qt.LeftButton, pos=panel.hotspot_center('2').toPoint())
+        QTest.mouseClick(panel, Qt.LeftButton, pos=QPoint(4, 4))
+        self.assertEqual(clicks, ['1', '2', ''])
+        panel.set_selected('2')
+        self.assertEqual(panel.selected_number, '2')
+        panel.set_selected('missing')
+        self.assertEqual(panel.selected_number, '')
+        panel.zoom_by(1.25)
+        self.assertAlmostEqual(panel.zoom, 1.25)
+        panel.reset_view()
+        self.assertEqual(panel.zoom, 1.0)
+        panel.close()
+
+    def test_dialog_is_non_modal_not_topmost_and_links_pin_clicks(self):
+        dialog = MergedViewDialog('C1', None, initial_preview=preview_fixture(), auto_load=False)
+        self.addCleanup(dialog.deleteLater)
+        self.assertFalse(dialog.isModal())
+        self.assertEqual(dialog.windowModality(), Qt.NonModal)
+        self.assertFalse(bool(dialog.windowFlags() & Qt.WindowStaysOnTopHint))
+        self.assertIsNone(dialog.parentWidget())
+        closed = []
+        dialog.closed.connect(closed.append)
+        dialog.set_component('C1', component_fixture())
+        dialog.show()
+        self.app.processEvents()
+        self.assertEqual(dialog.symbol_panel.hotspot_numbers(), ('1', '2'))
+        self.assertEqual(dialog.footprint_panel.hotspot_numbers(), ('1', '2'))
+        QTest.mouseClick(dialog.symbol_panel, Qt.LeftButton,
+                         pos=dialog.symbol_panel.hotspot_center('1').toPoint())
+        self.app.processEvents()
+        self.assertEqual(dialog.selected_pin, '1')
+        self.assertEqual(dialog.symbol_panel.selected_number, '1')
+        self.assertEqual(dialog.footprint_panel.selected_number, '1')
+        status = dialog.status_label.text()
+        self.assertIn('引脚 1', status)
+        self.assertIn('OUT', status)
+        self.assertIn('1.60 × 1.60 mm', status)
+        self.assertIn('内孔 0.90 mm', status)
+        QTest.mouseClick(dialog.footprint_panel, Qt.LeftButton,
+                         pos=dialog.footprint_panel.hotspot_center('2').toPoint())
+        self.app.processEvents()
+        self.assertEqual(dialog.selected_pin, '2')
+        self.assertEqual(dialog.symbol_panel.selected_number, '2')
+        self.assertEqual(dialog.footprint_panel.selected_number, '2')
+        status = dialog.status_label.text()
+        self.assertIn('引脚 2', status)
+        self.assertIn('IN', status)
+        self.assertIn('0.80 × 0.80 mm', status)
+        self.assertNotIn('内孔', status)
+        QTest.mouseClick(dialog.symbol_panel, Qt.LeftButton, pos=QPoint(4, 4))
+        self.app.processEvents()
+        self.assertEqual(dialog.selected_pin, '')
+        self.assertEqual(dialog.symbol_panel.selected_number, '')
+        self.assertEqual(dialog.footprint_panel.selected_number, '')
+        dialog.close_button.click()
+        self.app.processEvents()
+        self.assertFalse(dialog.isVisible())
+        self.assertIn('C1', closed)
+
+    def test_dialog_shows_missing_pad_and_unit_selector(self):
+        second = VectorPreview(
+            SYMBOL_SVG.replace(b'c_spicepin="1"', b'c_spicepin="3"')
+            .replace(b'c_spicepin="2"', b'c_spicepin="4"'),
+            'SYM2', 2)
+        preview = LibraryPreview('TEST', (VectorPreview(SYMBOL_SVG, 'SYM', 2), second),
+                                 VectorPreview(FOOTPRINT_SVG, 'FP', 2))
+        dialog = MergedViewDialog('C1', None, initial_preview=preview, auto_load=False)
+        self.addCleanup(dialog.deleteLater)
+        dialog.set_component('C1', component_fixture())
+        self.assertFalse(dialog.unit_box.isHidden())
+        self.assertEqual(dialog.unit_box.count(), 2)
+        dialog.select_pin('3', 'refresh')
+        self.assertEqual(dialog.unit_box.currentIndex(), 1)
+        self.assertEqual(dialog.symbol_panel.selected_number, '3')
+        self.assertEqual(dialog.footprint_panel.selected_number, '')
+        self.assertIn('封装中无对应焊盘', dialog.status_label.text())
+
+    def test_worker_emits_all_stages_and_handles_failures(self):
+        svg_data = json.loads((FIXTURES / 'C5879483_svgs.json').read_text(encoding='utf-8'))
+        cad_data = json.loads((FIXTURES / 'C5879483.json').read_text(encoding='utf-8'))
+        obj = 'v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\nf 1 2 4\n'
+        api_box = []
+        def factory(cancelled):
+            api = FakeApi(cancelled, svg_data=svg_data, cad_data=cad_data, obj=obj)
+            api_box.append(api)
+            return api
+        worker = MergedViewWorker('C5879483', api_factory=factory)
+        libraries, components, models, failures = [], [], [], []
+        worker.library_loaded.connect(lambda part, value: libraries.append((part, value)))
+        worker.component_loaded.connect(lambda part, value: components.append((part, value)))
+        worker.model_loaded.connect(lambda part, value: models.append((part, value)))
+        worker.library_failed.connect(lambda part, message: failures.append('library'))
+        worker.component_failed.connect(lambda part, message: failures.append('component'))
+        worker.model_failed.connect(lambda part, message: failures.append('model'))
+        worker.run()
+        self.assertEqual(len(libraries), 1)
+        self.assertEqual(len(components), 1)
+        self.assertEqual(len(models), 1)
+        self.assertEqual(failures, [])
+        self.assertEqual(libraries[0][0], 'C5879483')
+        self.assertFalse(libraries[0][1].symbols[0].error)
+        self.assertEqual([stage for stage, _ in api_box[0].calls], ['svg', 'cad', 'model'])
+        broken = []
+        broken_worker = MergedViewWorker(
+            'C9', api_factory=lambda cancelled: FakeApi(
+                cancelled, fail_svg=True, fail_cad=True, fail_model=True))
+        broken_worker.library_failed.connect(lambda part, message: broken.append(('library', part)))
+        broken_worker.component_failed.connect(lambda part, message: broken.append(('component', part)))
+        broken_worker.model_failed.connect(lambda part, message: broken.append(('model', part)))
+        broken_worker.run()
+        self.assertEqual(broken, [('library', 'C9'), ('component', 'C9'), ('model', 'C9')])
+        cancelled = MergedViewWorker('C9', need_library=False, need_model=False,
+                                     api_factory=lambda event: FakeApi(event))
+        cancelled.cancelled.set()
+        failed = []
+        cancelled.component_failed.connect(lambda *args: failed.append(args))
+        cancelled.run()
+        self.assertEqual(failed, [])
+
+    def test_worker_skips_prefetched_stages(self):
+        cad_data = json.loads((FIXTURES / 'C5879483.json').read_text(encoding='utf-8'))
+        api_box = []
+        def factory(cancelled):
+            api = FakeApi(cancelled, cad_data=cad_data)
+            api_box.append(api)
+            return api
+        worker = MergedViewWorker('C5879483', need_library=False, need_model=False,
+                                  api_factory=factory)
+        values = []
+        worker.component_loaded.connect(lambda part, value: values.append(value))
+        worker.run()
+        self.assertEqual(len(values), 1)
+        self.assertEqual([stage for stage, _ in api_box[0].calls], ['cad'])
+
+
+if __name__ == '__main__':
+    unittest.main()

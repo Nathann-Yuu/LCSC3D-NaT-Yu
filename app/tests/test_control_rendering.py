@@ -94,15 +94,35 @@ class ControlRenderingTests(unittest.TestCase):
             self.assertEqual(rect.bottom(), view.viewport().height() - 1)
             pixels = view.viewport().grab().toImage()
             ratio = pixels.devicePixelRatio()
-            target = QColor(theme_manager().tokens['accent'])
-            for x, y in ((1, rect.center().y()), (rect.right() - 1, rect.center().y()),
-                         (rect.center().x(), rect.top() + 1), (rect.center().x(), rect.bottom() - 1)):
+            target = QColor(theme_manager().tokens['accent_soft'])
+            for x, y in ((6, rect.center().y()), (rect.right() - 5, rect.center().y()),
+                         (rect.center().x(), rect.top() + 6), (rect.center().x(), rect.bottom() - 6)):
                 actual = pixels.pixelColor(round(x * ratio), round(y * ratio))
                 self.assertEqual(actual.name(), target.name(), (mode, x, y, actual.name()))
             self.assertEqual(panel.width(), combo.width())
+            # Row labels are centered horizontally inside the dropdown.
+            row_text = [x for x in range(8, rect.right() - 7)
+                        if abs(pixels.pixelColor(round(x * ratio), round(rect.center().y() * ratio)).red()
+                               - pixels.pixelColor(round(x * ratio), round(rect.center().y() * ratio)).green()) > 25]
+            self.assertTrue(row_text)
+            self.assertLessEqual(abs((min(row_text) + max(row_text)) / 2 - rect.center().x()), 6)
             QTest.keyClick(view, Qt.Key_Home)
             QTest.keyClick(view, Qt.Key_Escape)
             self.assertEqual(combo.currentIndex(), 1)
+        theme_manager().apply(Preferences(theme_mode='light'))
+        self.app.processEvents()
+        field = combo.grab().toImage()
+        ratio = field.devicePixelRatio()
+        background = QColor(theme_manager().tokens['field'])
+        xs = []
+        for y in range(7, field.height() - 7):
+            for x in range(8, field.width() - 40):
+                pixel = field.pixelColor(round(x * ratio), round(y * ratio))
+                if (abs(pixel.red() - background.red()) + abs(pixel.green() - background.green())
+                        + abs(pixel.blue() - background.blue())) > 90:
+                    xs.append(x)
+        self.assertTrue(xs)
+        self.assertLess(abs((min(xs) + max(xs)) / 2 - field.width() / 2), 18)
 
 
 if __name__ == '__main__':

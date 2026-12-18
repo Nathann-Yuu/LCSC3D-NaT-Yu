@@ -1,7 +1,7 @@
 """Anchored dropdown surfaces and combo boxes without page dependencies."""
 from PySide6 import QtWidgets as W
 from PySide6.QtCore import Qt, QEvent, QPoint, QSize, QRect, QRectF, QObject
-from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPainterPath
+from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPainterPath, QPen
 from lcsc3d.core.i18n import render
 
 
@@ -35,16 +35,23 @@ class AnchoredPanel(W.QFrame):
         painter = QPainter(self)
         rounded_surface(painter, self.rect(), c['surface'], c['border'], 9)
 
-    def place(self, height, width=None):
+    def place(self, height, width=None, align=None):
         self.preferred_height = height
         self.preferred_width = width
+        if align is not None:
+            self.preferred_align = align
+        align = getattr(self, 'preferred_align', 'right')
         root = self.parentWidget()
         position = self.anchor.mapTo(root, QPoint(0, self.anchor.height() + 4))
         left = self.anchor.mapTo(root, QPoint(0, 0)).x()
+        right = self.anchor.mapTo(root, QPoint(self.anchor.width(), 0)).x()
         width = self.anchor.width() if width is None else width
         width = min(width, max(24, root.width() - 16))
-        center = left + self.anchor.width() / 2
-        x = int(round(center - width / 2))
+        if align == 'center':
+            center = left + self.anchor.width() / 2
+            x = int(round(center - width / 2))
+        else:
+            x = right - width
         x = min(max(8, x), max(8, root.width() - width - 8))
         self.setGeometry(x, position.y(), width,
                          min(height, max(24, root.height() - position.y() - 8)))
@@ -213,7 +220,7 @@ class ComboChoiceDelegate(W.QStyledItemDelegate):
         painter.setPen(QColor(c['disabled' if not enabled else 'accent_ink' if selected else 'text']))
         text = prepared.fontMetrics.elidedText(prepared.text, Qt.ElideRight, text_rect.width())
         painter.drawText(W.QStyle.visualRect(prepared.direction, row, text_rect),
-                         W.QStyle.visualAlignment(prepared.direction, Qt.AlignLeft) | Qt.AlignVCenter,
+                         W.QStyle.visualAlignment(prepared.direction, Qt.AlignHCenter) | Qt.AlignVCenter,
                          text)
         painter.restore()
 
@@ -276,7 +283,7 @@ class ComboDropdown(QObject):
         view.setCurrentIndex(index)
         view.doItemsLayout()
         row_height = max(row_height, view.sizeHintForRow(0))
-        self.frame.place(min(6, combo.maxVisibleItems(), combo.count()) * row_height + 4)
+        self.frame.place(min(6, combo.maxVisibleItems(), combo.count()) * row_height + 4, align='center')
         self.frame.show()
         self.frame.raise_()
         view.scrollTo(index, W.QAbstractItemView.PositionAtCenter)
@@ -326,6 +333,28 @@ class AnchoredComboBox(W.QComboBox):
 
     def view(self):
         return self.dropdown.view or super().view()
+
+    def paintEvent(self, event):
+        if self.isEditable():
+            super().paintEvent(event)
+            return
+        from PySide6.QtWidgets import QStyle, QStyleOptionComboBox
+        from lcsc3d.ui.app_theme import theme_manager
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        text = option.currentText
+        option.currentText = ''
+        painter = QPainter(self)
+        style = self.style()
+        style.drawComplexControl(QStyle.CC_ComboBox, option, painter, self)
+        if text:
+            rect = style.subControlRect(QStyle.CC_ComboBox, option, QStyle.SC_ComboBoxEditField, self)
+            if rect.width() > 0:
+                painter.setFont(self.font())
+                painter.setPen(QPen(QColor(theme_manager().tokens['text' if self.isEnabled() else 'disabled'])))
+                elided = self.fontMetrics().elidedText(text, Qt.ElideRight, max(0, rect.width() - 4))
+                painter.drawText(rect, int(Qt.AlignCenter), elided)
+        painter.end()
 
     def showPopup(self):
         self.dropdown.show()

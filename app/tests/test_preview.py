@@ -121,6 +121,15 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
         self.app.sendPostedEvents(None, QEvent.DeferredDelete)
 
     def tearDown(self):
+        dialog = getattr(self.window, 'merge_dialog', None)
+        if dialog is not None:
+            try:
+                dialog.force_close()
+                if dialog.worker is not None and dialog.worker.isRunning():
+                    dialog.worker.cancelled.set()
+                    dialog.worker.wait(5000)
+            except RuntimeError:
+                pass
         self.stop_window_workers()
         self.root_patch.stop()
         self.window.close()
@@ -1384,6 +1393,27 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
             self.assertEqual(self.window.progress_bar.value(), 10000)
             self.assertEqual(self.window.progress_bar.maximum(), 10000)
             self.assertEqual(self.window.summary.text(), '1 / 1 成功')
+
+    def test_merged_view_button_opens_non_modal_popup_from_preview(self):
+        self.assertEqual(list(self.window.preview_mode_buttons),
+                         ['symbol', 'footprint', '3d', 'photo', 'pdf'])
+        self.assertEqual([self.window.preview_mode_buttons[mode].text()
+                          for mode in ('symbol', 'footprint', '3d')],
+                         ['符号', '封装', '3D 模型'])
+        with patch('lcsc3d.ui.merged_view.MergedViewWorker.run', new=lambda worker: None):
+            self.window.show_preview('C2040')
+            self.assertTrue(self.window.merge_view_button.isEnabled())
+            self.window.merge_view_button.click()
+            dialog = self.window.merge_dialog
+            self.assertIsNotNone(dialog)
+            self.assertEqual(dialog.part, 'C2040')
+            self.assertFalse(dialog.isModal())
+            self.assertFalse(bool(dialog.windowFlags() & Qt.WindowStaysOnTopHint))
+            self.assertIsNone(dialog.parentWidget())
+            dialog.close_button.click()
+            self.app.processEvents()
+            wait_until(lambda: self.window.merge_dialog is None,
+                       message='merged view dialog did not finish closing')
 
     def test_batch_completion_preserves_results_without_csv_output(self):
         step = b'ISO-10303-21;\nEND-ISO-10303-21;'

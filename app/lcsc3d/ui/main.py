@@ -34,6 +34,7 @@ from lcsc3d.eda.footprint_check import check_footprint
 from lcsc3d.services.datasheet_baseline import load_baseline
 from lcsc3d.ui.check_chip import CheckChip
 from lcsc3d.ui.datasheet_baseline_ui import DatasheetReviewDialog
+from lcsc3d.ui.merged_view import MergedViewDialog
 from lcsc3d.services.ai_service import AIServiceError, chat as ai_chat, configuration_state, review_messages
 from lcsc3d.ui.update_ui import UpdateDialog, StartupUpdateCheck
 from lcsc3d.services.updater import acknowledge_update, cleanup_updates, launch_update
@@ -59,7 +60,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.13.4'
+VERSION = '2.13.5'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -507,6 +508,7 @@ class MainWindow(FramelessMainWindow):
         self.model_scan_shown = False
         self.ai_review_worker = None
         self.datasheet_dialog = None
+        self.merge_dialog = None
         self.pdf_worker = None
         self.pdf_pending = None
         self.pdf_revision = 0
@@ -1084,7 +1086,7 @@ class MainWindow(FramelessMainWindow):
         preview_modes = QHBoxLayout()
         self.preview_mode_group = QButtonGroup(self)
         self.preview_mode_buttons = {}
-        for mode, text in (('3d', ui_text('3D 模型')), ('symbol', ui_text('符号')), ('footprint', ui_text('封装')),
+        for mode, text in (('symbol', ui_text('符号')), ('footprint', ui_text('封装')), ('3d', ui_text('3D 模型')),
                            ('photo', ui_text('商品图片')), ('pdf', ui_text('数据手册'))):
             button = QPushButton(text)
             button.setObjectName('previewMode')
@@ -1104,6 +1106,13 @@ class MainWindow(FramelessMainWindow):
         mode_row.setSpacing(8)
         mode_row.addLayout(preview_modes, 1)
         mode_row.addWidget(self.symbol_unit_box, 0, Qt.AlignVCenter)
+        self.merge_view_button = QPushButton(ui_text('合并视图'))
+        self.merge_view_button.setObjectName('compactButton')
+        self.merge_view_button.setToolTip(ui_text('并排查看符号、封装与 3D 模型，点击引脚联动高亮'))
+        self.merge_view_button.setAccessibleName(ui_text('合并视图'))
+        self.merge_view_button.setEnabled(False)
+        self.merge_view_button.clicked.connect(self.open_merged_view)
+        mode_row.addWidget(self.merge_view_button, 0, Qt.AlignVCenter)
         self.preview_top_layout.addLayout(mode_row)
         preview_header_layout.addLayout(self.preview_top_layout)
         self.preview_options = QWidget()
@@ -2587,6 +2596,7 @@ class MainWindow(FramelessMainWindow):
             self.footprint_view.stop_scan()
         self.symbol_unit_box.setVisible(mode == 'symbol' and self.symbol_unit_box.count() > 1)
         part = self.current_preview or self.selected_part()
+        self.merge_view_button.setEnabled(bool(part))
         if part:
             self.show_preview(part)
         else:
@@ -2603,6 +2613,8 @@ class MainWindow(FramelessMainWindow):
         if not part or self.close_when_finished:
             return
         self.current_preview = part
+        if hasattr(self, 'merge_view_button'):
+            self.merge_view_button.setEnabled(True)
         self.update_datasheet_badge(part)
         self.preview_diagnostic_context = current_context()
         if self.web is not None:
@@ -3610,6 +3622,40 @@ class MainWindow(FramelessMainWindow):
             self.datasheet_dialog = None
         dialog.deleteLater()
 
+    @traced('preview.merged_open', lambda self, *a, **kw: {'part': safe_part(self.current_preview or self.selected_part() or '')})
+    def open_merged_view(self):
+        part = self.current_preview or self.selected_part()
+        if not part:
+            return None
+        if self.merge_dialog is not None and isValid(self.merge_dialog):
+            if self.merge_dialog.part == part:
+                self.merge_dialog.show()
+                self.merge_dialog.raise_()
+                self.merge_dialog.activateWindow()
+                return self.merge_dialog
+            self.merge_dialog.force_close()
+            self.merge_dialog = None
+        initial_preview = self.library_cache.get(part)
+        initial_model = self.web_model if part == self.current_3d and self.web_model is not None else None
+        dialog = MergedViewDialog(part, self, profile=self.web_profile,
+                                  initial_preview=initial_preview, initial_model=initial_model)
+        dialog.finished.connect(lambda result=0, d=dialog: self._merged_view_finished(d))
+        self.merge_dialog = dialog
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+        return dialog
+
+    def _merged_view_finished(self, dialog):
+        if self.merge_dialog is dialog:
+            self.merge_dialog = None
+        if not isValid(dialog):
+            return
+        if dialog.worker_running():
+            dialog.worker.finished.connect(dialog.deleteLater)
+        else:
+            dialog.deleteLater()
+
     def datasheet_baseline_saved(self, part, baseline):
         if part:
             log_event('INFO', 'datasheet.baseline_confirmed', part=safe_part(part),
@@ -4021,6 +4067,8 @@ class MainWindow(FramelessMainWindow):
         self.cancel_startup_update()
         if self.datasheet_dialog is not None and isValid(self.datasheet_dialog):
             self.datasheet_dialog.force_close()
+        merge_dialog = self.merge_dialog if self.merge_dialog is not None and isValid(self.merge_dialog) else None
+        merge_worker = merge_dialog.worker if merge_dialog is not None else None
         self.product_preview.jobs.cancel_all()
         if self.favorites_dialog:
             self.favorites_dialog.shutdown()
@@ -4033,6 +4081,7 @@ class MainWindow(FramelessMainWindow):
                 or ai_test_worker is not None or self.model_worker is not None or self.library_worker is not None
                 or self.pdf_worker is not None or self.info_worker is not None or self.footprint_worker is not None
                 or self.model_check_worker is not None
+                or (merge_worker is not None and merge_worker.isRunning())
                 or self.ai_review_worker is not None or self.worker and self.worker.isRunning()):
             if update_worker is not None and not self.close_when_finished:
                 self.update_dialog.closing = True
@@ -4044,6 +4093,9 @@ class MainWindow(FramelessMainWindow):
                 ai_test_worker.finished.connect(self.close)
             if self.ai_review_worker is not None and not self.close_when_finished:
                 self.ai_review_worker.finished.connect(self.close)
+            if merge_worker is not None and merge_worker.isRunning() and not self.close_when_finished:
+                merge_worker.cancelled.set()
+                merge_worker.finished.connect(self.close)
             self.close_when_finished = True
             self.info_pending = None
             self.library_pending = None
@@ -4065,6 +4117,11 @@ class MainWindow(FramelessMainWindow):
         if self.tray_icon is not None:
             self.tray_icon.hide()
         self.pdf_preview.clear()
+        if merge_dialog is not None:
+            merge_dialog.force_close()
+            if self.merge_dialog is merge_dialog:
+                self.merge_dialog = None
+            merge_dialog.deleteLater()
         for view in (self.web, self.symbol_view, self.footprint_view):
             if view is not None:
                 view.shutdown()
