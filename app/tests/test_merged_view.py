@@ -10,7 +10,8 @@ from xml.etree import ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QColor, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -42,6 +43,19 @@ FOOTPRINT_SVG = (
     'c_width="10" c_height="6" c_rotation="0"><rect layerid="1" x="15" y="12" width="10" height="6"/></g>'
     '<g c_partid="part_pad" number="2" id="pad2" layerid="1" c_origin="70,40" '
     'c_width="10" c_height="6" c_rotation="90"><rect layerid="1" x="65" y="37" width="10" height="6"/></g>'
+    '</svg>').encode('utf-8')
+
+TH_FOOTPRINT_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">'
+    '<style>*[layerid="11"] {stroke:#FFFFFF;fill:#FFFFFF;stroke-opacity:0.5;fill-opacity:0.5;}'
+    'g[c_partid="part_pad"][layerid="11"] ellipse:not([c_padid]) {fill:#FFFFFF;}'
+    'g[c_partid="part_pad"][layerid="11"] circle {fill:#FFFFFF;}'
+    'g[c_partid="part_pad"][layerid] > circle[c_padhole] {fill: #222222;}</style>'
+    '<g c_partid="part_pad" number="1" id="th1" layerid="11" c_origin="50,30" '
+    'c_width="16" c_height="16" c_rotation="0">'
+    '<ellipse layerid="7" c_padid="th1" cx="50" cy="30" rx="8" ry="8"/>'
+    '<ellipse cx="50" cy="30" rx="7" ry="7"/>'
+    '<circle c_padhole="1" cx="50" cy="30" r="3"/></g>'
     '</svg>').encode('utf-8')
 
 
@@ -182,6 +196,158 @@ class MergedViewTests(unittest.TestCase):
         self.assertAlmostEqual(panel.zoom, 1.25)
         panel.reset_view()
         self.assertEqual(panel.zoom, 1.0)
+        panel.close()
+
+    def test_wheel_zoom_keeps_cursor_anchor_and_restores(self):
+        footprint = MergedSvgPanel('footprint')
+        symbol = MergedSvgPanel('symbol')
+        self.addCleanup(footprint.deleteLater)
+        self.addCleanup(symbol.deleteLater)
+        for panel, document in ((footprint, VectorPreview(FOOTPRINT_SVG, 'FP', 2)),
+                                (symbol, VectorPreview(SYMBOL_SVG, 'SYM', 2))):
+            panel.resize(300, 240)
+            panel.show()
+            self.assertTrue(panel.set_document(document))
+            self.app.processEvents()
+            anchor = panel.hotspot_center('1')
+            initial_width = panel.hotspot_rect('1').width()
+            for _ in range(4):
+                event = QWheelEvent(
+                    QPointF(anchor), QPointF(panel.mapToGlobal(anchor.toPoint())),
+                    QPoint(0, 0), QPoint(0, 120), Qt.NoButton, Qt.NoModifier,
+                    Qt.NoScrollPhase, False)
+                QApplication.sendEvent(panel, event)
+                self.app.processEvents()
+                moved = panel.hotspot_center('1')
+                self.assertLess(abs(moved.x() - anchor.x()), 0.5)
+                self.assertLess(abs(moved.y() - anchor.y()), 0.5)
+            self.assertAlmostEqual(panel.zoom, 1.15 ** 4, places=5)
+            self.assertGreater(panel.hotspot_rect('1').width(), initial_width * 1.7)
+            for _ in range(4):
+                event = QWheelEvent(
+                    QPointF(anchor), QPointF(panel.mapToGlobal(anchor.toPoint())),
+                    QPoint(0, 0), QPoint(0, -120), Qt.NoButton, Qt.NoModifier,
+                    Qt.NoScrollPhase, False)
+                QApplication.sendEvent(panel, event)
+                self.app.processEvents()
+            self.assertAlmostEqual(panel.zoom, 1.0, places=5)
+            restored = panel.hotspot_center('1')
+            self.assertLess(abs(restored.x() - anchor.x()), 0.5)
+            self.assertLess(abs(restored.y() - anchor.y()), 0.5)
+            panel.close()
+
+    def test_selected_symbol_recolors_real_pin_elements(self):
+        panel = MergedSvgPanel('symbol')
+        self.addCleanup(panel.deleteLater)
+        panel.resize(320, 260)
+        panel.show()
+        self.assertTrue(panel.set_document(VectorPreview(SYMBOL_SVG, 'SYM', 2)))
+        self.app.processEvents()
+
+        accent = theme_manager().tokens['accent']
+
+        def accent_pixels():
+            target = QColor(accent)
+            image = panel.grab().toImage()
+            count = 0
+            for y in range(image.height()):
+                for x in range(image.width()):
+                    color = image.pixelColor(x, y)
+                    if (abs(color.red() - target.red()) <= 30
+                            and abs(color.green() - target.green()) <= 30
+                            and abs(color.blue() - target.blue()) <= 30):
+                        count += 1
+            return count
+
+        before = accent_pixels()
+        panel.set_selected('1')
+        self.app.processEvents()
+        selected = accent_pixels()
+        self.assertGreater(selected, before + 40)
+        panel.set_selected('')
+        self.app.processEvents()
+        self.assertEqual(accent_pixels(), before)
+        panel.close()
+
+    def test_selected_footprint_recolors_real_pad_and_keeps_hole_dark(self):
+        panel = MergedSvgPanel('footprint')
+        self.addCleanup(panel.deleteLater)
+        panel.resize(300, 240)
+        panel.show()
+        self.assertTrue(panel.set_document(VectorPreview(FOOTPRINT_SVG, 'FP', 2)))
+        self.app.processEvents()
+
+        def sample(point):
+            image = panel.grab().toImage()
+            ratio = image.devicePixelRatio()
+            return image.pixelColor(round(point.x() * ratio), round(point.y() * ratio))
+
+        center = panel.hotspot_center('1')
+        second = panel.hotspot_center('2')
+        accent = QColor(theme_manager().tokens['accent'])
+        panel.set_selected('1')
+        self.app.processEvents()
+        selected_color = sample(center)
+        self.assertLess(abs(selected_color.red() - accent.red()), 20)
+        self.assertLess(abs(selected_color.green() - accent.green()), 20)
+        self.assertLess(abs(selected_color.blue() - accent.blue()), 20)
+        other_color = sample(second)
+        self.assertGreater(other_color.red(), 180)
+        self.assertLess(other_color.green(), 80)
+        self.assertLess(other_color.blue(), 80)
+        panel.set_selected('')
+        self.app.processEvents()
+        restored = sample(center)
+        self.assertGreater(restored.red(), 180)
+        self.assertLess(restored.green(), 80)
+        self.assertLess(restored.blue(), 80)
+        panel.close()
+
+        hole_panel = MergedSvgPanel('footprint')
+        self.addCleanup(hole_panel.deleteLater)
+        hole_panel.resize(300, 240)
+        hole_panel.show()
+        self.assertTrue(hole_panel.set_document(VectorPreview(TH_FOOTPRINT_SVG, 'TH', 2)))
+        hole_panel.set_selected('1')
+        self.app.processEvents()
+        image = hole_panel.grab().toImage()
+        ratio = image.devicePixelRatio()
+        hole = hole_panel.hotspot_center('1')
+        hole_color = image.pixelColor(round(hole.x() * ratio), round(hole.y() * ratio))
+        self.assertLess(hole_color.red(), 70)
+        self.assertLess(hole_color.green(), 70)
+        self.assertLess(hole_color.blue(), 70)
+        scale = hole_panel.hotspot_rect('1').width() / 16.4
+        ring = hole + QPointF(5.0 * scale, 0.0)
+        ring_color = image.pixelColor(round(ring.x() * ratio), round(ring.y() * ratio))
+        self.assertLess(abs(ring_color.red() - accent.red()), 20)
+        self.assertLess(abs(ring_color.green() - accent.green()), 20)
+        self.assertLess(abs(ring_color.blue() - accent.blue()), 20)
+        hole_panel.close()
+
+    def test_selected_color_uses_theme_accent_and_follows_changes(self):
+        panel = MergedSvgPanel('footprint')
+        self.addCleanup(panel.deleteLater)
+        panel.resize(300, 240)
+        panel.show()
+        self.assertTrue(panel.set_document(VectorPreview(FOOTPRINT_SVG, 'FP', 2)))
+        center = panel.hotspot_center('1')
+        panel.set_selected('1')
+        self.app.processEvents()
+
+        def center_color():
+            image = panel.grab().toImage()
+            ratio = image.devicePixelRatio()
+            return image.pixelColor(round(center.x() * ratio), round(center.y() * ratio))
+
+        for accent, mode in (('#c026d3', 'light'), ('#10b981', 'dark')):
+            theme_manager().apply(Preferences(theme_mode=mode, accent_color=accent))
+            self.app.processEvents()
+            sample = center_color()
+            expected = QColor(accent)
+            self.assertLess(abs(sample.red() - expected.red()), 20)
+            self.assertLess(abs(sample.green() - expected.green()), 20)
+            self.assertLess(abs(sample.blue() - expected.blue()), 20)
         panel.close()
 
     def test_dialog_is_non_modal_not_topmost_and_links_pin_clicks(self):

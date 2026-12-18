@@ -1,11 +1,12 @@
 """Read-only merged symbol / footprint / 3D view with cross-linked pin selection."""
 from __future__ import annotations
 
+import copy
 import json
 import math
 import re
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from xml.etree import ElementTree as ET
 
 from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt, QThread, QTimer, Signal
@@ -34,6 +35,9 @@ SYMBOL_BACKGROUND = '#ffffff'
 FOOTPRINT_BACKGROUND = '#000000'
 _GEOMETRY_MARGIN = 0.2
 _MAX_PIN_LABEL = 24
+SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
+ET.register_namespace('', SVG_NAMESPACE)
+ET.register_namespace('xlink', 'http://www.w3.org/1999/xlink')
 
 
 def _local(tag):
@@ -67,87 +71,114 @@ def _view_box(root):
     return QRectF(0, 0, 100, 100)
 
 
-def _prepare_footprint_svg(svg_bytes):
-    """Inline official layer CSS so QtSvg can paint the LCSC footprint colors."""
-    try:
-        text = svg_bytes.decode('utf-8')
-    except UnicodeDecodeError:
-        return svg_bytes
-    rules = {}
+def _parse_declarations(text):
+    props = []
+    for declaration in str(text).split(';'):
+        if ':' not in declaration:
+            continue
+        key, value = declaration.split(':', 1)
+        key, value = key.strip().lower(), value.strip()
+        if key and value:
+            props.append((key, value))
+    return props
 
-    def collect_style(match):
-        body = match.group(1)
-        for rule in re.finditer(
-                r'\*\s*\[\s*layerid\s*=\s*["\']([^"\']+)["\']\s*\]\s*\{([^}]*)\}',
-                body):
-            props = []
-            for declaration in rule.group(2).split(';'):
-                if ':' not in declaration:
+
+def _extract_styles(root):
+    layer_rules, pad_rules = {}, {}
+    hole_circle, hole_polyline = None, None
+    for parent in list(root.iter()):
+        for child in list(parent):
+            if _local(child.tag).lower() != 'style':
+                continue
+            body = ''.join(child.itertext())
+            parent.remove(child)
+            for match in re.finditer(
+                    r'\*\s*\[\s*layerid\s*=\s*["\']([^"\']+)["\']\s*\]\s*\{([^}]*)\}',
+                    body):
+                props = [(key, value) for key, value in _parse_declarations(match.group(2))
+                         if key in ('stroke', 'fill', 'stroke-opacity', 'fill-opacity',
+                                    'stroke-width', 'stroke-dasharray')]
+                if props:
+                    layer_rules.setdefault(match.group(1), []).extend(props)
+            for match in re.finditer(
+                    r'g\s*\[\s*c_partid\s*=\s*["\']part_pad["\']\s*\]\s*'
+                    r'\[\s*layerid\s*=\s*["\']([^"\']+)["\']\s*\]\s*'
+                    r'(ellipse|polygon|polyline|circle)\s*'
+                    r'(?::\s*not\s*\(\s*\[\s*c_padid\s*\]\s*\))?\s*\{([^}]*)\}',
+                    body):
+                props = [(key, value) for key, value in _parse_declarations(match.group(3))
+                         if key in ('fill', 'stroke', 'fill-opacity', 'stroke-opacity', 'stroke-width')]
+                if props:
+                    pad_rules.setdefault((match.group(1), match.group(2).lower()), []).extend(props)
+            for match in re.finditer(
+                    r'(circle|polyline)\s*\[\s*c_padhole\s*\]\s*\{([^}]*)\}', body):
+                declarations = dict(_parse_declarations(match.group(2)))
+                if match.group(1) == 'circle' and 'fill' in declarations:
+                    hole_circle = declarations['fill']
+                if match.group(1) == 'polyline' and 'stroke' in declarations:
+                    hole_polyline = declarations['stroke']
+    return layer_rules, pad_rules, hole_circle, hole_polyline
+
+
+def _sanitize_geometry(root):
+    for parent in list(root.iter()):
+        for child in list(parent):
+            tag = _local(child.tag).lower()
+            invalid = False
+            if tag == 'ellipse':
+                attributes = ('rx', 'ry')
+            elif tag == 'circle':
+                attributes = ('r',)
+            elif tag in ('rect', 'image', 'use'):
+                attributes = ('width', 'height')
+            else:
+                continue
+            for attribute in attributes:
+                value = child.get(attribute)
+                if value is None:
                     continue
-                key, value = declaration.split(':', 1)
-                key, value = key.strip(), value.strip()
-                if key in ('stroke', 'fill', 'stroke-opacity', 'fill-opacity',
-                           'stroke-width', 'stroke-dasharray'):
-                    props.append((key, value))
-            if props:
-                rules.setdefault(rule.group(1), []).extend(props)
-        return ''
+                try:
+                    if float(value) < 0:
+                        invalid = True
+                        break
+                except ValueError:
+                    invalid = True
+                    break
+            if invalid:
+                parent.remove(child)
 
-    text = re.sub(r'<style\b[^>]*>(.*?)</style\s*>', collect_style, text, flags=re.S | re.I)
 
-    def drop_invalid_geometry(match):
-        tag = match.group(0)
-        if tag.startswith('</') or tag.startswith('<svg') or tag.startswith('<?'):
-            return tag
-        name = re.match(r'<\s*([A-Za-z][\w:-]*)', tag)
-        if not name:
-            return tag
-        element = name.group(1).lower()
-        if element in ('ellipse', 'circle'):
-            for attribute in ('rx', 'ry', 'r'):
-                value = re.search(r'\b' + attribute + r'\s*=\s*"([^"]*)"', tag)
-                if value is not None:
-                    try:
-                        if float(value.group(1)) < 0:
-                            return ''
-                    except ValueError:
-                        return ''
-        if element in ('rect', 'image', 'use'):
-            for attribute in ('width', 'height'):
-                value = re.search(r'\b' + attribute + r'\s*=\s*"([^"]*)"', tag)
-                if value is not None:
-                    try:
-                        if float(value.group(1)) < 0:
-                            return ''
-                    except ValueError:
-                        return ''
-        return tag
+def _style_tree(root, kind):
+    layer_rules, pad_rules, hole_circle, hole_polyline = _extract_styles(root)
+    _sanitize_geometry(root)
+    if kind != 'footprint':
+        return
 
-    text = re.sub(r'<[^>]+>', drop_invalid_geometry, text)
-    if not rules:
-        return text.encode('utf-8')
+    def visit(node, pad_layer=None):
+        tag = _local(node.tag).lower()
+        layer = node.get('layerid')
+        node_pad_layer = pad_layer
+        if node.get('c_partid') == 'part_pad' and layer:
+            node_pad_layer = layer
+        if layer is not None and layer in layer_rules:
+            for key, value in layer_rules[layer]:
+                if node.get(key) is None:
+                    node.set(key, value)
+        if node_pad_layer is not None and node.get('c_padid') is None:
+            for key, value in pad_rules.get((node_pad_layer, tag), ()):
+                node.set(key, value)
+        if tag == 'circle' and node.get('c_padhole') is not None and hole_circle:
+            node.set('fill', hole_circle)
+        if tag == 'polyline' and node.get('c_padhole') is not None and hole_polyline:
+            node.set('stroke', hole_polyline)
+        for child in list(node):
+            visit(child, node_pad_layer)
 
-    def add_attributes(match):
-        tag = match.group(0)
-        if tag.startswith('</'):
-            return tag
-        layer = re.search(r'\blayerid\s*=\s*"([^"]+)"', tag)
-        if not layer or layer.group(1) not in rules:
-            return tag
-        existing = set(re.findall(r'\b([\w:-]+)\s*=', tag[:tag.find('>')]))
-        additions = []
-        for key, value in rules[layer.group(1)]:
-            if key not in existing:
-                additions.append(f'{key}="{value}"')
-                existing.add(key)
-        if not additions:
-            return tag
-        if tag.endswith('/>'):
-            return tag[:-2] + ' ' + ' '.join(additions) + '/>'
-        return tag[:-1] + ' ' + ' '.join(additions) + '>'
+    visit(root)
 
-    text = re.sub(r'<[^>]+>', add_attributes, text)
-    return text.encode('utf-8')
+
+def _svg_bytes(root):
+    return ET.tostring(root, encoding='utf-8', xml_declaration=False)
 
 
 @dataclass(frozen=True)
@@ -155,6 +186,7 @@ class SvgHotspot:
     number: str
     bounds: QRectF
     name: str = ''
+    element_id: str = ''
 
 
 @dataclass(frozen=True)
@@ -163,6 +195,7 @@ class SvgScene:
     viewbox: QRectF
     hotspots: dict[str, SvgHotspot]
     order: tuple[str, ...] = ()
+    root: object = field(default=None, repr=False)
 
     def name(self, number):
         item = self.hotspots.get(str(number))
@@ -196,25 +229,32 @@ def _fallback_bounds(node, viewbox):
     return QRectF(cx - size, cy - size, size * 2, size * 2)
 
 
+def _element_id(node, prefix, index):
+    identity = node.get('id')
+    if not identity:
+        identity = f'__lcsc_{prefix}_{index}'
+        node.set('id', identity)
+    return identity
+
+
 def prepare_svg(svg_bytes, kind):
     """Build a QtSvg renderer and pin/pad hotspots from an official SVG."""
     if isinstance(svg_bytes, str):
         svg_bytes = svg_bytes.encode('utf-8')
     if not isinstance(svg_bytes, (bytes, bytearray)) or not bytes(svg_bytes).strip():
         raise ValueError('empty SVG')
-    raw = bytes(svg_bytes)
-    root = ET.fromstring(raw)
+    root = ET.fromstring(bytes(svg_bytes))
     if _local(root.tag) != 'svg':
         raise ValueError('document is not SVG')
     viewbox = _view_box(root)
-    render_bytes = _prepare_footprint_svg(raw) if kind == 'footprint' else raw
-    renderer = QSvgRenderer(QByteArray(render_bytes))
+    _style_tree(root, kind)
+    renderer = QSvgRenderer(QByteArray(_svg_bytes(root)))
     if not renderer.isValid():
         raise ValueError('SVG renderer is invalid')
     hotspots = {}
     order = []
     if kind == 'symbol':
-        for node in root.iter():
+        for index, node in enumerate(root.iter()):
             if node.get('c_partid') != 'part_pin':
                 continue
             texts = _pin_texts(node)
@@ -226,17 +266,17 @@ def prepare_svg(svg_bytes, kind):
             name = texts[0] if texts and texts[0] != number else ''
             if name == number:
                 name = ''
-            element_id = node.get('id') or ''
-            bounds = renderer.boundsOnElement(element_id) if element_id else QRectF()
+            element_id = _element_id(node, 'pin', index)
+            bounds = renderer.boundsOnElement(element_id)
             if not _valid_bounds(bounds, viewbox):
                 bounds = _fallback_bounds(node, viewbox)
             if bounds.isEmpty():
                 continue
             if number not in hotspots:
                 order.append(number)
-            hotspots[number] = SvgHotspot(number, bounds, name)
+            hotspots[number] = SvgHotspot(number, bounds, name, element_id)
     else:
-        for node in root.iter():
+        for index, node in enumerate(root.iter()):
             if node.get('c_partid') != 'part_pad':
                 continue
             number = str(node.get('number') or '').strip()
@@ -258,16 +298,107 @@ def prepare_svg(svg_bytes, kind):
                 box_w = 2 * (half_w * cos_a + half_h * sin_a)
                 box_h = 2 * (half_w * sin_a + half_h * cos_a)
                 bounds = QRectF(cx - box_w / 2, cy - box_h / 2, box_w, box_h)
+            element_id = _element_id(node, 'pad', index)
             if not _valid_bounds(bounds, viewbox):
-                element_id = node.get('id') or ''
-                candidate = renderer.boundsOnElement(element_id) if element_id else QRectF()
+                candidate = renderer.boundsOnElement(element_id)
                 bounds = candidate if _valid_bounds(candidate, viewbox) else QRectF()
             if bounds.isEmpty():
                 continue
             if number not in hotspots:
                 order.append(number)
-            hotspots[number] = SvgHotspot(number, bounds, '')
-    return SvgScene(renderer, viewbox, hotspots, tuple(order))
+            hotspots[number] = SvgHotspot(number, bounds, '', element_id)
+    return SvgScene(renderer, viewbox, hotspots, tuple(order), root)
+
+
+def _find_element(root, element_id):
+    for node in root.iter():
+        if node.get('id') == element_id:
+            return node
+    return None
+
+
+def _highlight_pin(node, color):
+    for element in node.iter():
+        if element is node:
+            continue
+        if element.get('display') == 'none' or element.get('visibility') == 'hidden':
+            continue
+        tag = _local(element.tag).lower()
+        if tag == 'text':
+            element.set('fill', color)
+            element.set('fill-opacity', '1')
+            continue
+        if tag not in ('path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline', 'line'):
+            continue
+        fill, stroke = element.get('fill'), element.get('stroke')
+        if fill is not None and fill.lower() != 'none':
+            element.set('fill', color)
+            element.set('fill-opacity', '1')
+        if stroke is not None and stroke.lower() != 'none':
+            element.set('stroke', color)
+            element.set('stroke-opacity', '1')
+        if fill is None and stroke is None:
+            if tag in ('circle', 'rect', 'ellipse', 'polygon'):
+                element.set('fill', color)
+                element.set('fill-opacity', '1')
+            else:
+                element.set('stroke', color)
+                element.set('stroke-opacity', '1')
+
+
+def _highlight_pad(node, color):
+    children = [child for child in node if _local(child.tag).lower()
+                in ('path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline', 'line')
+                and child.get('c_padhole') is None]
+    own = [child for child in children if child.get('layerid') is None]
+    if not own:
+        layer = node.get('layerid')
+        own = [child for child in children if layer is not None and child.get('layerid') == layer]
+    if not own:
+        own = children
+    for element in own:
+        tag = _local(element.tag).lower()
+        if tag in ('ellipse', 'circle', 'rect', 'polygon'):
+            element.set('fill', color)
+            element.set('fill-opacity', '1')
+            if 'stroke' in element.attrib and element.get('stroke', '').lower() != 'none':
+                element.set('stroke', color)
+                element.set('stroke-opacity', '1')
+        else:
+            stroke = element.get('stroke')
+            if stroke is None or stroke.lower() != 'none':
+                element.set('stroke', color)
+                element.set('stroke-opacity', '1')
+            fill = element.get('fill')
+            if fill is not None and fill.lower() != 'none':
+                element.set('fill', color)
+                element.set('fill-opacity', '1')
+    for element in node.iter():
+        if element is node or element.get('c_padhole') is None:
+            continue
+        element.set('fill-opacity', '1')
+        element.set('stroke-opacity', '1')
+
+
+def selection_renderer(scene, kind, number, color):
+    """Clone the styled SVG and recolor the real pin/pad element for selection."""
+    if scene is None or scene.root is None:
+        return None
+    hotspot = scene.hotspots.get(str(number))
+    if hotspot is None or not hotspot.element_id:
+        return None
+    parsed = QColor(str(color or ''))
+    color = parsed.name() if parsed.isValid() else '#087af5'
+    root = copy.deepcopy(scene.root)
+    target = _find_element(root, hotspot.element_id)
+    if target is None:
+        return None
+    if kind == 'footprint':
+        _highlight_pad(target, color)
+    else:
+        _highlight_pin(target, color)
+    renderer = QSvgRenderer(QByteArray(_svg_bytes(root)))
+    return renderer if renderer.isValid() else None
 
 
 class MergedSvgPanel(QWidget):
@@ -283,6 +414,9 @@ class MergedSvgPanel(QWidget):
         self.message = ''
         self.selected_number = ''
         self.hovered_number = ''
+        self._selected_renderer = None
+        self._selected_renderer_for = ''
+        self._selected_renderer_color = ''
         self.zoom = 1.0
         self.pan = QPointF(0.0, 0.0)
         self._press = None
@@ -296,12 +430,16 @@ class MergedSvgPanel(QWidget):
         theme_manager().changed.connect(self._theme_changed)
 
     def _theme_changed(self):
+        self._refresh_selection_renderer()
         self.update()
 
     def set_document(self, document, error=''):
         self.document = document if isinstance(document, VectorPreview) else None
         self.selected_number = ''
         self.hovered_number = ''
+        self._selected_renderer = None
+        self._selected_renderer_for = ''
+        self._selected_renderer_color = ''
         self.zoom = 1.0
         self.pan = QPointF(0.0, 0.0)
         self.message = ''
@@ -328,6 +466,9 @@ class MergedSvgPanel(QWidget):
         self.scene = None
         self.selected_number = ''
         self.hovered_number = ''
+        self._selected_renderer = None
+        self._selected_renderer_for = ''
+        self._selected_renderer_color = ''
         self.message = message
         self.update()
 
@@ -337,7 +478,33 @@ class MergedSvgPanel(QWidget):
             value = ''
         if value != self.selected_number:
             self.selected_number = value
+            self._refresh_selection_renderer()
             self.update()
+
+    def _refresh_selection_renderer(self):
+        color = str(theme_manager().tokens.get('accent') or '#087af5')
+        parsed = QColor(color)
+        color = parsed.name() if parsed.isValid() else '#087af5'
+        if not self.selected_number or self.scene is None:
+            self._selected_renderer = None
+            self._selected_renderer_for = ''
+            self._selected_renderer_color = ''
+            return
+        if (self.selected_number == self._selected_renderer_for
+                and color == self._selected_renderer_color):
+            return
+        self._selected_renderer = None
+        self._selected_renderer_for = ''
+        self._selected_renderer_color = ''
+        try:
+            renderer = selection_renderer(self.scene, self.kind, self.selected_number, color)
+        except (ValueError, ET.ParseError) as exc:
+            record_error(exc, 'merged_view.selection_style_failed', viewer=self.kind)
+            return
+        if renderer is not None:
+            self._selected_renderer = renderer
+            self._selected_renderer_for = self.selected_number
+            self._selected_renderer_color = color
 
     def reset_view(self):
         self.zoom = 1.0
@@ -459,8 +626,8 @@ class MergedSvgPanel(QWidget):
             scale, tx, ty = transform
             point = event.position()
             base_scale = scale / self.zoom
-            svg_x = (point.x() - tx) / scale + self.scene.viewbox.x()
-            svg_y = (point.y() - ty) / scale + self.scene.viewbox.y()
+            svg_x = (point.x() - tx) / scale
+            svg_y = (point.y() - ty) / scale
             new_scale = base_scale * new_zoom
             self.pan = QPointF(
                 point.x() - self.width() / 2 - (svg_x - self.scene.viewbox.center().x()) * new_scale,
@@ -495,24 +662,8 @@ class MergedSvgPanel(QWidget):
                                 ty + self.scene.viewbox.y() * scale,
                                 self.scene.viewbox.width() * scale,
                                 self.scene.viewbox.height() * scale)
-                self.scene.renderer.render(painter, target)
-            if self.hovered_number and self.hovered_number != self.selected_number:
-                rect = self.hotspot_rect(self.hovered_number).adjusted(-2, -2, 2, 2)
-                color = QColor(tokens['accent'])
-                color.setAlpha(150)
-                painter.setBrush(Qt.NoBrush)
-                painter.setPen(QPen(color, 1.5))
-                painter.drawRoundedRect(rect, 4, 4)
-            if self.selected_number:
-                rect = self.hotspot_rect(self.selected_number).adjusted(-3, -3, 3, 3)
-                color = QColor(tokens['accent'])
-                fill = QColor(color)
-                fill.setAlpha(72)
-                painter.setBrush(fill)
-                painter.setPen(QPen(color, 2.2))
-                painter.drawRoundedRect(rect, 4, 4)
-                if self.kind == 'footprint':
-                    self._paint_badge(painter, rect, self.selected_number, tokens)
+                active = self._selected_renderer or self.scene.renderer
+                active.render(painter, target)
         else:
             dark = self.background.lower() == FOOTPRINT_BACKGROUND
             color = QColor('#94a3b8' if dark else tokens['muted'])
@@ -528,21 +679,6 @@ class MergedSvgPanel(QWidget):
         painter.drawPath(clip)
         painter.end()
 
-    def _paint_badge(self, painter, rect, number, tokens):
-        font = painter.font()
-        font.setPixelSize(10)
-        font.setBold(True)
-        painter.setFont(font)
-        metrics = painter.fontMetrics()
-        width = min(max(20, metrics.horizontalAdvance(number) + 10), 92)
-        badge = QRectF(rect.right() - width + 4, rect.top() - 17, width, 16)
-        badge.moveLeft(min(max(4.0, badge.left()), max(4.0, self.width() - width - 4)))
-        badge.moveTop(min(max(4.0, badge.top()), max(4.0, self.height() - 20)))
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(tokens['accent']))
-        painter.drawRoundedRect(badge, 4, 4)
-        painter.setPen(QPen(QColor(tokens['on_accent'])))
-        painter.drawText(badge, int(Qt.AlignCenter), metrics.elidedText(number, Qt.ElideRight, int(width - 8)))
 
 
 class MergedViewerPage(WebViewPage):
