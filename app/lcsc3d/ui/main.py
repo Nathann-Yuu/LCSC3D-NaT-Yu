@@ -60,7 +60,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.13.7'
+VERSION = '2.13.8'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -1124,12 +1124,15 @@ class MainWindow(FramelessMainWindow):
         style_row.setContentsMargins(0, 0, 0, 0)
         style_row.addWidget(label(ui_text('符号风格'), 'muted'))
         self.symbol_style_box = QComboBox()
+        self.symbol_style_box.setObjectName('symbolStyleCombo')
+        self.symbol_style_box.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.symbol_style_box.setAccessibleName(ui_text('符号风格'))
         self.symbol_style_box.setToolTip(ui_text('统一符号外观，应用于预览和 SchLib 导出；保留图形结构与引脚信息'))
         for title, value in SYMBOL_STYLES:
             self.symbol_style_box.addItem(ui_text(title), value)
         self.symbol_style_box.currentIndexChanged.connect(self.symbol_style_changed)
         style_row.addWidget(self.symbol_style_box)
+        style_row.addStretch(1)
         self.symbol_style_row.setVisible(self.preview_mode == 'symbol')
         options_layout.addWidget(self.symbol_style_row, 0, Qt.AlignVCenter)
         self.kicad_style_hint = label(ui_text('KiCad 风格 · 主体背景填充'), 'muted')

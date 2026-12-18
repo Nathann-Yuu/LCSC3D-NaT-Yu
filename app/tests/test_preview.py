@@ -17,7 +17,7 @@ from lcsc3d.services.backend import DownloadError
 from PySide6.QtCore import QEvent, QObject, Qt, QPoint, QPointF
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QSizePolicy
 from qt_wait import wait_until
 from test_library_preview import fixture
 from lcsc3d.services.updater import Release
@@ -267,6 +267,11 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
         with patch('lcsc3d.ui.main.NetworkApi', return_value=api) as network:
             self.window.preview_mode_buttons['symbol'].click()
             self.wait_for_library()
+            self.assertEqual(self.window.symbol_style_box.sizePolicy().horizontalPolicy(),
+                             QSizePolicy.Fixed)
+            self.assertLessEqual(self.window.symbol_style_box.width(), 150)
+            self.assertLess(self.window.symbol_style_box.width(),
+                            self.window.symbol_style_row.width() * 0.5)
             original = self.window.symbol_view.document
             geometry = "Array.from(document.querySelectorAll('g[c_partid=part_pin]'), e => [e.id,e.getAttribute('c_spicepin'),e.getAttribute('c_elec')])"
             pins = self.evaluate(self.window.symbol_view, geometry)

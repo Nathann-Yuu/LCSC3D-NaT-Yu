@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import Qt, QEvent, QPoint, QPointF, QObject
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest, QSignalSpy
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QSizePolicy
 from lcsc3d.core.app_settings import Preferences
 from lcsc3d.ui.app_theme import theme_manager
 from lcsc3d.core.app_paths import data_directory
@@ -144,6 +144,12 @@ class MaterialUiTests(unittest.TestCase):
         for removed in ('new_cart_button', 'rename_cart_button', 'new_group_button',
                         'move_group_button', 'manage_group_button'):
             self.assertFalse(hasattr(cart, removed))
+        store.tabs.setCurrentIndex(3)
+        self.app.processEvents()
+        self.assertEqual(orders.filter.objectName(), 'orderStatusFilter')
+        self.assertEqual(orders.filter.sizePolicy().horizontalPolicy(), QSizePolicy.Fixed)
+        self.assertLessEqual(orders.filter.width(), 150)
+        self.assertLess(orders.filter.width(), orders.keyword.width())
         w.open_messages()
         self.app.processEvents()
         page = w.messages_page

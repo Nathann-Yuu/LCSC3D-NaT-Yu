@@ -133,7 +133,7 @@ Run the single-file `LC-Lib.Conversion.Tools.exe` directly, or extract `LC-Lib.C
 
 ### Five previews and merged view
 
-- **Symbol / footprint**: official SVG previews with zoom, pan and fit to window; for Altium Designer targets you can switch between JLCEDA / AD symbol styles and multi-unit symbols. Preview mode buttons are ordered Symbol / Footprint / 3D model / Product photos / Datasheet.
+- **Symbol / footprint**: official SVG previews with zoom, pan and fit to window; for Altium Designer targets you can switch between JLCEDA / AD symbol styles and multi-unit symbols; the symbol style selector uses a compact fixed width instead of stretching across the preview header. Preview mode buttons are ordered Symbol / Footprint / 3D model / Product photos / Datasheet.
 - **3D model**: WebGL rendering of LCSC EDA library models with drag-to-rotate, wheel zoom, right-drag pan and fit to window.
 - **Product photos**: official storefront original images with smooth scaling; previous / next, wheel zoom, Ctrl+wheel switching and drag-to-pan; the current frame stays visible until the next image loads.
 - **PDF datasheet**: in-app QtPdf preview with paging, zoom, fit-to-width and save; after zooming beyond the viewport, hold Space for hand-drag panning; datasheets resolve the official item page through the EDA part id first, falling back to the official LCSC International product page's datasheet link when the domestic page is gated.

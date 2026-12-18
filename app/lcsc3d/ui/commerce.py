@@ -451,8 +451,8 @@ class OrdersPanel(QWidget):
         self.keyword.returnPressed.connect(lambda: self.read_requested.emit(1))
         tools.addWidget(self.keyword, 1)
         self.filter = QComboBox()
-        self.filter.setObjectName('storeSelector')
-        self.filter.setMinimumWidth(170)
+        self.filter.setObjectName('orderStatusFilter')
+        self.filter.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         for label, value in (('全部订单', ''), ('待付款', 'wait'), ('待审核', 'wait_audit'), ('待发货', 'notSend'), ('已发货', 'already_send'), ('已取消', 'canceled')):
             self.filter.addItem(tr(label), value)
         self.filter.currentIndexChanged.connect(lambda: self.read_requested.emit(1))
