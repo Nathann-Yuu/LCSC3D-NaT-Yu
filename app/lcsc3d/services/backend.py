@@ -309,7 +309,14 @@ class NetworkApi:
         self.check_cancelled()
         from lcsc3d.services.store import StoreClient
         from lcsc3d.services.network_retry import retry_call
-        page = retry_call(lambda: StoreClient().search_results_page(part, 1, self.cancelled),
+        client = StoreClient()
+        if hasattr(client, 'session'):
+            try:
+                from lcsc3d.services.store_session import SessionVault
+                SessionVault().load_into(client)
+            except Exception as exc:
+                log_event('DEBUG', 'component.domestic_session_unavailable', reason=type(exc).__name__)
+        page = retry_call(lambda: client.search_results_page(part, 1, self.cancelled),
                           self.cancelled, stage='storefront_domestic_metadata',
                           event='component.storefront_domestic_metadata_retry',
                           fields={'part': safe_part(part)})
@@ -799,6 +806,12 @@ def get_component_metadata(part: str, api: NetworkApi) -> dict:
                         price = domestic['price']
                         price_symbol = '¥'
                         domestic_price = True
+        if not domestic_price:
+            listed_price = commerce_value(szlcsc, 'price')
+            if listed_price is not None:
+                price = listed_price
+                price_symbol = '¥'
+                domestic_price = True
     stock_number = numeric(stock)
     needs_fallback = price is None or stock is None or (stock_number is not None and stock_number <= 0)
     if needs_fallback:

@@ -118,7 +118,7 @@ Run the single-file `LC-Lib.Conversion.Tools.exe` directly, or extract `LC-Lib.C
 
 ### Parts and download list
 
-- Enter C-numbers or import parts from the storefront, with automatic titles, brands, stock and reference prices; the Chinese UI prefers mainland CNY prices (`¥`) while English uses LCSC International USD prices (`US$`); newline, space and comma separators are accepted, and repeated loads append without duplicates.
+- Enter C-numbers or import parts from the storefront, with automatic titles, brands, stock and reference prices; the Chinese UI prefers mainland CNY prices (`¥`, using the remembered sign-in session first and then mainland CNY reference prices from LCSC EDA component data) while English uses LCSC International USD prices (`US$`); newline, space and comma separators are accepted, and repeated loads append without duplicates.
 - Check/invert selection, delete checked parts, preview, cancel and batch-download; deleting a list entry does not remove downloaded files.
 - The default export folder is the `LCSC3D\downloads` folder next to the portable EXE, and can be changed in the UI.
 
@@ -135,8 +135,8 @@ Run the single-file `LC-Lib.Conversion.Tools.exe` directly, or extract `LC-Lib.C
 
 - **3D model**: WebGL rendering of LCSC EDA library models with drag-to-rotate, wheel zoom, right-drag pan and fit to window.
 - **Symbol / footprint**: official SVG previews with zoom, pan and fit to window; for Altium Designer targets you can switch between JLCEDA / AD symbol styles and multi-unit symbols.
-- **Product photos**: previous / next, wheel zoom, Ctrl+wheel switching and drag-to-pan; the current frame stays visible until the next image loads.
-- **PDF datasheet**: in-app QtPdf preview with paging, zoom, fit-to-width and save; after zooming beyond the viewport, hold Space for hand-drag panning; datasheets resolve the official item page through the EDA part id first, unaffected by storefront search re-authentication.
+- **Product photos**: official storefront original images with smooth scaling; previous / next, wheel zoom, Ctrl+wheel switching and drag-to-pan; the current frame stays visible until the next image loads.
+- **PDF datasheet**: in-app QtPdf preview with paging, zoom, fit-to-width and save; after zooming beyond the viewport, hold Space for hand-drag panning; datasheets resolve the official item page through the EDA part id first, falling back to the official LCSC International product page's datasheet link when the domestic page is gated.
 - 3D and symbol/footprint previews render through the system Microsoft Edge WebView2 runtime; product parameters use aligned two-column tables and storefront tables show hover image/text summaries.
 
 ### Checks and datasheet review

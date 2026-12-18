@@ -38,6 +38,11 @@ def page(record):
         {'props': {'pageProps': {'webData': {'productRecord': record}}}}) + '</script>').encode()
 
 
+def lcsc_page(record):
+    return ('<script id="__NEXT_DATA__" type="application/json">' + json.dumps(
+        {'props': {'pageProps': {'webData': record}}}) + '</script>').encode()
+
+
 class PDFTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -263,6 +268,48 @@ class PDFTests(unittest.TestCase):
             product = client.datasheet_product('C730183')
         request.assert_called_once()
         self.assertEqual(product['datasheets'], ['https://atta.szlcsc.com/upload/public/pdf/source/a.pdf'])
+
+    def test_official_pdf_accepts_small_trailing_bytes_after_eof(self):
+        data = pdf_bytes()
+        validate_pdf(data + b'\xff')
+        with self.assertRaises(backend.DownloadError):
+            validate_pdf(data[:-10])
+
+    def test_domestic_waf_page_falls_back_to_official_lcsc_international_datasheet(self):
+        client = StoreClient()
+        waf_page = b'<textarea id="renderData" style="display:none">{"l1":"var arg1=\'x\'"}</textarea><meta name="aliyun_waf_aa" content="1">'
+        link = 'https://datasheet.lcsc.com/datasheet/pdf/a.pdf?productCode=C128401'
+        international = lcsc_page({'productCode': 'C128401', 'productModel': 'TPS25200DRVR',
+                                   'brandNameEn': 'TI', 'encapStandard': 'WSON-6', 'pdfUrl': link})
+
+        class FakeSession:
+            def request(self, url, **kwargs):
+                return international, url
+
+        with patch.object(client, '_cad_product_identity', return_value='139686'), \
+                patch.object(client.session, 'request', return_value=(waf_page, 'https://item.szlcsc.com/139686.html')), \
+                patch('lcsc3d.services.store.MemorySession', FakeSession):
+            product = client.datasheet_product('C128401')
+        self.assertEqual(product['datasheets'], [link])
+        self.assertEqual((product['title'], product['fallback_source']), ('TPS25200DRVR', 'lcsc_international'))
+
+    def test_rejected_search_without_identity_also_uses_official_international_datasheet(self):
+        from lcsc3d.services.store import _SearchAuthRequired
+        client = StoreClient()
+        link = 'https://datasheet.lcsc.com/datasheet/pdf/b.pdf?productCode=C964146'
+        international = lcsc_page({'productCode': 'C964146', 'productModel': 'STM32H743VIH6',
+                                   'brandNameEn': 'ST', 'encapStandard': 'TFBGA-100', 'pdfUrl': link})
+
+        class FakeSession:
+            def request(self, url, **kwargs):
+                return international, url
+
+        with patch.object(client, '_cad_product_identity', return_value=''), \
+                patch.object(client, 'search_page', side_effect=_SearchAuthRequired('rejected')), \
+                patch('lcsc3d.services.store.MemorySession', FakeSession):
+            product = client.datasheet_product('C964146')
+        self.assertEqual(product['datasheets'], [link])
+        self.assertEqual(product['fallback_source'], 'lcsc_international')
 
     def test_official_multiple_links_are_deduplicated(self):
         data = {'productRecord': {'fileTypeVOList': [{'fileType':'pdf_property', 'detailVOList':[

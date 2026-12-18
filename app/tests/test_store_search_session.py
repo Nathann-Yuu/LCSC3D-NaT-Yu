@@ -13,6 +13,7 @@ from lcsc3d.core.app_logging import close_logging, configure_logging
 from lcsc3d.services.catalog_filters import CATEGORY_PRODUCTS_URL, PARAMETERS_URL, read_parameters
 from lcsc3d.services.store import (
     FAVORITES_API, PASSPORT, SEARCH_URL, STORE_SEARCH_URL, STOREFRONT, SessionExpired, StoreClient, StoreError,
+    catalog_products, original_image,
 )
 
 
@@ -178,6 +179,18 @@ class StoreSearchSessionTests(unittest.TestCase):
                           events[0]['count'], events[0]['pages'], events[0]['page_size']),
                          ('eda_catalog', 2, 12, 2, 2, 10))
         self.assertNotIn('PRIVATE_QUERY_MARKER', contents)
+
+    def test_catalog_middle_images_upgrade_to_source_and_keep_small_thumbnails(self):
+        middle = 'https://alimg.szlcsc.com/upload/public/product/middle/20230102/photo.jpg'
+        source = 'https://alimg.szlcsc.com/upload/public/product/source/20230102/photo.jpg'
+        self.assertEqual(original_image(middle), source)
+        self.assertEqual(original_image(middle.replace('middle', 'breviary')), source)
+        products = catalog_products({'success': True, 'code': 0, 'result': [{
+            'product_code': 'C128401', 'display_title': 'TPS25200DRVR',
+            'images': [middle], 'attributes': {'Supplier Part': 'C128401'}}]})
+        self.assertEqual(products[0]['images'], [source])
+        self.assertEqual(products[0]['thumbnails'], [middle])
+        self.assertEqual(products[0]['image'], source)
 
     def test_product_uses_eda_identity_for_official_original_photos_without_search(self):
         from lcsc3d.services.store import _SearchAuthRequired

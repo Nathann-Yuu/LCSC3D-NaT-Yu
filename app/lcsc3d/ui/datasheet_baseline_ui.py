@@ -277,8 +277,8 @@ class ReviewDiagram(QWidget):
 
         def paint_bga():
             body_rect(112, 38, 92, 66)
-            for row, cy in enumerate((51, 67, 83, 99)):
-                for col, cx in enumerate((125, 143, 161, 179)):
+            for row, cy in enumerate((47, 63, 79, 95)):
+                for col, cx in enumerate((131, 149, 167, 185)):
                     circle_pad(cx, cy, 4.2)
                     if row == 0 and col == 0:
                         painter.setPen(QPen(ink, 1.1))
@@ -286,12 +286,12 @@ class ReviewDiagram(QWidget):
                         painter.drawEllipse(QPointF(cx, cy), 6.3, 6.3)
             hdim(112, 204, 20, 'L', 11)
             vdim(98, 38, 104, 'W', 82)
-            vdim(210, 51, 67, 'e', 222)
-            vdim(240, 46.8, 103.2, 'Y', 254)
-            hdim(120.8, 183.2, 126, 'X', 138)
+            vdim(210, 47, 63, 'e', 222)
+            vdim(240, 42.8, 99.2, 'Y', 254)
+            hdim(126.8, 189.2, 122, 'X', 134)
             painter.setPen(QPen(accent, 1))
-            painter.drawLine(QPointF(210, 27), QPointF(184, 48))
-            text_center(218, 22, 'N', accent)
+            painter.drawLine(QPointF(212, 24), QPointF(189, 43))
+            text_center(220, 19, 'N', accent)
             side_view()
             circle_detail()
             separator()

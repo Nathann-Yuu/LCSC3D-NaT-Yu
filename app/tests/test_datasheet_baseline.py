@@ -573,6 +573,25 @@ class DialogAndUiTests(IsolatedCase):
                 self.assertEqual(dialog.diagram.package_type, expected)
                 self.assertIn(label, dialog.package_label.text())
 
+    def test_bga_diagram_pads_are_centered_inside_body_outline(self):
+        from lcsc3d.ui.datasheet_baseline_ui import ReviewDiagram
+        diagram = ReviewDiagram()
+        self.addCleanup(diagram.deleteLater)
+        diagram.set_package_type('bga')
+        diagram.resize(430, 168)
+        image = diagram.grab().toImage()
+        pads = []
+        for y in range(42, 101):
+            for x in range(115, 202):
+                color = image.pixelColor(x, y)
+                if color.blue() - color.red() > 30 and color.blue() > 120:
+                    pads.append((x, y))
+        self.assertTrue(pads)
+        min_x, max_x = min(p[0] for p in pads), max(p[0] for p in pads)
+        min_y, max_y = min(p[1] for p in pads), max(p[1] for p in pads)
+        self.assertLessEqual(abs((min_x - 112) - (204 - max_x)), 2)
+        self.assertLessEqual(abs((min_y - 38) - (104 - max_y)), 2)
+
     def test_explicit_extract_clears_stale_baseline_values_without_candidates(self):
         from lcsc3d.ui.datasheet_baseline_ui import DatasheetReviewDialog
         save_baseline(DatasheetBaseline.from_mapping({

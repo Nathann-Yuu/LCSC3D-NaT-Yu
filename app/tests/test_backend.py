@@ -126,6 +126,48 @@ class Tests(unittest.TestCase):
             self.assertEqual((info['price'], info['currency_symbol']), (0.0034, 'US$'))
             self.assertEqual(english.domestic_calls, 0)
 
+    def test_component_metadata_falls_back_to_cad_domestic_cny_price(self):
+        class DomesticApi(FakeApi):
+            def get_cad_data_of_component(self, part):
+                return {'title': 'TPS25200DRVR', 'dataStr': {'head': {'c_para': {'package': 'WSON-6'}}},
+                        'lcsc': {'id': 139686, 'stock': 22, 'price': 1.3918},
+                        'szlcsc': {'id': 139686, 'price': 8.23, 'stock': 3593}}
+
+            def get_domestic_metadata(self, part):
+                return {}
+
+        with patch('lcsc3d.services.backend.model_reference', return_value=None):
+            info = get_component_metadata('C128401', DomesticApi())
+            self.assertEqual((info['price'], info['currency_symbol']), (8.23, '¥'))
+            with patch('lcsc3d.services.backend.get_preferences',
+                       return_value=SimpleNamespace(language='en_US')):
+                english = get_component_metadata('C128401', DomesticApi())
+            self.assertEqual((english['price'], english['currency_symbol']), (1.3918, 'US$'))
+
+    def test_domestic_metadata_loads_saved_session_before_search(self):
+        calls = []
+
+        class FakeDomesticStore:
+            def __init__(self):
+                self.session = SimpleNamespace(cookies=[])
+
+            def search_results_page(self, part, page, cancelled):
+                calls.append(('search', part))
+                return {'items': [{'part': part, 'stock': 3593,
+                                   'price_tiers': [{'quantity': 1, 'price': '8.23'}]}]}
+
+        class FakeVault:
+            def load_into(self, client):
+                calls.append(('load', bool(client.session)))
+                return True
+
+        api = NetworkApi(threading.Event())
+        with patch('lcsc3d.services.store.StoreClient', FakeDomesticStore), \
+                patch('lcsc3d.services.store_session.SessionVault', FakeVault):
+            result = api.get_domestic_metadata('C128401')
+        self.assertEqual(result, {'stock': 3593, 'price': '8.23'})
+        self.assertEqual(calls, [('load', True), ('search', 'C128401')])
+
     def test_domestic_metadata_uses_mainland_item_price_and_retries_transient_failure(self):
         calls = []
 

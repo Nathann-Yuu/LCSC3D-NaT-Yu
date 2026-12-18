@@ -36,7 +36,7 @@ class PDFLinks(HTMLParser):
 
 def validate_pdf(payload):
     if (not re.match(rb'%PDF-[12]\.\d', payload[:1024].lstrip(b'\xef\xbb\xbf\x00\t\r\n '))
-            or not re.search(rb'startxref\s+\d+\s+%%EOF\s*$', payload[-2048:])):
+            or not re.search(rb'startxref\s+\d+\s+%%EOF', payload[-2048:])):
         raise DownloadError('数据手册不是完整的 PDF 文件，已停止保存')
 
 

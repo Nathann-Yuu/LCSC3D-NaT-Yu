@@ -120,8 +120,8 @@ def catalog_products(payload, keyword=''):
         seen.add(part)
         datasheet = public_url(attrs.get('Datasheet'))
         match = re.search(r'/([0-9]+)\.html(?:\?|$)', datasheet)
-        images = raw.get('images')
-        images = list(dict.fromkeys(public_url(v) for v in images if public_url(v))) if isinstance(images, list) else []
+        raw_images = list(dict.fromkeys(public_url(v) for v in raw.get('images') or () if public_url(v))) if isinstance(raw.get('images'), list) else []
+        images = [original_image(v) for v in raw_images]
         image = images[0] if images else ''
         tags = raw.get('tags') or {}
         child = tags.get('child_tag') or {} if isinstance(tags, dict) else {}
@@ -133,7 +133,7 @@ def catalog_products(payload, keyword=''):
                        'package': text(attrs.get('Supplier Footprint')),
                        'description': text(raw.get('description'), 2000),
                        'category': text(child.get('name_cn') or child.get('name')) if isinstance(child, dict) else '',
-                       'image': image, 'images': images, 'thumbnails': images, 'datasheet': datasheet,
+                       'image': image, 'images': images, 'thumbnails': raw_images, 'datasheet': datasheet,
                        'product_id': match[1] if match else '', 'details_complete': True, 'detail_source': 'EDA 元件目录',
                        'store_url': f'https://item.szlcsc.com/{match[1]}.html' if match else
                                     'https://so.szlcsc.com/global.html?' + urlencode({'k': part}),
@@ -157,7 +157,9 @@ def original_image(url):
     """Use the same original-image path as the official storefront gallery."""
     url = public_url(url)
     if urlsplit(url).hostname == 'alimg.szlcsc.com':
-        return url.replace('/product/breviary/', '/product/source/')
+        for size in ('/product/breviary/', '/product/middle/'):
+            if size in url:
+                return url.replace(size, '/product/source/')
     return url
 
 
@@ -1206,16 +1208,40 @@ class StoreClient:
                 return identity
         return ''
 
+    def _international_datasheet_product(self, part, cancelled=None):
+        """Fallback to the official LCSC International product page when domestic HTML is gated."""
+        url = f'https://www.lcsc.com/product-detail/{part}.html'
+        headers = {'Accept': 'text/html', 'Accept-Language': 'en-US,en;q=0.9',
+                   'Origin': 'https://www.lcsc.com', 'Referer': 'https://www.lcsc.com/'}
+        try:
+            body, _ = MemorySession().request(url, headers=headers, cancelled=cancelled)
+            parser = _PageData()
+            parser.feed(body.decode('utf-8') if isinstance(body, (bytes, bytearray)) else body)
+            raw = json.loads(''.join(parser.chunks))['props']['pageProps']['webData']
+            if not isinstance(raw, dict) or str(raw.get('productCode', '')).upper() != part:
+                return None
+        except Cancelled:
+            raise
+        except Exception as exc:
+            log_event('DEBUG', 'catalog.datasheet_fallback_failed', part=safe_part(part),
+                      reason=type(exc).__name__)
+            return None
+        link = public_url(raw.get('pdfUrl'))
+        return {'part': part, 'title': text(raw.get('productModel')),
+                'manufacturer': text(raw.get('brandNameEn')), 'package': text(raw.get('encapStandard')),
+                'store_url': url, 'datasheets': [link] if link else [], 'datasheet': link,
+                'fallback_source': 'lcsc_international'}
+
     @traced('catalog.pdf_detail', lambda self, part, *a, **kw: {'part': safe_part(part)}, level='INFO')
     def datasheet_product(self, part, cancelled=None):
-        """Only the domestic storefront's authoritative datasheet category.
+        """Use the domestic storefront datasheet category, falling back to official LCSC pages.
 
         A failed search/detail request is not evidence that a datasheet is absent.
         Resolve the item id through the official EDA API first so storefront
-        search re-authentication or rate limits cannot block datasheets; fall
-        back to storefront search only when the EDA item id is unavailable. Do
-        not fall back to the EDA catalog, overseas search or manufacturer search
-        for the PDF itself.
+        search re-authentication or rate limits cannot block datasheets; when
+        the domestic item page is behind a WAF challenge, read the official
+        LCSC International product page's own PDF link. Never fall back to the
+        EDA catalog, overseas search or manufacturer search for the PDF itself.
         """
         if not PART.fullmatch(part):
             raise StoreError('请使用有效的立创 C 编号。')
@@ -1234,16 +1260,31 @@ class StoreClient:
                 source = 'search'
         log_event('DEBUG', 'catalog.datasheet_identity', part=safe_part(part),
                   source=source, resolved=bool(identity))
-        if not identity:
-            if search_error is not None:
-                raise search_error
-            raise StoreError('立创商城未找到对应器件，无法确认数据手册。')
-        body, _ = self.session.request(f'https://item.szlcsc.com/{identity}.html', cancelled=cancelled)
-        product = product_page(body, part)
-        # Search metadata can fill an absent name/brand without supplying another source's PDF.
-        for field in ('title', 'manufacturer'):
-            product[field] = product.get(field) or (found.get(field, '') if found else '')
-        return product
+        domestic_error = None
+        product = None
+        if identity:
+            try:
+                body, _ = self.session.request(f'https://item.szlcsc.com/{identity}.html', cancelled=cancelled)
+                product = product_page(body, part)
+            except StoreError as exc:
+                domestic_error = exc
+        if product is not None:
+            # Search metadata can fill an absent name/brand without supplying another source's PDF.
+            for field in ('title', 'manufacturer'):
+                product[field] = product.get(field) or (found.get(field, '') if found else '')
+            return product
+        fallback = self._international_datasheet_product(part, cancelled)
+        if fallback is not None:
+            for field in ('title', 'manufacturer'):
+                fallback[field] = fallback.get(field) or (found.get(field, '') if found else '')
+            log_event('DEBUG', 'catalog.datasheet_fallback', part=safe_part(part),
+                      source=fallback.get('fallback_source'), available=bool(fallback['datasheets']))
+            return fallback
+        if domestic_error is not None:
+            raise domestic_error
+        if search_error is not None:
+            raise search_error
+        raise StoreError('立创商城未找到对应器件，无法确认数据手册。')
 
     @traced('favorites.check')
     def favorite_state(self, identity, cancelled=None):
