@@ -6,11 +6,13 @@ import json
 import math
 import re
 import threading
+import time
 from dataclasses import dataclass, field
 from xml.etree import ElementTree as ET
 
-from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen
+from PySide6.QtCore import (QEasingCurve, QByteArray, QPointF, QRectF, Qt, QThread, QTimer,
+                            QVariantAnimation, Signal)
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QHBoxLayout, QPushButton, QSizePolicy, QSplitter,
                                QStackedWidget, QVBoxLayout, QWidget)
@@ -34,6 +36,9 @@ from lcsc3d.ui.webview_host import WebViewPage, WebViewProfile, WebViewWidget, w
 SYMBOL_BACKGROUND = '#ffffff'
 FOOTPRINT_BACKGROUND = '#000000'
 SELECTION_COLOR = '#00A651'
+_TRACK_DURATION_MS = 280
+_PULSE_DURATION = 0.95
+_TRACK_TARGET_PX = {'symbol': 44.0, 'footprint': 68.0}
 _GEOMETRY_MARGIN = 0.2
 _MAX_PIN_LABEL = 24
 SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
@@ -460,6 +465,16 @@ class MergedSvgPanel(QWidget):
         self._selected_renderer_for = ''
         self.zoom = 1.0
         self.pan = QPointF(0.0, 0.0)
+        self._track_animation = None
+        self._track_pulse = False
+        self._track_start_zoom = 1.0
+        self._track_end_zoom = 1.0
+        self._track_start_pan = QPointF(0.0, 0.0)
+        self._track_end_pan = QPointF(0.0, 0.0)
+        self._pulse_started = None
+        self._pulse_timer = QTimer(self)
+        self._pulse_timer.setInterval(16)
+        self._pulse_timer.timeout.connect(self._pulse_tick)
         self._press = None
         self._press_button = None
         self._drag_moved = False
@@ -474,6 +489,8 @@ class MergedSvgPanel(QWidget):
         self.update()
 
     def set_document(self, document, error=''):
+        self._stop_tracking_animation()
+        self._stop_pulse()
         self.document = document if isinstance(document, VectorPreview) else None
         self.selected_number = ''
         self.hovered_number = ''
@@ -501,6 +518,8 @@ class MergedSvgPanel(QWidget):
         return True
 
     def clear(self, message=''):
+        self._stop_tracking_animation()
+        self._stop_pulse()
         self.document = None
         self.scene = None
         self.selected_number = ''
@@ -515,6 +534,8 @@ class MergedSvgPanel(QWidget):
         if value and self.scene is not None and value not in self.scene.hotspots:
             value = ''
         if value != self.selected_number:
+            self._stop_tracking_animation()
+            self._stop_pulse()
             self.selected_number = value
             self._refresh_selection_renderer()
             self.update()
@@ -538,12 +559,118 @@ class MergedSvgPanel(QWidget):
             self._selected_renderer_for = self.selected_number
 
     def reset_view(self):
+        self._stop_tracking_animation()
+        self._stop_pulse()
         self.zoom = 1.0
         self.pan = QPointF(0.0, 0.0)
         self.update()
 
     def zoom_by(self, factor):
+        self._stop_tracking_animation()
         self.zoom = min(12.0, max(0.4, self.zoom * factor))
+        self.update()
+
+    def _stop_tracking_animation(self):
+        animation = self._track_animation
+        self._track_animation = None
+        if animation is not None:
+            try:
+                animation.stop()
+                animation.deleteLater()
+            except RuntimeError:
+                pass
+
+    def _stop_pulse(self):
+        self._pulse_started = None
+        if self._pulse_timer.isActive():
+            self._pulse_timer.stop()
+
+    def _start_pulse(self):
+        self._pulse_started = time.monotonic()
+        if not self._pulse_timer.isActive():
+            self._pulse_timer.start()
+        self.update()
+
+    def _pulse_tick(self):
+        if self._pulse_started is None or time.monotonic() - self._pulse_started >= _PULSE_DURATION:
+            self._stop_pulse()
+        self.update()
+
+    def tracking_pulse_active(self):
+        return (self._pulse_started is not None
+                and time.monotonic() - self._pulse_started < _PULSE_DURATION)
+
+    def locate_hotspot(self, number, *, pulse=True):
+        if self.scene is None or self.width() <= 0 or self.height() <= 0:
+            return False
+        value = str(number)
+        hotspot = self.scene.hotspots.get(value)
+        if hotspot is None:
+            return False
+        viewbox = self.scene.viewbox
+        if viewbox.width() <= 0 or viewbox.height() <= 0:
+            return False
+        margin = 16.0
+        available_w = max(1.0, self.width() - margin * 2)
+        available_h = max(1.0, self.height() - margin * 2)
+        base_scale = min(available_w / viewbox.width(), available_h / viewbox.height())
+        bounds = hotspot.bounds
+        short_side = min(bounds.width(), bounds.height())
+        desired_zoom = self.zoom
+        if short_side > 0:
+            current_px = short_side * base_scale * self.zoom
+            target_px = _TRACK_TARGET_PX['footprint' if self.kind == 'footprint' else 'symbol']
+            if current_px < target_px:
+                desired_zoom = min(12.0, max(0.4, target_px / (short_side * base_scale)))
+        scale = base_scale * desired_zoom
+        center = bounds.center()
+        end_pan = QPointF((viewbox.center().x() - center.x()) * scale,
+                          (viewbox.center().y() - center.y()) * scale)
+        start_zoom, start_pan = self.zoom, QPointF(self.pan)
+        self._stop_tracking_animation()
+        self._stop_pulse()
+        self._track_pulse = bool(pulse)
+        self._track_start_zoom, self._track_end_zoom = start_zoom, desired_zoom
+        self._track_start_pan, self._track_end_pan = start_pan, end_pan
+        if (abs(desired_zoom - start_zoom) < 1e-3
+                and abs(end_pan.x() - start_pan.x()) < 0.5
+                and abs(end_pan.y() - start_pan.y()) < 0.5):
+            self.zoom, self.pan = desired_zoom, end_pan
+            self.update()
+            if self._track_pulse:
+                self._start_pulse()
+            return True
+        animation = QVariantAnimation(self)
+        animation.setStartValue(0.0)
+        animation.setEndValue(1.0)
+        animation.setDuration(_TRACK_DURATION_MS)
+        animation.setEasingCurve(QEasingCurve(QEasingCurve.OutCubic))
+        animation.valueChanged.connect(lambda value, a=animation: self._track_tick(a, float(value)))
+        animation.finished.connect(lambda a=animation: self._track_finished(a))
+        self._track_animation = animation
+        animation.start()
+        return True
+
+    def _track_tick(self, animation, progress):
+        if animation is not self._track_animation:
+            return
+        self.zoom = self._track_start_zoom + (self._track_end_zoom - self._track_start_zoom) * progress
+        self.pan = QPointF(
+            self._track_start_pan.x() + (self._track_end_pan.x() - self._track_start_pan.x()) * progress,
+            self._track_start_pan.y() + (self._track_end_pan.y() - self._track_start_pan.y()) * progress)
+        self.update()
+
+    def _track_finished(self, animation):
+        if animation is not self._track_animation:
+            return
+        self._track_animation = None
+        self.zoom, self.pan = self._track_end_zoom, QPointF(self._track_end_pan)
+        try:
+            animation.deleteLater()
+        except RuntimeError:
+            pass
+        if self._track_pulse:
+            self._start_pulse()
         self.update()
 
     def hotspot_numbers(self):
@@ -582,18 +709,28 @@ class MergedSvgPanel(QWidget):
     def hit_test(self, position):
         if self.scene is None:
             return ''
-        best_number, best_area = '', None
+        direct_number, direct_area = '', None
+        nearby_number, nearby_key = '', None
         for number in self.scene.order:
-            rect = self.hotspot_rect(number).adjusted(-3, -3, 3, 3)
-            if not rect.contains(position):
+            rect = self.hotspot_rect(number)
+            if rect.contains(position):
+                area = rect.width() * rect.height()
+                if direct_area is None or area < direct_area:
+                    direct_number, direct_area = number, area
                 continue
-            area = rect.width() * rect.height()
-            if best_area is None or area < best_area:
-                best_number, best_area = number, area
-        return best_number
+            if direct_number:
+                continue
+            if rect.adjusted(-3, -3, 3, 3).contains(position):
+                delta = position - rect.center()
+                key = (delta.x() * delta.x() + delta.y() * delta.y(),
+                       rect.width() * rect.height())
+                if nearby_key is None or key < nearby_key:
+                    nearby_number, nearby_key = number, key
+        return direct_number or nearby_number
 
     def mousePressEvent(self, event):
         if event.button() in (Qt.LeftButton, Qt.MiddleButton, Qt.RightButton) and self.scene is not None:
+            self._stop_tracking_animation()
             self._press = event.position()
             self._last = event.position()
             self._press_button = event.button()
@@ -650,6 +787,7 @@ class MergedSvgPanel(QWidget):
         if not delta:
             event.ignore()
             return
+        self._stop_tracking_animation()
         transform = self._transform()
         factor = 1.15 if delta > 0 else 1 / 1.15
         new_zoom = min(12.0, max(0.4, self.zoom * factor))
@@ -695,6 +833,10 @@ class MergedSvgPanel(QWidget):
                                 self.scene.viewbox.height() * scale)
                 active = self._selected_renderer or self.scene.renderer
                 active.render(painter, target)
+                if self.selected_number and self._pulse_started is not None:
+                    pulse_rect = self.hotspot_rect(self.selected_number).adjusted(-3, -3, 3, 3)
+                    if not pulse_rect.isEmpty():
+                        self._paint_tracking_pulse(painter, pulse_rect)
         else:
             dark = self.background.lower() == FOOTPRINT_BACKGROUND
             color = QColor('#94a3b8' if dark else tokens['muted'])
@@ -710,6 +852,49 @@ class MergedSvgPanel(QWidget):
         painter.drawPath(clip)
         painter.end()
 
+    def _paint_tracking_pulse(self, painter, rect):
+        if self._pulse_started is None:
+            return
+        elapsed = time.monotonic() - self._pulse_started
+        if elapsed < 0 or elapsed >= _PULSE_DURATION:
+            return
+        progress = elapsed / _PULSE_DURATION
+        color = QColor(SELECTION_COLOR)
+        center = rect.center()
+        span = max(rect.width(), rect.height())
+        radius = max(24.0, min(span * 0.9, 120.0))
+        glow_radius = radius * (1.0 + 0.45 * progress)
+        gradient = QRadialGradient(center, glow_radius)
+        inner = QColor(color)
+        inner.setAlpha(int(95 * (1.0 - progress)))
+        mid = QColor(color)
+        mid.setAlpha(int(48 * (1.0 - progress)))
+        clear = QColor(color)
+        clear.setAlpha(0)
+        gradient.setColorAt(0.0, inner)
+        gradient.setColorAt(0.55, mid)
+        gradient.setColorAt(1.0, clear)
+        painter.save()
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(gradient)
+        painter.drawEllipse(center, glow_radius, glow_radius)
+        base_span = max(12.0, min(span, 96.0))
+        for delay, duration, reach in ((0.0, 0.62, 0.95), (0.18, 0.62, 0.82)):
+            local = (elapsed - delay * _PULSE_DURATION) / (duration * _PULSE_DURATION)
+            if local <= 0 or local >= 1:
+                continue
+            grow = max(12.0, base_span * 0.12) + base_span * reach * local
+            ring_rect = rect.adjusted(-grow, -grow, grow, grow)
+            ring = QColor(color).lighter(128)
+            ring.setAlpha(int(235 * ((1.0 - local) ** 1.35)))
+            pen = QPen(ring, max(1.1, 2.7 - 1.5 * local))
+            pen.setCapStyle(Qt.RoundCap)
+            pen.setJoinStyle(Qt.RoundJoin)
+            painter.setPen(pen)
+            painter.setBrush(Qt.NoBrush)
+            radius_corner = min(10.0, max(3.0, min(ring_rect.width(), ring_rect.height()) * 0.18))
+            painter.drawRoundedRect(ring_rect, radius_corner, radius_corner)
+        painter.restore()
 
 
 class MergedViewerPage(WebViewPage):
@@ -1367,6 +1552,11 @@ class MergedViewDialog(QDialog):
         self.selected_pin = value
         self.symbol_panel.set_selected(value)
         self.footprint_panel.set_selected(value)
+        if value:
+            if source == 'symbol':
+                self.footprint_panel.locate_hotspot(value)
+            elif source == 'footprint':
+                self.symbol_panel.locate_hotspot(value)
         self._update_status()
         if source in ('symbol', 'footprint'):
             with log_context(new_context(feature='merged_view', part=safe_part(self.part))):

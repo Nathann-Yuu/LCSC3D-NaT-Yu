@@ -428,6 +428,101 @@ class MergedViewTests(unittest.TestCase):
         self.assertEqual(api_box[0].calls[0][0], 'cad')
         dialog.close()
 
+    def test_hit_test_prefers_direct_pin_over_expanded_neighbor(self):
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">'
+            '<g c_partid="part_pin" c_spicepin="1" id="w1">'
+            '<path d="M10 20 H40" stroke="#000000" stroke-width="3" fill="none"/></g>'
+            '<g c_partid="part_pin" c_spicepin="2" id="w2">'
+            '<path d="M10 17 H30" stroke="#000000" stroke-width="3" fill="none"/></g>'
+            '</svg>').encode('utf-8')
+        panel = MergedSvgPanel('symbol')
+        self.addCleanup(panel.deleteLater)
+        panel.resize(300, 240)
+        panel.show()
+        self.assertTrue(panel.set_document(VectorPreview(svg, 'SYM', 2)))
+        self.app.processEvents()
+        first = panel.hotspot_center('1')
+        second = panel.hotspot_center('2')
+        self.assertEqual(panel.hit_test(first), '1')
+        self.assertEqual(panel.hit_test(second), '2')
+        panel.close()
+
+    def test_locate_hotspot_tracks_centers_pulses_and_keeps_highlight(self):
+        panel = MergedSvgPanel('footprint')
+        self.addCleanup(panel.deleteLater)
+        panel.resize(320, 260)
+        panel.show()
+        self.assertTrue(panel.set_document(VectorPreview(FOOTPRINT_SVG, 'FP', 2)))
+        self.app.processEvents()
+        panel.set_selected('2')
+        self.app.processEvents()
+        before = panel.hotspot_center('2')
+        self.assertGreater(abs(before.x() - panel.width() / 2) + abs(before.y() - panel.height() / 2), 10)
+        self.assertTrue(panel.locate_hotspot('2'))
+        for _ in range(80):
+            if panel._track_animation is None:
+                break
+            QTest.qWait(20)
+        self.assertIsNone(panel._track_animation)
+        after = panel.hotspot_center('2')
+        self.assertLess(abs(after.x() - panel.width() / 2), 1.5)
+        self.assertLess(abs(after.y() - panel.height() / 2), 1.5)
+        self.assertGreater(panel.zoom, 1.5)
+        self.assertTrue(panel.tracking_pulse_active())
+        QTest.qWait(1100)
+        self.assertFalse(panel.tracking_pulse_active())
+        self.assertEqual(panel.selected_number, '2')
+        self.assertIsNotNone(panel._selected_renderer)
+        scale = panel.hotspot_rect('2').width() / 10.4
+        point = panel.hotspot_center('2') + QPointF(0.0, panel.hotspot_rect('2').height() * 0.32)
+        image = panel.grab().toImage()
+        ratio = image.devicePixelRatio()
+        color = image.pixelColor(round(point.x() * ratio), round(point.y() * ratio))
+        expected = QColor(SELECTION_COLOR)
+        self.assertLess(abs(color.red() - expected.red()), 25)
+        self.assertLess(abs(color.green() - expected.green()), 25)
+        self.assertLess(abs(color.blue() - expected.blue()), 25)
+        panel.close()
+
+    def test_dialog_click_tracks_counterpart_in_both_directions(self):
+        dialog = MergedViewDialog('C1', None, initial_preview=preview_fixture(), auto_load=False)
+        self.addCleanup(dialog.deleteLater)
+        dialog.set_component('C1', component_fixture())
+        dialog.show()
+        self.app.processEvents()
+        symbol_panel = dialog.symbol_panel
+        footprint_panel = dialog.footprint_panel
+        QTest.mouseClick(symbol_panel, Qt.LeftButton,
+                         pos=symbol_panel.hotspot_center('1').toPoint())
+        for _ in range(80):
+            if footprint_panel._track_animation is None:
+                break
+            QTest.qWait(20)
+        self.assertIsNone(footprint_panel._track_animation)
+        center = footprint_panel.hotspot_center('1')
+        self.assertLess(abs(center.x() - footprint_panel.width() / 2), 1.5)
+        self.assertLess(abs(center.y() - footprint_panel.height() / 2), 1.5)
+        self.assertGreater(footprint_panel.zoom, 1.5)
+        self.assertTrue(footprint_panel.tracking_pulse_active())
+        self.assertFalse(symbol_panel.tracking_pulse_active())
+        self.assertEqual(footprint_panel.selected_number, '1')
+        footprint_panel.reset_view()
+        self.app.processEvents()
+        QTest.mouseClick(footprint_panel, Qt.LeftButton,
+                         pos=footprint_panel.hotspot_center('2').toPoint())
+        for _ in range(80):
+            if symbol_panel._track_animation is None:
+                break
+            QTest.qWait(20)
+        self.assertIsNone(symbol_panel._track_animation)
+        symbol_center = symbol_panel.hotspot_center('2')
+        self.assertLess(abs(symbol_center.x() - symbol_panel.width() / 2), 1.5)
+        self.assertLess(abs(symbol_center.y() - symbol_panel.height() / 2), 1.5)
+        self.assertTrue(symbol_panel.tracking_pulse_active())
+        self.assertEqual(symbol_panel.selected_number, '2')
+        dialog.close()
+
     def test_dialog_is_non_modal_not_topmost_and_links_pin_clicks(self):
         dialog = MergedViewDialog('C1', None, initial_preview=preview_fixture(), auto_load=False)
         self.addCleanup(dialog.deleteLater)
