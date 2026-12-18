@@ -20,6 +20,7 @@ from lcsc3d.core.app_logging import close_logging
 from lcsc3d.core import file_io
 from altium_inspect import schematic, pcb, Reader, parameters, merged_pcb_section
 import olefile
+from official_fixture import FixtureUnavailable, official_ad_cases
 
 
 def fixture(part):
@@ -127,8 +128,10 @@ class MergeTests(unittest.TestCase):
             self.assertEqual(data.unpack('<I')[0], 1)
 
     def test_multiunit_symbol_keeps_each_pin_in_its_original_unit(self):
-        with gzip.open(Path(__file__).parent / 'fixtures/official_ad_cases.json.gz', 'rt', encoding='utf-8') as stream:
-            cases = json.load(stream)['cases']
+        try:
+            cases = official_ad_cases()
+        except FixtureUnavailable as error:
+            self.skipTest(str(error))
         case = next(case for case in cases if len(case['data'].get('subparts', [])) > 1)
         self.parts = [case['part'], 'C20197']
         self.data[case['part']] = case['data']

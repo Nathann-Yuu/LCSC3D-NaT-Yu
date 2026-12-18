@@ -21,7 +21,7 @@ AD 导出回归也需要 Windows，以 `olefile` 独立读取 CFB 并核对引�
 
 代码变更应保留取消请求、旧响应过滤、有界缓存和原子文件写入。下载列的勾选与用于预览的当前行互相独立。新增测试应验证用户可见行为，避免访问真实远程服务。
 
-不要提交个人设置、日志、Python 环境、构建文件或下载的模型。官方测试样本应保留来源声明，第三方代码及资源应保留相应许可证。
+不要提交个人设置、日志、Python 环境、构建文件或下载的模型。官方测试样本应保留来源声明，第三方代码及资源应保留相应许可证；官方转换器参考输出 `official_ad_cases.json.gz` 仅在本地可选使用，不提交 Git。
 
 Material UI 使用 `qt-material==2.17`，公共控件在 `app/lcsc3d/ui/ui_components.py`，应用样式覆盖在 `app/assets/material-overrides.qss`。`ThemeManager` 从上游模板生成样式，将图标按配色缓存到 AppData；不要直接调用默认写入用户主目录的主题导出接口。修改主题后运行 `test_theme.py`、`test_material_ui.py` 及相关窗口回归。
 
@@ -93,7 +93,7 @@ Demo.5 的商城离线验证还覆盖单价精度、库存与缺失值、最低�
 
 启动后台检查另运行 `test_startup_update.py`，覆盖有新版弹窗、无更新/网络失败静默、只检查一次、手动查询接管和关闭时不等待网络。真实 EXE 使用 `local_update_test.py --auto --startup`，再分别追加 `--scenario no-update`、`--scenario check-failure` 验证静默分支。其他自测入口不自动请求 GitHub。
 
-版本信息在 `app/lcsc3d/ui/main.py` 的 `VERSION` 与 `app/version_info.txt` 的 Windows 版本资源中；同步更新 `docs/images/release-badge.svg` 中的版本文字。同步使用说明与版本记录后，通过测试、构建和成品验证，再创建对应的 `vX.Y.Z` Git 标签和 GitHub Release。
+版本信息在 `app/lcsc3d/ui/main.py` 的 `VERSION` 与 `app/version_info.txt` 的 Windows 版本资源中；README 发布徽标由 shields.io 动态读取最新 Release，无需手工更新静态 SVG。同步发布工作流默认标签、使用说明与版本记录后，通过 `test_release_assets` 的版本一致性测试、构建和成品验证，再创建对应的 `vX.Y.Z` Git 标签和 GitHub Release。
 
 Release 上传固定文件名 `LC-Lib.Conversion.Tools.exe`、`LC-Lib.Conversion.Tools-directory.zip`、`LC-Lib.Conversion.Tools.zip` 和 `SHA256SUMS.txt`；校验和清单包含三个交付文件。EXE、ZIP 与验证输出不放入 Git。修改许可证、上游版本或打包依赖时同步更新第三方声明。
 

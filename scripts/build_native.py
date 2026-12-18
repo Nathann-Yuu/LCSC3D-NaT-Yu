@@ -23,7 +23,24 @@ WEBVIEW2_URL = 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/{0
 
 
 def find_tool(names):
+    expanded = []
     for name in names:
+        if not name:
+            continue
+        expanded.append(name)
+        if name != 'g++' and name != 'g++.exe':
+            continue
+        for base in (Path(r'C:\msys64\mingw64\bin'), Path(r'C:\msys64\ucrt64\bin'),
+                     Path(r'C:\ProgramData\chocolatey\bin'),
+                     Path(r'C:\ProgramData\chocolatey\lib\mingw\tools\install\mingw64\bin')):
+            expanded.append(str(base / 'g++.exe'))
+        for root, pattern in ((Path(r'C:\ProgramData\chocolatey\lib'), '*/*/mingw64/bin/g++.exe'),
+                              (Path(r'C:\Program Files'), '*/mingw64/bin/g++.exe'),
+                              (Path(r'C:\Program Files'), 'mingw-w64/*/mingw64/bin/g++.exe'),
+                              (Path(r'C:\tools'), '*/mingw64/bin/g++.exe')):
+            if root.is_dir():
+                expanded.extend(str(path) for path in root.glob(pattern))
+    for name in expanded:
         path = shutil.which(name) if not os.path.sep in name else (name if Path(name).is_file() else None)
         if path:
             return str(path)

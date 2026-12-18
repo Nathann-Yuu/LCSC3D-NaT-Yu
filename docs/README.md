@@ -8,7 +8,7 @@
 - **使用说明**：[app/README.md](../app/README.md)（本分支重写为面向当前版本的简明使用说明，并作为交付包中的 `使用说明.md`）。
 - **架构与实现**：[代码结构](代码结构.md)、[3D模型放置](3D模型放置.md)、[EDA中间层](EDA中间层.md)、[ADR 0001](adr/0001-versioned-eda-ir.md)、[性能优化](性能优化.md)。
 - **日志与发布维护**：[日志排查](日志排查.md)、[本地更新测试](本地更新测试.md)、[本分支日志覆盖审查](fork/日志覆盖审查.md)。
-- **测量与资源**：[performance/](performance/)、[images/readme/](images/readme/) 与 `images/release-badge.svg`；发布徽标的版本文字由本分支随发布更新。
+- **测量与资源**：[performance/](performance/)、[images/readme/](images/readme/)；README 发布徽标使用 shields.io 动态读取最新 Release，版本一致性由测试核对。
 
 ## 本分支维护文档
 
@@ -22,4 +22,4 @@
 
 ## 已清理的上游历史资料
 
-上游 `2.5.1` 及之前的发行说明（`v1.6.1` 至 `v2.5.1`）、版本历史与验证记录、`history/` 归档以及对应旧截图已从当前分支清理，减少过期资料对当前版本的干扰；需要查阅时可通过上游仓库或 Git 历史获取。上游版权、许可证与第三方声明不受影响，仍保留在 [LICENSE](../LICENSE)、[app/licenses/THIRD-PARTY.md](../app/licenses/THIRD-PARTY.md) 与 README 说明中。
+上游 `2.5.1` 及之前的发行说明（`v1.6.1` 至 `v2.5.1`）、版本历史与验证记录、`history/` 归档以及对应旧截图已从当前分支清理，减少过期资料对当前版本的干扰；需要查阅时可通过上游仓库或 Git 历史获取。上游版权、许可证与第三方声明不受影响，仍保留在 [LICENSE](../LICENSE)、[app/licenses/THIRD-PARTY.md](../app/licenses/THIRD-PARTY.md)、[TRADEMARKS.md](../TRADEMARKS.md) 与 README 说明中。

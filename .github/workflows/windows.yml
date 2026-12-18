@@ -113,10 +113,33 @@ jobs:
       - name: Install dependencies
         if: steps.scope.outputs.docs_only != 'true'
         run: python -m pip install -r app/requirements-test.txt
-      - name: Build portable application
+      - name: Ensure MinGW C++ compiler
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          if (-not (Get-Command g++ -ErrorAction SilentlyContinue) -and -not (Test-Path 'C:\mingw64\bin\g++.exe')) {
+            choco install mingw -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'MinGW C++ compiler installation failed' }
+          }
+      - name: Build native helpers
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          python scripts/build_native.py
+          if ($LASTEXITCODE -ne 0) { throw 'Native helper build failed' }
+      - name: Build portable and directory editions
         if: steps.scope.outputs.docs_only != 'true'
         working-directory: app
-        run: python -m PyInstaller --noconfirm --clean "LC-Lib Conversion Tools.spec"
+        run: |
+          python -m PyInstaller --noconfirm --clean "LC-Lib Conversion Tools.spec"
+          if ($LASTEXITCODE -ne 0) { throw 'Portable EXE build failed' }
+          python -m PyInstaller --noconfirm --clean "LC-Lib Conversion Tools-directory.spec"
+          if ($LASTEXITCODE -ne 0) { throw 'Directory edition build failed' }
+          New-Item -ItemType Directory -Force ../outputs | Out-Null
+          if (Test-Path ../outputs/LC-Lib.Conversion.Tools-directory) {
+            Remove-Item ../outputs/LC-Lib.Conversion.Tools-directory -Recurse -Force
+          }
+          Copy-Item -LiteralPath dist/LC-Lib.Conversion.Tools -Destination ../outputs/LC-Lib.Conversion.Tools-directory -Recurse -Force
+          python ../scripts/package_directory.py --directory ../outputs/LC-Lib.Conversion.Tools-directory --output ../outputs/LC-Lib.Conversion.Tools-directory.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Directory edition packaging failed' }
       - name: Verify final executable and package release assets
         if: steps.scope.outputs.docs_only != 'true'
         run: python scripts/verify_release.py
@@ -149,6 +172,7 @@ jobs:
           path: |
             outputs/LC-Lib.Conversion.Tools.exe
             outputs/LC-Lib.Conversion.Tools.zip
+            outputs/LC-Lib.Conversion.Tools-directory.zip
             outputs/SHA256SUMS.txt
             outputs/使用说明.md
             outputs/release-verification.json

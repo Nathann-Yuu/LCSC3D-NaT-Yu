@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -167,3 +168,25 @@ class ReleaseAssetTests(unittest.TestCase):
         source.write_text(content + '\n![screenshot](screenshot.png)\n', 'utf-8')
         with patch.object(notes, 'ROOT', self.repo), self.assertRaisesRegex(ValueError, 'text-only'):
             notes.prepare(source, 'v2.4.4')
+
+
+class ProjectVersionConsistencyTests(unittest.TestCase):
+    def test_declared_version_is_synchronized_across_release_artifacts(self):
+        root = Path(__file__).resolve().parents[2]
+        main = (root / 'app/lcsc3d/ui/main.py').read_text('utf-8')
+        version = re.search(r"^VERSION = '([^']+)'$", main, re.M).group(1)
+        major, minor, patch = version.split('.')
+        version_info = (root / 'app/version_info.txt').read_text('utf-8')
+        self.assertIn(f'filevers=({major}, {minor}, {patch}, 0)', version_info)
+        self.assertIn(f'prodvers=({major}, {minor}, {patch}, 0)', version_info)
+        self.assertIn(f"StringStruct('FileVersion', '{version}')", version_info)
+        self.assertIn(f"StringStruct('ProductVersion', '{version}')", version_info)
+        workflow = (root / '.github/workflows/prepare-release.yml').read_text('utf-8')
+        self.assertIn(f'default: v{version}', workflow)
+        notes = root / 'docs/releases' / f'v{version}.md'
+        self.assertTrue(notes.is_file(), notes)
+        self.assertEqual(notes.read_text('utf-8').splitlines()[0], f'# LCSC3D NaT Yu {version}')
+        for name in ('README.md', 'README.en.md'):
+            readme = (root / name).read_text('utf-8')
+            self.assertIn('img.shields.io/github/v/release/Nathann-Yuu/LCSC3D-NaT-Yu', readme)
+            self.assertNotIn('release-badge.svg', readme)

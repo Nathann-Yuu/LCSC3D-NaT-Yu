@@ -1,7 +1,6 @@
 """Source independence, historical schema compatibility and domain isolation."""
 import copy
 from dataclasses import replace
-import gzip
 import json
 import os
 from pathlib import Path
@@ -18,6 +17,7 @@ from lcsc3d.eda.kicad import build_library, FORMATS
 from lcsc3d.eda.altium import export_schlib, export_pcblib
 from altium_inspect import schematic, pcb
 from lcsc3d.core.app_logging import close_logging
+from official_fixture import FixtureUnavailable, official_ad_cases
 
 FIXTURES = Path(__file__).parent / 'fixtures'
 
@@ -44,7 +44,10 @@ class IRTests(unittest.TestCase):
         self.addCleanup(close_logging)
 
     def test_real_samples_survive_wire_roundtrip_and_both_ad_targets(self):
-        cases = json.loads(gzip.decompress((FIXTURES / 'official_ad_cases.json.gz').read_bytes()))['cases']
+        try:
+            cases = official_ad_cases()
+        except FixtureUnavailable as error:
+            self.skipTest(str(error))
         for case in cases:
             with self.subTest(part=case['part']):
                 first = parse_component(case['data'], case['part'])

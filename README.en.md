@@ -14,7 +14,7 @@
 <p align="center"><i>Design By Insight, Not Hindsight</i></p>
 
 <p align="center">
-  <a href="https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest"><img src="docs/images/release-badge.svg" alt="Release"></a>
+  <a href="https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest"><img src="https://img.shields.io/github/v/release/Nathann-Yuu/LCSC3D-NaT-Yu?label=release&amp;color=007ec6" alt="Release"></a>
   <a href="https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/actions/workflows/windows.yml"><img src="https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/actions/workflows/windows.yml/badge.svg" alt="Windows build"></a>
   <a href="https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/releases/latest"><img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6" alt="Windows 10 / 11 x64"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg" alt="License: AGPL-3.0"></a>
@@ -40,7 +40,7 @@ Run the single-file `LC-Lib.Conversion.Tools.exe` directly, or extract `LC-Lib.C
   <a href="https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues">Report an issue</a>
 </p>
 
-> This project is maintained from [LCSC3D](https://github.com/Travelerrrrrr/LCSC3D) by [@Travelerrrrrr](https://github.com/Travelerrrrrr) and is an unofficial fork, not an official release by the original author. Upstream copyright remains with the original author and contributors; this fork follows [AGPL-3.0-or-later](LICENSE), retains upstream notices and [third-party notices](app/licenses/THIRD-PARTY.md), and provides modifications under the same license.
+> This project is maintained from [LCSC3D](https://github.com/Travelerrrrrr/LCSC3D) by [@Travelerrrrrr](https://github.com/Travelerrrrrr) and is an unofficial fork, not an official release by the original author. Upstream copyright remains with the original author and contributors; this fork follows [AGPL-3.0-or-later](LICENSE), retains upstream notices and [third-party notices](app/licenses/THIRD-PARTY.md), and provides modifications under the same license. See [Trademarks, non-affiliation and third-party data](TRADEMARKS.md).
 
 ## Interface preview
 
@@ -77,6 +77,22 @@ Run the single-file `LC-Lib.Conversion.Tools.exe` directly, or extract `LC-Lib.C
 </p>
 
 <p align="center"><sub>The datasheet PDF is embedded on the left, while the right side provides a parameter diagram, candidate values, page numbers and source snippets. The dialog resizes freely, the diagram adapts to the detected package type, and ICs, passives, diodes and transistors share the same set of fields.</sub></p>
+
+### Symbol preview and merged-view entry
+
+<p align="center">
+  <img src="docs/images/readme/symbol-preview.png" alt="Symbol preview, five preview tabs and merged-view entry" width="100%">
+</p>
+
+<p align="center"><sub>The symbol preview renders the official SVG directly; the header orders Symbol / Footprint / 3D model / Product photos / Datasheet alongside the Merged view entry, with a compact symbol style selector for AD targets.</sub></p>
+
+### Merged view · Pin / pad tracking
+
+<p align="center">
+  <img src="docs/images/readme/merged-view-tracking.png" alt="Merged view pin highlight and tracking" width="100%">
+</p>
+
+<p align="center"><sub>Clicking a symbol pin or footprint pad highlights the actual artwork on both sides in emerald green; the other pane centers and tracks it with a brief locating glow, while the footprint shows white pad numbers and the footer lists pin and pad dimensions.</sub></p>
 
 ### Workspace and 3D model preview
 
@@ -133,22 +149,19 @@ Run the single-file `LC-Lib.Conversion.Tools.exe` directly, or extract `LC-Lib.C
 
 ### Five previews and merged view
 
-- **Symbol / footprint**: official SVG previews with zoom, pan and fit to window; for Altium Designer targets you can switch between JLCEDA / AD symbol styles and multi-unit symbols; the symbol style selector uses a compact fixed width instead of stretching across the preview header. Preview mode buttons are ordered Symbol / Footprint / 3D model / Product photos / Datasheet.
-- **3D model**: WebGL rendering of LCSC EDA library models with drag-to-rotate, wheel zoom, right-drag pan and fit to window.
-- **Product photos**: official storefront original images with smooth scaling; previous / next, wheel zoom, Ctrl+wheel switching and drag-to-pan; the current frame stays visible until the next image loads.
-- **PDF datasheet**: in-app QtPdf preview with paging, zoom, fit-to-width and save; after zooming beyond the viewport, hold Space for hand-drag panning; datasheets resolve the official item page through the EDA part id first, falling back to the official LCSC International product page's datasheet link when the domestic page is gated.
-- **Merged view**: click Merged view in the preview header to open an independent popup showing symbol, footprint and 3D model side by side; clicking a symbol pin or footprint pad highlights the actual pin/pad artwork in both the symbol and footprint with a dedicated high-contrast emerald-green color (without overlay boxes or number badges) and overlays white pad numbers from the official pad attributes; the footer shows the pin number, name, pad outer size and inner hole diameter. Clicking a pin or pad on one side makes the other view track it automatically, centering the matching element with a modest zoom when needed and playing a brief emerald locating glow before leaving the actual element highlighted; symbols and footprints support cursor-anchored wheel zoom, pan and fit, and the 3D model supports rotate, zoom and pan. The popup stays non-modal and off the topmost layer, allowing work in the main window, and closes from the title bar, the Close button or Esc.
-- 3D and symbol/footprint previews render through the system Microsoft Edge WebView2 runtime; product parameters use aligned two-column tables and storefront tables show hover image/text summaries.
+- **Symbol / footprint**: official SVG previews with zoom, pan and fit to window; Altium Designer targets can switch between JLCEDA / AD symbol styles and multi-unit symbols.
+- **3D model / product photos / PDF datasheet**: 3D models support rotation, zoom and pan; product photos support switching, zoom and drag-panning; PDF datasheets use the embedded QtPdf viewer with paging, zoom, fit-to-width and save, falling back to the LCSC International datasheet link when the official product page is gated.
+- **Merged view**: shows symbol, footprint and 3D model side by side. Clicking a pin or pad highlights the actual artwork in both panes, shows white pad numbers, and makes the other pane center and track the match with a brief locating glow; the footer shows pin number, name and pad dimensions.
+- Preview tabs are ordered Symbol / Footprint / 3D model / Product photos / Datasheet. 3D and symbol/footprint previews use the system WebView2 runtime, and storefront tables show hover summaries.
 
 ### Checks and datasheet review
 
-- **Unified status chips**: Footprint check, 3D check and Datasheet check in the preview header share one status set (Unchecked / Checking / Passed / Confirmed / Review / Error), with details on hover.
-- **Footprint check**: automatic deterministic checks in the footprint preview and during export for symbol pin vs. pad numbers, pad overlap, drills and annular rings, slots, multi-layer pads, abnormal extents and silkscreen presence, with a canvas scan HUD showing real stages and results; two-terminal SMD resistors, capacitors and inductors are compared with IPC-7351 nominal density (B) reference pads for pitch, length and width with graded warnings (manufacturer datasheet land patterns take precedence over IPC references). On warnings/errors or manual checks the result stays on canvas until Dismiss check, located just above the result card edge, is clicked.
-- **3D check**: transforms the OBJ model envelope linked by the LCSC EDA library by placement parameters and compares it with the footprint pad extent and L/W/H annotations in package/model names, showing offset, scale errors, ~90° orientation mismatches and dimension deviations on a top-view alignment diagram with numbered markers; the result waits until the 3D model finishes loading in the canvas before displaying and finishing the scan. Passing automatic checks close automatically, while warnings/errors or manual checks keep the process and result until Dismiss check above the result card edge is clicked.
-- **Datasheet check**: clicking the Datasheet check status chip opens a standalone compact embedded PDF review dialog (no native system dialogs). The left side shows the datasheet PDF with paging and zoom; the right side switches to a package-specific parameter diagram based on the detected package type (BGA / grid array, through-hole, quad-sided IC, dual-sided IC, two-terminal chip, or a generic fallback), marking L / W / H / e / b / l / d / X / Y and pad/pin count, plus candidate values, page numbers and source snippets extracted from PDF text by local rules (no AI), including repeated outline/land-pattern dimensions such as `2X 0.95` pitch and `6X (1.1)` / `6X (0.6)` pads. Unlabelled outline dimensions remain blank instead of being guessed; explicit extraction replaces stale fields and flags differences from a confirmed baseline for review. Clicking a candidate jumps to that page; fields accept direct typing and clearing returns them to unset. The dialog is larger by default, centered and freely resizable by edges or corners; ICs and passives, diodes and transistors share the same field set — fill in dimensions from the datasheet or recommended land pattern and leave inapplicable fields blank.
-- **Manual confirmation and comparison**: candidates never apply automatically; confirm against the original text and click Save and re-check. Confirmed values compare footprint pad count, pitch, pad width/length, outer span and through-hole pad inner diameter (pad width/length and drill use medians over numbered pads; irregular polygon/oval pads use their outer extents), with outer spans X/Y automatically matched to the corresponding axis orientation (axis swap is recorded); 3D body L/W/H (90° L/W swap allowed) and model center offset are also compared; values beyond tolerance warn and beyond twice tolerance error. Datasheets containing multiple package variants are not auto-filled and require manual entry for the current package. When a footprint name declares a lead span `LS`, the 3D envelope is checked against the lead-inclusive span instead of body width `W`, and axes covered by the manual baseline do not produce duplicate name-annotation findings. Footprint / 3D chips count native checks while the Datasheet check chip and HUD summary report manual baseline results separately, with errors and warnings counted independently.
-- **Data scope**: without a manual datasheet check, checks only compare the LCSC EDA library OBJ against footprint and name annotations; even after manual confirmation, Pin 1 polarity/pin semantics and manufacturer CAD/STEP model comparison are not included, and a match with datasheets or the physical part is not guaranteed. Every result banner shows the disclaimer "Verification cannot guarantee accuracy; verify again before production use".
-- **AI service**: the **Settings → AI service** page is currently a reserved placeholder marked as not developed; footprint checks, IPC comparison, datasheet checks and 3D model verification do not rely on AI.
+- **Unified status chips**: Footprint check, 3D check and Datasheet check share one status set (Unchecked / Checking / Passed / Confirmed / Review / Error) with details on hover.
+- **Footprint check**: checks symbol pin vs. pad numbers, pad overlap, drills and annular rings, slots, multi-layer pads, abnormal extents and silkscreen; two-terminal SMD passives are compared with IPC-7351 nominal density (B) references with graded warnings, and manufacturer land patterns take precedence. A canvas scan HUD shows stages and results.
+- **3D check**: transforms the LCSC EDA library OBJ envelope with placement parameters and compares it with pad extents and L/W/H annotations in package/model names; numbered markers on a top-view diagram flag offset, scale, 90° orientation and dimension deviations, with results shown after the model loads.
+- **Datasheet review**: an embedded PDF dialog shows the datasheet on the left and, on the right, a package-specific parameter diagram plus local-rule candidate values, pages and snippets; no AI is used and unlabelled dimensions are not guessed. Candidates apply only after manual confirmation and Save and re-check.
+- **Comparison and scope**: confirmed values compare pad count, pitch, width/length, outer span, through-hole drill and 3D body dimensions / center offset; deviations beyond tolerance warn and beyond twice tolerance error. Pin 1 semantics and manufacturer CAD/STEP comparison are not included; verification cannot guarantee accuracy, so verify again before production use.
+- **AI service**: the Settings AI service page is a reserved placeholder and is not developed; all checks are independent of AI.
 
 ### Export and 3D
 
@@ -182,4 +195,4 @@ See the [user guide (Chinese)](app/README.md) for usage and the [contribution gu
 
 ## License and credits
 
-Project code uses [AGPL-3.0-or-later](LICENSE). Upstream copyright belongs to [@Travelerrrrrr](https://github.com/Travelerrrrrr) and contributors. Symbols, footprints and models come from the [JLCEDA Official Library](https://lceda.cn/) and [EasyEDA Official Library](https://easyeda.com/); the software license does not replace the component data's own copyright or usage terms. Report issues through [Issues](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues).
+Project code uses [AGPL-3.0-or-later](LICENSE). Upstream copyright belongs to [@Travelerrrrrr](https://github.com/Travelerrrrrr) and contributors. Symbols, footprints, models and storefront data come from the [JLCEDA Official Library](https://lceda.cn/), [EasyEDA Official Library](https://easyeda.com/) and LCSC / LCSC International; the software license does not replace the component data's own copyright or usage terms. This project is not affiliated with those platforms or EDA vendors; see [Trademarks, non-affiliation and third-party data](TRADEMARKS.md) and [third-party notices](app/licenses/THIRD-PARTY.md). Report issues through [Issues](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu/issues).

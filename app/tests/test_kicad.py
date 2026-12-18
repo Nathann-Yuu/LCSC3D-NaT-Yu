@@ -2,7 +2,6 @@
 import copy
 from collections import Counter
 from dataclasses import replace
-import gzip
 import json
 import math
 import os
@@ -24,6 +23,7 @@ from lcsc3d.eda import library_files
 from lcsc3d.services import backend
 from lcsc3d.core.app_logging import close_logging
 from test_eda_ir import fixture, FIXTURES
+from official_fixture import FixtureUnavailable, official_ad_cases
 
 
 def sexpr(payload):
@@ -81,7 +81,10 @@ class KiCadTests(unittest.TestCase):
         self.api.get_raw_3d_model_obj = lambda uuid: 'v 0 0 0\n'
 
     def test_all_27_official_samples_export_and_keep_units_pin_numbers_and_pad_counts(self):
-        cases = json.loads(gzip.decompress((FIXTURES / 'official_ad_cases.json.gz').read_bytes()))['cases']
+        try:
+            cases = official_ad_cases()
+        except FixtureUnavailable as error:
+            self.skipTest(str(error))
         for case in cases:
             with self.subTest(part=case['part']):
                 component = parse_component(case['data'], case['part'])

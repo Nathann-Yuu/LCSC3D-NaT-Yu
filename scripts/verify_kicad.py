@@ -1,7 +1,6 @@
 """Verify native KiCad parsing, rendering and physical geometry using isolated data."""
 import argparse
 from collections import Counter
-import gzip
 import json
 import math
 import os
@@ -15,6 +14,8 @@ sys.path.insert(0, str(ROOT / 'app'))
 from lcsc3d.eda.easyeda_import import parse_component
 from lcsc3d.eda.eda_ir import Pad, Pin, Via
 from lcsc3d.eda.kicad import build_library, FORMATS, pin_electrical_type
+sys.path.insert(0, str(ROOT / 'app/tests'))
+from official_fixture import FixtureUnavailable, official_ad_cases
 
 
 def expected_bbox(pad):
@@ -58,7 +59,11 @@ def main():
         return result.stdout.strip()
     version = run(['version'], 'version')
     fixtures = ROOT / 'app/tests/fixtures'
-    cases = json.loads(gzip.decompress((fixtures / 'official_ad_cases.json.gz').read_bytes()))['cases']
+    try:
+        cases = official_ad_cases()
+    except FixtureUnavailable as error:
+        print(f'Note: {error}; continuing with public component fixtures only.', file=sys.stderr)
+        cases = []
     cases += [{'part': p, 'data': json.loads((fixtures / (p + '.json')).read_text('utf-8'))}
               for p in ('C23922', 'C8734', 'C5879483', 'C31966')]
     components = [parse_component(c['data'], c['part']) for c in cases]

@@ -4,7 +4,6 @@ The reference was made by the unmodified official chameleon converter, not
 our exporter. Placed document coordinates are normalized to component origin.
 """
 from collections import Counter
-import gzip
 import json
 import math
 from pathlib import Path
@@ -16,14 +15,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lcsc3d.eda.altium import export_schlib, export_pcblib
 from lcsc3d.eda.eda_geometry import points
 from lcsc3d.core.errors import DownloadError
+from official_fixture import FixtureUnavailable, official_ad_cases
 
 if sys.platform == 'win32':
     from altium_inspect import schematic, pcb, region
 
 
 def cases():
-    with gzip.open(Path(__file__).parent / 'fixtures/official_ad_cases.json.gz', 'rt', encoding='utf-8') as f:
-        return json.load(f)['cases']
+    return official_ad_cases()
 
 
 def coordinate(row, key):
@@ -51,7 +50,10 @@ def contour_error(a, b):
 class OfficialAltiumTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.samples = cases()
+        try:
+            cls.samples = cases()
+        except FixtureUnavailable as error:
+            raise unittest.SkipTest(str(error))
         cls.generated = {c['part']: (schematic(export_schlib(c['data'], c['part'])),
                                      pcb(export_pcblib(c['data'], c['part']))) for c in cls.samples}
 

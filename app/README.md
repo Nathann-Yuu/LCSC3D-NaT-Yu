@@ -82,4 +82,4 @@ LC-Lib Conversion Tools 是面向硬件开发与 PCB 设计的 Windows 便携工
 
 ## 来源与许可
 
-LCSC3D 原作者为 [@Travelerrrrrr](https://github.com/Travelerrrrrr)，上游仓库为 [Travelerrrrrr/LCSC3D](https://github.com/Travelerrrrrr/LCSC3D)。本仓库 [Nathann-Yuu/LCSC3D-NaT-Yu](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu) 是基于上游代码的私有修改分支，不是原作者官方发布。原项目版权归原作者及贡献者所有；本分支保留上游 AGPL-3.0-or-later 许可证、版权和第三方声明，修改部分同样遵循该许可证。分发程序时请同时提供对应源码并保留相关声明。
+LCSC3D 原作者为 [@Travelerrrrrr](https://github.com/Travelerrrrrr)，上游仓库为 [Travelerrrrrr/LCSC3D](https://github.com/Travelerrrrrr/LCSC3D)。本仓库 [Nathann-Yuu/LCSC3D-NaT-Yu](https://github.com/Nathann-Yuu/LCSC3D-NaT-Yu) 是基于上游代码的第三方修改分支，不是原作者官方发布。原项目版权归原作者及贡献者所有；本分支保留上游 AGPL-3.0-or-later 许可证、版权和第三方声明，修改部分同样遵循该许可证。分发程序时请同时提供对应源码并保留相关声明。本项目与立创商城、嘉立创EDA / JLCEDA、EasyEDA、Altium、KiCad 等厂商无官方关联，相关商标与元件数据使用条件见仓库根目录 `TRADEMARKS.md` 与 `app/licenses/THIRD-PARTY.md`。

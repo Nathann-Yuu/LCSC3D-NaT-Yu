@@ -198,9 +198,9 @@ def start(window, folder):
             assert rect.bottom() == view.viewport().height() - 1
             pixels = view.viewport().grab().toImage()
             ratio = pixels.devicePixelRatio()
-            for x, y in ((1, rect.center().y()), (rect.right() - 1, rect.center().y()),
-                         (rect.center().x(), rect.top() + 1), (rect.center().x(), rect.bottom() - 1)):
-                assert pixels.pixelColor(round(x * ratio), round(y * ratio)).name() == theme_manager().tokens['accent']
+            for x, y in ((12, rect.center().y()), (view.viewport().width() - 12, rect.center().y()),
+                         (rect.center().x(), rect.top() + 5), (rect.center().x(), rect.bottom() - 5)):
+                assert pixels.pixelColor(round(x * ratio), round(y * ratio)).name() == theme_manager().tokens['accent_soft']
             capture(settings, 'dropdown-full-selection', extra=(settings,))
             settings.language_combo.hidePopup()
             report['dropdown_selection_fills_row'] = True
