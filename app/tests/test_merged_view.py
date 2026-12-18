@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 from lcsc3d.core.app_logging import close_logging
 from lcsc3d.core.app_settings import Preferences
+from lcsc3d.core.i18n import set_language
 from lcsc3d.core.errors import Cancelled
 from lcsc3d.ui.app_theme import theme_manager
 from lcsc3d.ui.library_preview import LibraryPreview, VectorPreview
@@ -123,6 +124,8 @@ class MergedViewTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.addCleanup(close_logging)
+        set_language('zh_CN')
+        self.addCleanup(set_language, 'zh_CN')
         theme_manager().apply(Preferences(theme_mode='light'))
 
     def test_prepare_svg_builds_hotspots_and_names(self):

@@ -9,6 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lcsc3d.core.errors import DownloadError
+from lcsc3d.core import i18n
 from lcsc3d.core.i18n import set_language
 from lcsc3d.eda.easyeda_import import parse_component
 from lcsc3d.eda.eda_ir import D, Model3D, ModelPlacement
@@ -134,9 +135,13 @@ class ModelGeometryTests(unittest.TestCase):
         report = check_model(self.component, box_obj(-1.6, 1.6, -0.8, 0.8, 0, 0.5))
         payload = report.to_dict()
         json.dumps(payload, ensure_ascii=False)
-        set_language('en_US')
-        from lcsc3d.core.i18n import render
-        self.assertEqual(render(payload['summary']), 'Current 3D model matches the footprint and name annotation envelope')
+        previous = i18n._language
+        try:
+            set_language('en_US')
+            from lcsc3d.core.i18n import render
+            self.assertEqual(render(payload['summary']), 'Current 3D model matches the footprint and name annotation envelope')
+        finally:
+            i18n._language = previous
 
 
 class ModelCheckUiTests(unittest.TestCase):

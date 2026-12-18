@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def classify_frozen_error(error):
+    if isinstance(error, subprocess.TimeoutExpired):
+        return f'TimeoutExpired: {error}'
     if not isinstance(error, RuntimeError) or not hasattr(error, 'report_path'):
         return None
     try:

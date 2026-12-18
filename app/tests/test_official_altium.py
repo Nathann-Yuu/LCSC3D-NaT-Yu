@@ -22,7 +22,10 @@ if sys.platform == 'win32':
 
 
 def cases():
-    return official_ad_cases()
+    try:
+        return official_ad_cases()
+    except FixtureUnavailable as error:
+        raise unittest.SkipTest(str(error))
 
 
 def coordinate(row, key):
