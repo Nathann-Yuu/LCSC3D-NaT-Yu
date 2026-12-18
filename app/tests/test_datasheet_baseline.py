@@ -659,7 +659,8 @@ class DialogAndUiTests(IsolatedCase):
     def test_through_hole_review_shows_hole_field_and_legend(self):
         from lcsc3d.ui.datasheet_baseline_ui import DatasheetReviewDialog
         dialog = DatasheetReviewDialog('C1', package='插件,P=2.54mm')
-        self.addCleanup(dialog.deleteLater)
+        dialog._auto_start_timer.stop()
+        self.addCleanup(lambda: (dialog.force_close(), dialog.deleteLater()))
         self.assertIn('hole_diameter', dialog.spin_fields)
         self.assertIn('内孔直径', dialog.legend_label.text())
         self.assertIn('d', dialog.legend_label.text())
@@ -904,6 +905,7 @@ class DialogAndUiTests(IsolatedCase):
         with patch.object(window, 'recheck_footprint') as recheck:
             dialog = window.open_datasheet_baseline()
             self.assertIsNotNone(dialog)
+            self.addCleanup(lambda: (dialog.force_close(), dialog.deleteLater()))
             self.assertEqual(dialog.part, 'C5879483')
             self.assertTrue(dialog.isWindow())
             self.assertIsNone(dialog._page_host)

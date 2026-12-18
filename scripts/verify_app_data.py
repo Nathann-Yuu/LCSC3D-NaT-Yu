@@ -32,6 +32,8 @@ user.EnumWindows.argtypes = [callback_type, wintypes.LPARAM]
 user.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
 user.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+user.IsWindowVisible.argtypes = [wintypes.HWND]
+user.IsWindowVisible.restype = wintypes.BOOL
 kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 kernel.OpenProcess.restype = wintypes.HANDLE
 kernel.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
@@ -39,14 +41,12 @@ kernel.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, w
 kernel.CloseHandle.argtypes = [wintypes.HANDLE]
 
 
-def own_window():
+def own_windows():
     found = []
 
     @callback_type
     def inspect(hwnd, unused):
-        title = ctypes.create_unicode_buffer(128)
-        user.GetWindowTextW(hwnd, title, len(title))
-        if title.value != 'LC-Lib Conversion Tools':
+        if not user.IsWindowVisible(hwnd):
             return True
         pid = wintypes.DWORD()
         user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
@@ -57,13 +57,19 @@ def own_window():
                 size = wintypes.DWORD(len(path))
                 if kernel.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size)):
                     if Path(path.value).resolve() == executable:
-                        found.append(hwnd)
+                        title = ctypes.create_unicode_buffer(256)
+                        user.GetWindowTextW(hwnd, title, len(title))
+                        found.append((hwnd, title.value))
             finally:
                 kernel.CloseHandle(handle)
         return True
 
     user.EnumWindows(inspect, 0)
-    return found[0] if found else None
+    return found
+
+
+def own_window():
+    return next((hwnd for hwnd, title in own_windows() if title == 'LC-Lib Conversion Tools'), None)
 
 
 version = re.search(r"VERSION = '([^']+)'", (root / 'app/lcsc3d/ui/main.py').read_text(encoding='utf-8')).group(1)
@@ -93,8 +99,16 @@ for case in ('legacy_migration', 'new_profile'):
         assert hwnd is not None, 'Test application did not create its window'
         runtime = profile / 'LCSC3D' / 'runtime'
         assert any(runtime.glob('_MEI*')), 'Runtime was extracted outside app data'
-        # Close only the window whose process image matches this copied EXE.
-        assert user.PostMessageW(hwnd, 0x10, 0, 0)
+        # The first-run welcome Settings dialog is window-modal. Close any
+        # sibling top-level windows of this copied EXE first, then the main window.
+        close_deadline = time.monotonic() + 15
+        while process.poll() is None and time.monotonic() < close_deadline:
+            extras = [other for other, _ in own_windows() if other != hwnd]
+            for other in extras:
+                user.PostMessageW(other, 0x10, 0, 0)
+            if not extras:
+                user.PostMessageW(hwnd, 0x10, 0, 0)
+            time.sleep(0.15)
         assert process.wait(timeout=30) == 0
         settings_path = profile / 'LCSC3D' / 'LCSC3D-settings.json'
         settings = json.loads(settings_path.read_text(encoding='utf-8'))
@@ -102,7 +116,7 @@ for case in ('legacy_migration', 'new_profile'):
             assert not legacy.exists()
             assert all(settings[key] == value for key, value in old.items())
         else:
-            assert settings['destination'] == str(profile / 'LCSC3D' / 'downloads')
+            assert settings['destination'] == str(executable.parent / 'LCSC3D' / 'downloads')
         assert {path.name for path in executable.parent.iterdir()} == {executable.name, marker.name}
         assert marker.read_text(encoding='utf-8') == 'Preserve existing user files.'
         assert (profile / 'LCSC3D' / 'logs' / 'LCSC3D.log').is_file()

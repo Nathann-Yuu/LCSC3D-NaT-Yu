@@ -30,6 +30,10 @@ class BuildEntryTests(unittest.TestCase):
         self.assertIn('--directory-zip', common)
         self.assertTrue((APP / 'LC-Lib Conversion Tools-directory.spec').is_file())
         self.assertTrue((APP / 'packaging' / 'directory-edition.marker').is_file())
+        workflow = (ROOT / '.github/workflows/windows.yml').read_text(encoding='utf-8')
+        self.assertGreaterEqual(workflow.count('python scripts/build_native.py'), 2)
+        self.assertLess(workflow.index('python scripts/build_native.py'),
+                        workflow.index('--self-test-material'))
 
     def select(self, *paths):
         result = subprocess.run([sys.executable, '-X', 'utf8', str(SELECTOR), '--files', *paths],

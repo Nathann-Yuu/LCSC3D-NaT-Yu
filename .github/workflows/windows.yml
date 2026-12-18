@@ -51,6 +51,18 @@ jobs:
       - name: Install dependencies
         if: steps.scope.outputs.docs_only != 'true'
         run: python -m pip install -r app/requirements-test.txt
+      - name: Ensure MinGW C++ compiler
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          if (-not (Get-Command g++ -ErrorAction SilentlyContinue) -and -not (Test-Path 'C:\mingw64\bin\g++.exe')) {
+            choco install mingw -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'MinGW C++ compiler installation failed' }
+          }
+      - name: Build native helpers
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          python scripts/build_native.py
+          if ($LASTEXITCODE -ne 0) { throw 'Native helper build failed' }
       - name: Run Material UI preflight
         if: steps.scope.outputs.docs_only != 'true'
         timeout-minutes: 5

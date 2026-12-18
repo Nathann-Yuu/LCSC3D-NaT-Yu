@@ -122,11 +122,15 @@ class ProgressTests(unittest.TestCase):
         self.addCleanup(bar.deleteLater)
         bar.setFraction(.1)
         self.assertEqual(bar.value(),0)
-        QTest.qWait(90)
+        deadline = time.monotonic() + 1.0
+        while bar.value() == 0 and time.monotonic() < deadline:
+            QTest.qWait(10)
         self.assertGreater(bar.value(),0)
         self.assertLess(bar.value(),1000)
         bar.setFraction(.25)
-        QTest.qWait(360)
+        deadline = time.monotonic() + 1.0
+        while bar.value() != 2500 and time.monotonic() < deadline:
+            QTest.qWait(10)
         self.assertEqual(bar.value(),2500)
         bar.setFraction(.1)
         self.assertEqual(bar.target,2500)
