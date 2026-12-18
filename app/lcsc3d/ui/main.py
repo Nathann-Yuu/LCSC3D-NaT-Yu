@@ -59,7 +59,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.13.2'
+VERSION = '2.13.3'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -3011,7 +3011,11 @@ class MainWindow(FramelessMainWindow):
                     'persist': True,
                     'findings': [{'severity': 'error', 'message': message}]}
         findings = [item for item in (report.get('findings') or []) if item.get('severity') != 'info']
-        errors, warnings = int(report.get('errors', 0)), int(report.get('warnings', 0))
+        errors = sum(item.get('severity') == 'error' for item in findings)
+        warnings = sum(item.get('severity') == 'warning' for item in findings)
+        manual_findings = [item for item in findings if str(item.get('code', '')).startswith('datasheet_')]
+        manual_errors = sum(item.get('severity') == 'error' for item in manual_findings)
+        manual_warnings = sum(item.get('severity') == 'warning' for item in manual_findings)
         state = 'error' if errors else 'warning' if warnings else 'ok'
         ipc = report.get('ipc') if isinstance(report.get('ipc'), dict) else None
         stages[0]['detail'] = str(report.get('package') or part)[:24]
@@ -3026,10 +3030,14 @@ class MainWindow(FramelessMainWindow):
         ]
         if ipc:
             metrics.append({'label': ui_text('IPC 标称'), 'value': str(ipc.get('label') or ipc.get('size') or '')})
-        metrics.append({'label': ui_text('提醒'), 'value': str(len(findings))})
+        metrics.append(self._scan_issue_metric(findings, errors, warnings))
         summary = str(report.get('summary') or '').strip()
         if not summary:
             summary = ui_text('封装检查通过') if state == 'ok' else ui_text('封装检查完成')
+        if manual_findings:
+            native = self._footprint_issue_summary(errors - manual_errors, warnings - manual_warnings)
+            summary = str(ui_message('{0} · {1}', native,
+                                     self._manual_issue_summary(manual_errors, manual_warnings)))
         return {**common, 'state': state, 'summary': summary, 'stages': stages, 'metrics': metrics,
                 'persist': bool(persist or manual or state in ('warning', 'error')),
                 'findings': [{'severity': item.get('severity', 'warning'), 'message': str(item.get('message', ''))}
@@ -3047,8 +3055,16 @@ class MainWindow(FramelessMainWindow):
             part, entry, persist=persist, manual=self.footprint_scan_manual)
         self.footprint_scan_shown_for = part
         self.footprint_view.update_scan(payload)
+        report = entry.get('report') if isinstance(entry, dict) else None
+        findings = [item for item in ((report or {}).get('findings') or [])
+                    if item.get('severity') != 'info']
         log_event('INFO', 'footprint.scan_finished', part=safe_part(part), state=payload['state'],
-                  findings=len(payload.get('findings') or []), persisted=bool(payload.get('persist')))
+                  findings=len(findings),
+                  errors=sum(item.get('severity') == 'error' for item in findings),
+                  warnings=sum(item.get('severity') == 'warning' for item in findings),
+                  manual_findings=sum(str(item.get('code', '')).startswith('datasheet_')
+                                      for item in findings),
+                  persisted=bool(payload.get('persist')))
 
     def dismiss_footprint_scan(self):
         part = self.current_preview
@@ -3153,14 +3169,25 @@ class MainWindow(FramelessMainWindow):
             status_text, state = ui_text('异常'), 'error'
             tooltip = ui_message('封装检查暂不可用：{0}', error) if error else ui_text('封装检查暂不可用')
         else:
+            findings = report.get('findings') or []
+            manual = [item for item in findings
+                      if str(item.get('code', '')).startswith('datasheet_')]
+            manual_errors = sum(item.get('severity') == 'error' for item in manual)
+            manual_warnings = sum(item.get('severity') == 'warning' for item in manual)
+            native_errors = max(0, int(report.get('errors', 0)) - manual_errors)
+            native_warnings = max(0, int(report.get('warnings', 0)) - manual_warnings)
+            native_findings = [item for item in findings
+                               if not str(item.get('code', '')).startswith('datasheet_')]
             flagged = bool(report.get('errors') or report.get('warnings'))
-            if report.get('errors'):
-                status_text, state = ui_text('异常') + ' ' + str(report['errors']), 'error'
-            elif report.get('warnings'):
-                status_text, state = ui_text('存疑') + ' ' + str(report['warnings']), 'warning'
+            if native_errors:
+                status_text, state = ui_text('异常') + ' ' + str(native_errors), 'error'
+            elif native_warnings:
+                status_text, state = ui_text('存疑') + ' ' + str(native_warnings), 'warning'
             else:
                 status_text, state = ui_text('通过'), 'ok'
-            tooltip = '\n'.join(f['message'] for f in report.get('findings', [])) or report.get('summary', '')
+            native_messages = [str(item.get('message', '')) for item in native_findings
+                               if item.get('message') and item.get('severity') != 'info']
+            tooltip = '\n'.join(native_messages) or ui_text('封装几何与 IPC 检查通过')
         self.footprint_check_chip.set_status(status_text, state, render(tooltip) if tooltip else '', busy=False)
         configured = configuration_state()[0]
         busy = self.ai_review_worker is not None
@@ -3183,6 +3210,42 @@ class MainWindow(FramelessMainWindow):
     def _model_mm(value):
         text = f'{float(value):.2f}'.rstrip('0').rstrip('.')
         return text if text not in ('', '-0') else '0'
+
+    @staticmethod
+    def _footprint_issue_summary(errors, warnings):
+        if errors and warnings:
+            return ui_message('封装检查：{0} 项错误、{1} 项提醒', errors, warnings)
+        if errors:
+            return ui_message('封装检查：{0} 项错误', errors)
+        if warnings:
+            return ui_message('封装检查：{0} 项提醒', warnings)
+        return ui_text('封装检查通过')
+
+    @staticmethod
+    def _model_issue_summary(errors, warnings):
+        if errors and warnings:
+            return ui_message('3D 模型校对：{0} 项异常、{1} 项提醒', errors, warnings)
+        if errors:
+            return ui_message('3D 模型校对：{0} 项异常', errors)
+        if warnings:
+            return ui_message('3D 模型校对：{0} 项提醒', warnings)
+        return ui_text('当前 3D 模型与封装及名称标注范围相符')
+
+    @staticmethod
+    def _manual_issue_summary(errors, warnings):
+        if errors and warnings:
+            return ui_message('手册核对：{0} 项错误、{1} 项提醒', errors, warnings)
+        if errors:
+            return ui_message('手册核对：{0} 项错误', errors)
+        return ui_message('手册核对：{0} 项提醒', warnings)
+
+    @staticmethod
+    def _scan_issue_metric(findings, errors, warnings):
+        if errors and warnings:
+            return {'label': ui_text('异常') + ' / ' + ui_text('提醒'), 'value': f'{errors} / {warnings}'}
+        if errors:
+            return {'label': ui_text('异常'), 'value': str(errors)}
+        return {'label': ui_text('提醒'), 'value': str(warnings)}
 
     def _model_entry_state(self, entry):
         report = entry.get('report') if isinstance(entry, dict) else None
@@ -3210,7 +3273,11 @@ class MainWindow(FramelessMainWindow):
                     'stages': stages, 'metrics': [], 'persist': True, 'diagram': None,
                     'findings': [{'severity': 'error', 'message': message, 'code': 'model_check_failed'}]}
         findings = [item for item in (report.get('findings') or []) if item.get('severity') != 'info']
-        errors, warnings = int(report.get('errors', 0)), int(report.get('warnings', 0))
+        errors = sum(item.get('severity') == 'error' for item in findings)
+        warnings = sum(item.get('severity') == 'warning' for item in findings)
+        manual_findings = [item for item in findings if str(item.get('code', '')).startswith('datasheet_')]
+        manual_errors = sum(item.get('severity') == 'error' for item in manual_findings)
+        manual_warnings = sum(item.get('severity') == 'warning' for item in manual_findings)
         state = report.get('state') if report.get('state') in ('ok', 'warning', 'error') else (
             'error' if errors else 'warning' if warnings else 'ok')
         model_bounds = report.get('model_bounds')
@@ -3225,7 +3292,8 @@ class MainWindow(FramelessMainWindow):
                                if placed else ui_text('使用原始模型包络'))
         if nominal:
             stages[3]['detail'] = ui_text('标称 ') + ' · '.join(
-                f'{axis} {self._model_mm(value)}' for axis, value in nominal.items() if axis in ('L', 'W', 'H'))
+                f'{axis} {self._model_mm(value)}' for axis, value in nominal.items()
+                if axis in ('L', 'W', 'H', 'LS'))
         elif footprint:
             stages[3]['detail'] = ui_text('按焊盘范围复核')
         else:
@@ -3240,11 +3308,16 @@ class MainWindow(FramelessMainWindow):
                             'value': f'{self._model_mm(fw)}×{self._model_mm(fh)} mm'})
         if nominal:
             metrics.append({'label': ui_text('标称'), 'value': ' '.join(
-                f'{axis}{self._model_mm(value)}' for axis, value in nominal.items() if axis in ('L', 'W', 'H'))})
-        metrics.append({'label': ui_text('提醒'), 'value': str(len(findings))})
+                f'{axis}{self._model_mm(value)}' for axis, value in nominal.items()
+                if axis in ('L', 'W', 'H', 'LS'))})
+        metrics.append(self._scan_issue_metric(findings, errors, warnings))
         summary = str(report.get('summary') or '').strip()
         if not summary:
             summary = ui_text('当前 3D 模型与封装及名称标注范围相符') if state == 'ok' else ui_text('3D 模型校对完成')
+        if manual_findings:
+            native = self._model_issue_summary(errors - manual_errors, warnings - manual_warnings)
+            summary = str(ui_message('{0} · {1}', native,
+                                     self._manual_issue_summary(manual_errors, manual_warnings)))
         diagram = {
             'model': list(placed) if placed else list(model_bounds) if model_bounds else None,
             'model_bounds': list(model_bounds) if model_bounds else None,
@@ -3303,9 +3376,16 @@ class MainWindow(FramelessMainWindow):
         self.model_scan_result = payload
         self.model_scan_shown_for = part
         self._flush_model_scan()
+        report = entry.get('report') if isinstance(entry, dict) else None
+        findings = [item for item in ((report or {}).get('findings') or [])
+                    if item.get('severity') != 'info']
         log_event('INFO', 'model.scan_finished', part=safe_part(part), state=payload['state'],
-                  findings=len(payload.get('findings') or []), manual=bool(manual),
-                  persisted=bool(payload.get('persist')))
+                  findings=len(findings),
+                  errors=sum(item.get('severity') == 'error' for item in findings),
+                  warnings=sum(item.get('severity') == 'warning' for item in findings),
+                  manual_findings=sum(str(item.get('code', '')).startswith('datasheet_')
+                                      for item in findings),
+                  manual=bool(manual), persisted=bool(payload.get('persist')))
 
     def dismiss_model_scan(self):
         part = self.current_preview
@@ -3442,17 +3522,24 @@ class MainWindow(FramelessMainWindow):
             tooltip = ui_message('3D 模型校对暂不可用：{0}', error) if error else ui_text('3D 模型校对暂不可用')
         else:
             warnings, errors = int(report.get('warnings', 0)), int(report.get('errors', 0))
-            state = report.get('state') if report.get('state') in ('ok', 'warning', 'error') else (
-                'error' if errors else 'warning' if warnings else 'ok')
-            if state == 'error':
-                status_text = ui_text('异常') + ' ' + str(errors or len(report.get('findings', [])))
-            elif state == 'warning':
-                status_text = ui_text('存疑') + ' ' + str(warnings)
-            else:
-                status_text = ui_text('通过')
             findings = report.get('findings') or []
-            tooltip = '\n'.join(str(item.get('message', '')) for item in findings if item.get('message')) \
-                or str(report.get('summary') or '')
+            manual = [item for item in findings
+                      if str(item.get('code', '')).startswith('datasheet_')]
+            manual_errors = sum(item.get('severity') == 'error' for item in manual)
+            manual_warnings = sum(item.get('severity') == 'warning' for item in manual)
+            native_errors = max(0, errors - manual_errors)
+            native_warnings = max(0, warnings - manual_warnings)
+            native_findings = [item for item in findings
+                               if not str(item.get('code', '')).startswith('datasheet_')]
+            if native_errors:
+                status_text, state = ui_text('异常') + ' ' + str(native_errors), 'error'
+            elif native_warnings:
+                status_text, state = ui_text('存疑') + ' ' + str(native_warnings), 'warning'
+            else:
+                status_text, state = ui_text('通过'), 'ok'
+            native_messages = [str(item.get('message', '')) for item in native_findings
+                               if item.get('message') and item.get('severity') != 'info']
+            tooltip = '\n'.join(native_messages) or ui_text('当前 3D 模型与封装及名称标注范围相符')
         self.model_check_chip.set_status(status_text, state, render(tooltip) if tooltip else '', busy=False)
 
     def update_datasheet_badge(self, part=None):

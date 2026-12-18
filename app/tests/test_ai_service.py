@@ -420,6 +420,42 @@ class FootprintCheckUiTests(ServiceTestCase):
         self.assertEqual(window.footprint_check_chip.property('state'), 'pending')
         self.assertTrue(window.footprint_check_chip.busy)
 
+    def test_scan_payload_separates_error_warning_counts_and_manual_scope(self):
+        window = self.window
+        report = dict(self.report)
+        report.update({
+            'state': 'error', 'errors': 2, 'warnings': 1, 'summary': '封装检查：2 项错误、1 项提醒',
+            'findings': [
+                {'severity': 'error', 'code': 'datasheet_pad_length_mismatch', 'message': 'm1'},
+                {'severity': 'error', 'code': 'datasheet_pad_span_x_mismatch', 'message': 'm2'},
+                {'severity': 'warning', 'code': 'datasheet_pad_span_y_deviation', 'message': 'm3'},
+                {'severity': 'info', 'code': 'datasheet_footprint_checked', 'message': 'info'}]})
+        payload = window.footprint_scan_payload('C5879483', {'report': report, 'error': ''})
+        metrics = {item['label']: item['value'] for item in payload['metrics']}
+        self.assertEqual(metrics['异常 / 提醒'], '2 / 1')
+        self.assertNotIn('提醒', metrics)
+        self.assertEqual(payload['summary'], '封装检查通过 · 手册核对：2 项错误、1 项提醒')
+
+    def test_manual_datasheet_findings_do_not_inflate_native_footprint_chip(self):
+        window = self.window
+        report = dict(self.report)
+        report.update({
+            'state': 'error', 'errors': 3, 'warnings': 0, 'passed': False,
+            'summary': '封装检查：3 项错误',
+            'findings': [
+                {'severity': 'error', 'code': 'datasheet_pad_length_mismatch', 'message': 'm1'},
+                {'severity': 'error', 'code': 'datasheet_pad_span_x_mismatch', 'message': 'm2'},
+                {'severity': 'error', 'code': 'datasheet_pad_span_y_mismatch', 'message': 'm3'}]})
+        window.footprint_cache['C5879483'] = {'report': report, 'error': ''}
+        window.update_footprint_check_ui('C5879483')
+        self.assertEqual(window.footprint_check_chip.text(), '● 封装校对 · 通过')
+        self.assertEqual(window.footprint_check_chip.property('state'), 'ok')
+        self.assertIn('封装几何与 IPC 检查通过', window.footprint_check_chip.toolTip())
+        payload = window.footprint_scan_payload('C5879483', window.footprint_cache['C5879483'])
+        metrics = {item['label']: item['value'] for item in payload['metrics']}
+        self.assertEqual(metrics['异常'], '3')
+        self.assertEqual(payload['summary'], '封装检查通过 · 手册核对：3 项错误')
+
     def test_footprint_scan_payload_reflects_real_report_and_checks_canvas_script(self):
         window = self.window
         scanning = window.footprint_scan_payload('C5879483')

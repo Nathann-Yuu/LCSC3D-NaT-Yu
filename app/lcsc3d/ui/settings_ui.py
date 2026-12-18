@@ -407,7 +407,7 @@ class SettingsDialog(QDialog):
         for family in QFontDatabase.families():
             self.font_combo.addItem(family, family)
         self.font_combo.setFixedWidth(180)
-        self.font_combo.setMaxVisibleItems(8)
+        self.font_combo.setMaxVisibleItems(6)
         self.font_combo.setStyleSheet('QComboBox { combobox-popup: 0; } '
                                      'QComboBox QAbstractItemView { padding:0; } '
                                      'QComboBox QAbstractItemView::item { min-height:24px; padding:0 4px; margin:0; }')

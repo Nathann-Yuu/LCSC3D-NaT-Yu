@@ -18,10 +18,21 @@ def read_cart_bundle(client, cancelled=None, *, cart_code='', carts=None):
     """Read the cart list (when needed), selected cart rows, and item groups."""
     if carts is None:
         carts = read_cart_list(client, cancelled)
+    carts = [dict(cart) for cart in carts]
     codes = [cart['code'] for cart in carts]
     selected = cart_code if cart_code in codes else next(
         (cart['code'] for cart in carts if cart.get('is_default')), codes[0] if codes else '')
     data = read_cart_data(client, cancelled, cart_code=selected)
+    if selected:
+        for cart in carts:
+            if cart.get('code') == selected:
+                previous = cart.get('count')
+                cart['count'] = len(data['rows'])
+                if previous != cart['count']:
+                    log_event('INFO', 'cart.count_reconciled',
+                              server_count=previous if isinstance(previous, int) and not isinstance(previous, bool) else None,
+                              row_count=cart['count'])
+                break
     try:
         group_info = read_item_groups(client, selected, cancelled)
     except SessionExpired:
@@ -109,13 +120,9 @@ class CommerceActions:
         self.status.setText(tr('正在读取购物车…'))
         client = self.client
         requested = cart_code if isinstance(cart_code, str) and cart_code else self.cart_code
-        cached_carts = list(self.carts) if self.carts else None
 
         def fetch(stop, progress):
-            if cached_carts:
-                carts = cached_carts
-            else:
-                carts = read_cart_list(client, stop)
+            carts = read_cart_list(client, stop)
             return read_cart_bundle(client, stop, cart_code=requested, carts=carts)
 
         self.jobs.start('cart-read', fetch, self.cart_loaded, self.cart_read_failed)

@@ -69,7 +69,7 @@ def start(window, destination):
             assert popup.isVisible()
             assert popup.window() is dialog and not popup.isWindow() and dialog.isWindow()
             assert popup.width() <= combo.width() + 2, 'Font popup wider than its field'
-            assert popup.height() <= 8 * view.sizeHintForRow(0) + 4, 'Font popup exceeds eight rows'
+            assert popup.height() <= 6 * view.sizeHintForRow(0) + 4, 'Font popup exceeds six rows'
             assert view.sizeHintForRow(0) >= view.fontMetrics().height(), 'Font row clips its text'
             assert view.verticalScrollBar().isVisible()
             assert view.verticalScrollBar().maximum() > 0

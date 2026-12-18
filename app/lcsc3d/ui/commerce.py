@@ -246,7 +246,8 @@ class CartPanel(QWidget):
         self.cart_combo.clear()
         for cart in self.carts:
             count = cart.get('count')
-            label = f"{cart.get('name', '')}" + (f" ({count})" if isinstance(count, int) and count > 0 else '')
+            label = f"{cart.get('name', '')}" + (
+                f" ({count})" if isinstance(count, int) and not isinstance(count, bool) and count >= 0 else '')
             self.cart_combo.addItem(label, cart.get('code'))
         self.cart_combo.setCurrentIndex(max(0, self.cart_combo.findData(selected)))
         self.cart_combo.blockSignals(False)

@@ -94,6 +94,24 @@ class IsolatedCase(unittest.TestCase):
 
 
 class ParserTests(unittest.TestCase):
+    def test_grouped_outline_and_land_pattern_candidates_use_recommended_pads(self):
+        outline = ('PACKAGE OUTLINE\nSmall footprint 6-pin SOT-23 package\n'
+                   'A\n3.05\n2.75\nB 1.75\n1.45\n'
+                   '2X 0.95\n6X 0.50\n0.25\nDBV0006A SOT-23 - 1.45 mm max height\n'
+                   'All linear dimensions are in millimeters')
+        land = ('EXAMPLE BOARD LAYOUT\n6X (1.1)\n6X (0.6)\n(2.6)\n2X (0.95)\n'
+                'All linear dimensions are in millimeters')
+        extraction = parse_datasheet_pages([outline, land])
+        self.assertEqual(extraction.candidates['pad_count'].value, 6)
+        self.assertEqual(extraction.candidates['pitch'].value, 0.95)
+        self.assertEqual(extraction.candidates['pitch'].page, 1)
+        self.assertEqual(extraction.candidates['pad_width'].value, 0.6)
+        self.assertEqual(extraction.candidates['pad_length'].value, 1.1)
+        self.assertEqual(extraction.candidates['pad_width'].page, 2)
+        self.assertIn('6X (0.6)', extraction.candidates['pad_width'].snippet)
+        for missing in ('body_l', 'body_w', 'body_h', 'pad_span_x', 'pad_span_y'):
+            self.assertNotIn(missing, extraction.candidates)
+
     def test_english_candidates_include_page_and_snippet(self):
         extraction = parse_datasheet_pages([
             'Package Dimensions (mm)\nBody Length L = 7.00 mm\nBody Width W = 7.00 mm',
@@ -409,6 +427,24 @@ class ModelDatasheetTests(unittest.TestCase):
         self.assertFalse(any(item.severity in ('warning', 'error') and item.code.startswith('datasheet_')
                              for item in report.findings))
 
+    def test_lead_span_skips_body_width_and_keeps_length_and_height_checks(self):
+        from lcsc3d.eda.datasheet_check import compare_model_datasheet
+        from lcsc3d.eda.model_check import nominal_dimensions
+        self.assertEqual(nominal_dimensions('SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL'),
+                         {'L': 2.9, 'W': 1.6, 'LS': 2.8})
+        findings, meta = compare_model_datasheet(self.baseline(body_l=2.9, body_h=1.45),
+                                                 {'L': 2.9, 'W': 2.81, 'H': 1.65},
+                                                 lead_span=2.8)
+        self.assertEqual(meta['compared'], ['body_x', 'body_z'])
+        self.assertEqual(meta['mismatched'], ['Z'])
+        self.assertEqual([item.code for item in findings if item.severity != 'info'],
+                         ['datasheet_model_dimension_deviation'])
+        square, square_meta = compare_model_datasheet(self.baseline(body_l=7.0, body_w=7.0, body_h=1.4),
+                                                      {'L': 9.0, 'W': 9.0, 'H': 1.4},
+                                                      lead_span=9.0)
+        self.assertEqual(square_meta['compared'], ['body_z'])
+        self.assertEqual([item.code for item in square if item.severity != 'info'], [])
+
     def test_center_offset_and_missing_geometry(self):
         baseline = self.baseline()
         dims = {'L': 3.2, 'W': 1.6, 'H': 0.5}
@@ -520,6 +556,55 @@ class DialogAndUiTests(IsolatedCase):
         self.assertEqual(other.package_type, 'through_hole')
         self.assertIn('通孔', other.package_label.text())
         self.assertEqual(other.field_labels['pad_count'].text(), '引脚/焊盘数量')
+
+    def test_explicit_package_type_is_not_overwritten_by_generic_extraction(self):
+        from lcsc3d.ui.datasheet_baseline_ui import DatasheetReviewDialog
+        for package, expected, label in (
+                ('BGA-100_L8.0-W8.0-P0.80-R10-C10-BL', 'bga', 'BGA'),
+                ('RJ45-TH_HY951180A', 'through_hole', '通孔'),
+                ('CONN-TH_X2026WR-2-04D-46SN', 'through_hole', '通孔')):
+            with self.subTest(package=package):
+                dialog = DatasheetReviewDialog('C2040', package=package)
+                self.addCleanup(lambda d=dialog: (d.force_close(), d.deleteLater()))
+                dialog._auto_start_timer.stop()
+                result = {**self.extract_result(), 'package': '', 'package_type': 'generic', 'packages': []}
+                dialog._extract_loaded(dialog.part, result)
+                self.assertEqual(dialog.package_type, expected)
+                self.assertEqual(dialog.diagram.package_type, expected)
+                self.assertIn(label, dialog.package_label.text())
+
+    def test_explicit_extract_clears_stale_baseline_values_without_candidates(self):
+        from lcsc3d.ui.datasheet_baseline_ui import DatasheetReviewDialog
+        save_baseline(DatasheetBaseline.from_mapping({
+            'part': 'C2040', 'body_l': 1.75, 'body_w': 3.05, 'pad_length': 0.62,
+            'source_pages': [1], 'evidence': {'body_l': {'page': 1, 'snippet': 'stale'}}}))
+        dialog = DatasheetReviewDialog('C2040')
+        self.addCleanup(lambda: (dialog.force_close(), dialog.deleteLater()))
+        dialog._auto_start_timer.stop()
+        self.assertEqual(dialog.spin_fields['body_l'].value(), 1.75)
+        self.assertTrue(dialog.evidence_buttons['body_l'].isVisibleTo(dialog))
+        dialog._apply_candidates = True
+        result = self.extract_result()
+        result['candidates'] = {'pad_count': {'value': 6, 'page': 1, 'snippet': '6-pin SOT-23'}}
+        dialog._extract_loaded(dialog.part, result)
+        self.assertEqual(dialog.spin_fields['pad_count'].value(), 6)
+        for missing in ('body_l', 'body_w', 'pad_length'):
+            self.assertEqual(dialog.spin_fields[missing].value(), 0.0)
+        self.assertFalse(dialog.evidence_buttons['body_l'].isVisibleTo(dialog))
+        self.assertIn('6-pin SOT-23', dialog.evidence_labels['pad_count'].text())
+
+    def test_existing_baseline_candidates_mismatch_marks_pending_review(self):
+        from lcsc3d.ui.datasheet_baseline_ui import DatasheetReviewDialog
+        save_baseline(DatasheetBaseline.from_mapping({
+            'part': 'C2040', 'pitch': 0.45, 'pad_count': 6, 'source_pages': [1]}))
+        dialog = DatasheetReviewDialog('C2040')
+        self.addCleanup(lambda: (dialog.force_close(), dialog.deleteLater()))
+        dialog._auto_start_timer.stop()
+        dialog._apply_candidates = False
+        dialog._extract_loaded(dialog.part, self.extract_result())
+        self.assertEqual(dialog.state_badge.text(), '● 待确认')
+        self.assertIn('与当前确认值不同', dialog.status.text())
+        self.assertIn('2', dialog.status.text())
 
     def test_unified_check_chip_status_and_idle_activation(self):
         from lcsc3d.ui.check_chip import CheckChip

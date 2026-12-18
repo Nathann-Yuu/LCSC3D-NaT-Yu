@@ -78,6 +78,32 @@ class ModelGeometryTests(unittest.TestCase):
                          {'L': 3.2, 'W': 1.6, 'H': 0.6})
         self.assertIsNone(nominal_dimensions('LED-0603', 'C2040', 'DB15-TH_09682537613'))
 
+    def test_lead_span_compares_envelope_without_flagging_body_width(self):
+        component = replace(fixture('C20197'), footprint_name='SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL')
+        report = check_model(component, box_obj(-1.45, 1.45, -1.405, 1.405, 0, 1.45),
+                             model_name='SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL')
+        self.assertNotIn('model_dimension_mismatch', codes(report))
+        self.assertNotIn('model_dimension_deviation', codes(report))
+        self.assertIn('LS', report.to_dict()['nominal'])
+        from lcsc3d.eda.datasheet_check import DatasheetBaseline
+        baseline = DatasheetBaseline.from_mapping({
+            'part': 'C20197', 'body_l': 2.9, 'body_w': 1.6, 'body_h': 1.45, 'tolerance': 0.1})
+        matched = check_model(component, box_obj(-1.45, 1.45, -1.405, 1.405, 0, 1.45), baseline=baseline,
+                              model_name='SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL')
+        self.assertEqual([item.code for item in matched.findings if item.code.startswith('datasheet_model_dimension')],
+                         [])
+        taller = check_model(component, box_obj(-1.45, 1.45, -1.405, 1.405, 0, 1.65), baseline=baseline,
+                             model_name='SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL')
+        self.assertEqual([item.code for item in taller.findings if item.code.startswith('datasheet_model_dimension')],
+                         ['datasheet_model_dimension_deviation'])
+        wrong = check_model(component, box_obj(-1.9, 1.9, -1.405, 1.405, 0, 1.45), baseline=baseline,
+                            model_name='SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL')
+        self.assertEqual([item.code for item in wrong.findings
+                          if item.severity != 'info' and item.code in
+                          ('model_dimension_mismatch', 'model_dimension_deviation',
+                           'datasheet_model_dimension_mismatch', 'datasheet_model_dimension_deviation')],
+                         ['datasheet_model_dimension_mismatch'])
+
     def test_swapped_model_orientation_is_a_warning(self):
         component = make_component(package='TEST', pads=[make_pad('1', -4, 0, 2, 2), make_pad('2', 4, 0, 2, 2)])
         component = replace(component, models=(Model3D('model', 'model', placement=ModelPlacement(
@@ -229,6 +255,38 @@ class ModelCheckUiTests(unittest.TestCase):
         self.assertFalse(window.model_check_chip.busy)
         self.assertEqual(window.model_check_chip.property('state'), 'warning')
         self.assertTrue(any('updateModelScan' in call for call in calls))
+
+    def test_model_scan_payload_counts_errors_and_warnings_separately(self):
+        window = self.window
+        report = {
+            'state': 'error', 'errors': 2, 'warnings': 1, 'passed': False,
+            'summary': '3D 模型校对：2 项异常、1 项提醒',
+            'findings': [
+                {'severity': 'error', 'code': 'model_dimension_mismatch', 'message': 'e1'},
+                {'severity': 'error', 'code': 'datasheet_model_dimension_mismatch', 'message': 'e2'},
+                {'severity': 'warning', 'code': 'datasheet_model_dimension_deviation', 'message': 'w1'}]}
+        payload = window.model_scan_payload('C20197', {'report': report, 'error': ''})
+        metrics = {item['label']: item['value'] for item in payload['metrics']}
+        self.assertEqual(metrics['异常 / 提醒'], '2 / 1')
+        self.assertNotIn('提醒', metrics)
+        self.assertEqual(payload['summary'], '3D 模型校对：1 项异常 · 手册核对：1 项错误、1 项提醒')
+
+    def test_manual_datasheet_findings_do_not_inflate_native_model_chip(self):
+        window = self.window
+        report = {
+            'state': 'error', 'errors': 1, 'warnings': 1, 'passed': False,
+            'summary': '3D 模型校对：1 项异常、1 项提醒',
+            'findings': [
+                {'severity': 'error', 'code': 'datasheet_model_dimension_mismatch', 'message': 'manual e'},
+                {'severity': 'warning', 'code': 'datasheet_model_dimension_deviation', 'message': 'manual w'}]}
+        window.model_check_cache['C5879483'] = {'report': report, 'error': ''}
+        window.update_model_check_ui('C5879483')
+        self.assertEqual(window.model_check_chip.text(), '● 3D 校对 · 通过')
+        self.assertEqual(window.model_check_chip.property('state'), 'ok')
+        payload = window.model_scan_payload('C5879483', window.model_check_cache['C5879483'])
+        metrics = {item['label']: item['value'] for item in payload['metrics']}
+        self.assertEqual(metrics['异常 / 提醒'], '1 / 1')
+        self.assertEqual(payload['summary'], '当前 3D 模型与封装及名称标注范围相符 · 手册核对：1 项错误、1 项提醒')
 
     def test_model_scan_payload_diagram_and_retention_rules(self):
         from types import SimpleNamespace

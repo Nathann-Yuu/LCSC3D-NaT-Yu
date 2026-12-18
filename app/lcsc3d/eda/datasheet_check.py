@@ -185,6 +185,8 @@ _PACKAGE_TOKEN = re.compile(r'(?i)\b(?:LQFP|TQFP|QFP|QFN|DFN|UFBGA|TFBGA|FBGA|BG
 _TOC_LEADER = re.compile(r'\.{3,}|…')
 _PIN_COUNT_TOKEN = re.compile(r'(?i)\b(?:LQFP|TQFP|QFP|QFN|DFN|UFBGA|TFBGA|FBGA|BGA|WLCSP)-?(\d{1,4})(?![+0-9])')
 _TABLE_FIELDS = {'D': 'body_l', 'E': 'body_w', 'A': 'body_h', 'e': 'pitch'}
+_GROUPED_DIMENSION = re.compile(r'(?i)(?<![A-Z0-9])(\d{1,3})\s*X\s*\(?\s*(\d{1,3}(?:\.\d+)?)\s*\)?(?![0-9])')
+_LAND_PATTERN_PAGE = re.compile(r'(?i)example\s+board\s+layout|land\s+pattern|recommended\s+land|推荐焊盘|封装焊盘')
 _PACKAGE_BGA = re.compile(r'(?i)(?<![A-Z])(?:[TUWV]?FBGA|BGA|WLCSP|CSP|LGA)(?![A-Z])|球栅')
 _PACKAGE_THROUGH_HOLE = re.compile(
     r'(?i)(?<![A-Z])(?:P?DIP|CDIP|SIP|ZIP|THT|PIN.?HEADER|HEADER|HDR|WAFER|'
@@ -369,6 +371,80 @@ def _table_candidates(lines, page_number):
     return results
 
 
+def _grouped_candidates(pages, best):
+    """Extract repeated dimensions such as ``6X (1.1)`` and ``2X 0.95``.
+
+    Package outline and land-pattern drawings often omit dimension letters and
+    list repeated values as ``NX value``. Only assign the two repeated pad
+    sizes on a land-pattern page and a single ``2X`` value as pitch, so
+    unrelated body measurements stay blank for manual confirmation.
+    """
+    land_groups, pitch_values = {}, []
+    for index, page_text in enumerate(pages):
+        if not page_text:
+            continue
+        mechanical = bool(_MECHANICAL_PAGE.search(page_text) and _WORD_MM.search(page_text))
+        land = bool(_LAND_PATTERN_PAGE.search(page_text) and _WORD_MM.search(page_text))
+        if not (mechanical or land):
+            continue
+        page_number = index + 1
+        for line_index, raw_line in enumerate(page_text.splitlines()):
+            line = ' '.join(raw_line.split())
+            if not line or len(line) > 500:
+                continue
+            for match in _GROUPED_DIMENSION.finditer(line):
+                try:
+                    count, value = int(match.group(1)), float(match.group(2))
+                except (TypeError, ValueError):
+                    continue
+                snippet = _snippet(line)
+                if count == 2 and 0.1 <= value <= 5.0:
+                    pitch_values.append((page_number, line_index, value, snippet))
+                if land and count >= 2:
+                    land_groups.setdefault(count, []).append((value, page_number, line_index, snippet))
+    if 'pitch' not in best or best['pitch'][0][0] > 14:
+        for page_number, line_index, value, snippet in pitch_values:
+            if not _field_value_valid('pitch', value):
+                continue
+            candidate = DatasheetCandidate('pitch', value, page_number, snippet)
+            order = (15, page_number, line_index)
+            existing = best.get('pitch')
+            if existing is None or order < existing[0]:
+                best['pitch'] = (order, candidate)
+            break
+    pad_count = best.get('pad_count')[1].value if 'pad_count' in best else None
+    groups = []
+    for count, entries in land_groups.items():
+        if pad_count is not None and count != pad_count:
+            continue
+        values = {}
+        for value, page_number, line_index, snippet in entries:
+            values.setdefault(value, (page_number, line_index, snippet))
+        if len(values) < 2:
+            continue
+        ordered = sorted(values)
+        groups.append((-count, ordered, values))
+    if not groups:
+        return
+    groups.sort(key=lambda item: item[0])
+    _, ordered, values = groups[0]
+    # Prefer the exact two smallest repeated sizes; extra repeated values are
+    # ambiguous, so leave them for manual review instead of guessing.
+    if len(ordered) == 2:
+        low, high = ordered
+        assignments = (('pad_width', low), ('pad_length', high))
+    else:
+        return
+    for field, value in assignments:
+        if not _field_value_valid(field, value):
+            continue
+        page_number, line_index, snippet = values[value]
+        order = (16, page_number, line_index)
+        existing = best.get(field)
+        if existing is None or order < existing[0]:
+            best[field] = (order, DatasheetCandidate(field, value, page_number, snippet))
+
+
 def parse_datasheet_pages(pages):
     """Return candidate datasheet fields with page and source-line evidence."""
     if not isinstance(pages, (list, tuple)):
@@ -475,6 +551,8 @@ def parse_datasheet_pages(pages):
                 break
             if 'pad_count' in best:
                 break
+    if not ambiguous:
+        _grouped_candidates(normalized, best)
     return DatasheetExtraction(pages=page_count,
                                candidates={key: item[1] for key, item in best.items()},
                                packages=tuple(sorted(packages)), ambiguous_packages=ambiguous)
@@ -646,7 +724,7 @@ def _datasheet_dimension_check(findings, axis, actual, expected, field_label, to
     return False
 
 
-def compare_model_datasheet(baseline, dimensions, center_offset=None):
+def compare_model_datasheet(baseline, dimensions, center_offset=None, *, lead_span=None):
     """Compare transformed 3D bounds (X/Y/Z mm) with a confirmed baseline."""
     findings = []
     provided = [key for key in MODEL_FIELDS if getattr(baseline, key) is not None]
@@ -663,27 +741,52 @@ def compare_model_datasheet(baseline, dimensions, center_offset=None):
     actual_x, actual_y, actual_z = dimensions['L'], dimensions['W'], dimensions['H']
     expected_l, expected_w, expected_h = baseline.body_l, baseline.body_w, baseline.body_h
     swapped = False
-    if expected_l is not None and expected_w is not None:
-        direct = max(abs(actual_x - expected_l), abs(actual_y - expected_w))
-        rotated = max(abs(actual_x - expected_w), abs(actual_y - expected_l))
-        swapped = rotated + 1e-9 < direct
-    if swapped:
-        expected_x, expected_x_label = expected_w, 'W'
-        expected_y, expected_y_label = expected_l, 'L'
+    leaded = isinstance(lead_span, (int, float)) and not isinstance(lead_span, bool) and lead_span > 0
+    if leaded:
+        # The 3D envelope includes protruding leads. Compare body length along
+        # the length axis, skip the lead-inclusive body-width axis, and keep the
+        # height check. Square bodies with a lead span use leads on both axes.
+        square_leaded = (expected_l is not None and expected_w is not None
+                         and abs(expected_l - expected_w) < 1e-6
+                         and lead_span > expected_l + 1e-6)
+        if expected_l is not None and not square_leaded:
+            direct = max(abs(actual_x - expected_l), abs(actual_y - lead_span))
+            rotated = max(abs(actual_y - expected_l), abs(actual_x - lead_span))
+            if rotated < direct:
+                swapped = True
+                axis, actual = 'Y', actual_y
+                compared.append('body_y')
+            else:
+                axis, actual = 'X', actual_x
+                compared.append('body_x')
+            _datasheet_dimension_check(findings, axis, actual, expected_l, 'L',
+                                       tolerance, mismatched)
+        if expected_h is not None:
+            compared.append('body_z')
+            _datasheet_dimension_check(findings, 'Z', actual_z, expected_h, 'H',
+                                       tolerance, mismatched)
     else:
-        expected_x, expected_x_label = expected_l, 'L'
-        expected_y, expected_y_label = expected_w, 'W'
-    if expected_x is not None:
-        compared.append('body_x')
-        _datasheet_dimension_check(findings, 'X', actual_x, expected_x, expected_x_label,
-                                   tolerance, mismatched)
-    if expected_y is not None:
-        compared.append('body_y')
-        _datasheet_dimension_check(findings, 'Y', actual_y, expected_y, expected_y_label,
-                                   tolerance, mismatched)
-    if expected_h is not None:
-        compared.append('body_z')
-        _datasheet_dimension_check(findings, 'Z', actual_z, expected_h, 'H', tolerance, mismatched)
+        if expected_l is not None and expected_w is not None:
+            direct = max(abs(actual_x - expected_l), abs(actual_y - expected_w))
+            rotated = max(abs(actual_x - expected_w), abs(actual_y - expected_l))
+            swapped = rotated + 1e-9 < direct
+        if swapped:
+            expected_x, expected_x_label = expected_w, 'W'
+            expected_y, expected_y_label = expected_l, 'L'
+        else:
+            expected_x, expected_x_label = expected_l, 'L'
+            expected_y, expected_y_label = expected_w, 'W'
+        if expected_x is not None:
+            compared.append('body_x')
+            _datasheet_dimension_check(findings, 'X', actual_x, expected_x, expected_x_label,
+                                       tolerance, mismatched)
+        if expected_y is not None:
+            compared.append('body_y')
+            _datasheet_dimension_check(findings, 'Y', actual_y, expected_y, expected_y_label,
+                                       tolerance, mismatched)
+        if expected_h is not None:
+            compared.append('body_z')
+            _datasheet_dimension_check(findings, 'Z', actual_z, expected_h, 'H', tolerance, mismatched)
     if center_offset and (expected_l is not None or expected_w is not None):
         dx, dy = abs(center_offset[0]), abs(center_offset[1])
         extent = max(expected_l or actual_x, expected_w or actual_y, actual_x, actual_y, 0.1)

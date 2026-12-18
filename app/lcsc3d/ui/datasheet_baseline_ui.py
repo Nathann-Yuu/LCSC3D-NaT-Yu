@@ -876,10 +876,16 @@ class DatasheetReviewDialog(QDialog):
             self.package_name = ' '.join(package.split())[:160]
         package_type = self.extraction.get('package_type')
         packages = self.extraction.get('packages') or []
-        if package_type in PACKAGE_TYPE_LABELS:
-            self.package_type = package_type
-        elif self.package_name or packages:
-            self.package_type = classify_package_type(self.package_name, packages)
+        explicit_type = classify_package_type(self.package_name) if self.package_name else ''
+        if explicit_type and explicit_type != 'generic':
+            kind = explicit_type
+        elif package_type in PACKAGE_TYPE_LABELS and package_type != 'generic':
+            kind = package_type
+        else:
+            kind = classify_package_type(self.package_name, packages)
+            if kind == 'generic' and package_type in PACKAGE_TYPE_LABELS:
+                kind = package_type
+        self.package_type = kind if kind in PACKAGE_TYPE_LABELS else 'generic'
         self._apply_package_type()
         candidates = self.extraction.get('candidates') or {}
         files = self.extraction.get('files') or []
@@ -890,6 +896,15 @@ class DatasheetReviewDialog(QDialog):
             self.pdf.show_error(ui_text('未加载到数据手册 PDF'))
         self._loading_values = True
         try:
+            if self._apply_candidates:
+                for key in list(self.evidence_buttons):
+                    self._evidence_pages.pop(key, None)
+                    self.evidence_buttons[key].setText('')
+                    self.evidence_buttons[key].hide()
+                    self.evidence_labels[key].setText('')
+                    self.evidence_labels[key].hide()
+                for spin in self.spin_fields.values():
+                    spin.setValue(0)
             for key, item in candidates.items():
                 if not isinstance(item, dict):
                     continue
@@ -901,21 +916,34 @@ class DatasheetReviewDialog(QDialog):
         finally:
             self._loading_values = False
         ambiguous = bool(self.extraction.get('ambiguous_packages'))
+        mismatches = []
+        for key, item in candidates.items():
+            if not isinstance(item, dict) or key not in self.spin_fields:
+                continue
+            value = item.get('value')
+            current = self.spin_fields[key].value()
+            if value is not None and current and abs(float(current) - float(value)) > 1e-9:
+                mismatches.append(key)
         if ambiguous:
             self.status.setText(ui_message('已解析 {0} 页，文档包含多个封装版本，请人工填写当前封装尺寸。',
                                            self.extraction.get('pages', 0)))
+        elif self.baseline is not None and not self._apply_candidates and mismatches:
+            self.status.setText(ui_message(
+                '已解析 {0} 页，找到 {1} 个候选字段，其中 {2} 项与当前确认值不同；可点击「提取 PDF 候选」重新填入并核对。',
+                self.extraction.get('pages', 0), len(candidates), len(mismatches)))
         elif candidates:
             self.status.setText(ui_message('已解析 {0} 页，找到 {1} 个候选字段；请人工核对后保存。',
                                            self.extraction.get('pages', 0), len(candidates)))
         else:
             self.status.setText(ui_message('已解析 {0} 页，未识别到候选字段；请对照 PDF 手动填写。',
                                            self.extraction.get('pages', 0)))
-        if self.baseline is not None and not self._apply_candidates:
+        if self.baseline is not None and not self._apply_candidates and not mismatches:
             self._set_badge(ui_text('已确认'), 'ok')
         else:
             self._set_badge(ui_text('待确认'), 'warning')
         log_event('INFO', 'datasheet.baseline_candidates_viewed', part=safe_part(self.part),
-                  pages=int(self.extraction.get('pages', 0) or 0), candidates=len(candidates))
+                  pages=int(self.extraction.get('pages', 0) or 0), candidates=len(candidates),
+                  mismatches=len(mismatches))
 
     def _extract_failed(self, part, message):
         if part != self.part or self._shutting_down:

@@ -21,6 +21,7 @@ from lcsc3d.models.model_geometry import rotation_zxy
 
 MAX_OBJ_VERTICES = 1_000_000
 _DIMENSION = re.compile(r'(?i)(?<![a-z0-9])([lwh])\s*[=:]?\s*(\d+(?:\.\d+)?)')
+_LEAD_SPAN = re.compile(r'(?i)(?<![a-z0-9])LS\s*[=:]?\s*(\d+(?:\.\d+)?)')
 
 
 @dataclass(frozen=True)
@@ -123,7 +124,43 @@ def nominal_dimensions(*names):
             if axis in found or not math.isfinite(value) or not 0.02 <= value <= 500:
                 continue
             found[axis] = value
+        for match in _LEAD_SPAN.finditer(name):
+            value = float(match.group(1))
+            if 'LS' in found or not math.isfinite(value) or not 0.02 <= value <= 500:
+                continue
+            found['LS'] = value
     return found or None
+
+
+def _name_envelope_expectations(nominal, size, covered):
+    """Map name annotations to the 3D envelope axes.
+
+    When a footprint name declares a lead span (``LS``), the perpendicular
+    envelope axis includes the leads and must not be compared with the body
+    width ``W``.
+    """
+    length, width, height = nominal.get('L'), nominal.get('W'), nominal.get('H')
+    lead_span = nominal.get('LS')
+    axes = {'X': size[0], 'Y': size[1], 'Z': size[2]}
+    expected = []
+    if lead_span is not None and length is not None:
+        if width is not None and abs(length - width) < 1e-6 and lead_span > length + 1e-6:
+            expected = [('X', lead_span, 'LS'), ('Y', lead_span, 'LS')]
+        else:
+            direct = max(abs(axes['X'] - length), abs(axes['Y'] - lead_span))
+            rotated = max(abs(axes['X'] - lead_span), abs(axes['Y'] - length))
+            expected = ([('X', lead_span, 'LS'), ('Y', length, 'L')]
+                        if rotated < direct else
+                        [('X', length, 'L'), ('Y', lead_span, 'LS')])
+    else:
+        if length is not None:
+            expected.append(('X', length, 'L'))
+        if width is not None:
+            expected.append(('Y', width, 'W'))
+    if height is not None:
+        expected.append(('Z', height, 'H'))
+    return [(axis, value, label) for axis, value, label in expected
+            if f'body_{axis.lower()}' not in covered]
 
 
 def _footprint_bounds(component):
@@ -252,21 +289,7 @@ def check_model(component, obj_raw=None, *, model_name='', obj_error='', baselin
                 if swapped + 0.35 < direct and 0.4 <= model_w / pad_h <= 3 and 0.4 <= model_h / pad_w <= 3:
                     findings.append(ModelFinding('warning', 'model_orientation',
                                                  ui_text('3D 模型与封装方向可能相差约 90°，请核对放置旋转')))
-        if nominal:
-            dims = {'L': csize[0], 'W': csize[1], 'H': csize[2]}
-            for axis in ('L', 'W', 'H'):
-                if axis not in nominal:
-                    continue
-                expected, actual = nominal[axis], dims[axis]
-                difference = abs(actual - expected)
-                if difference > max(0.8, 0.35 * expected):
-                    findings.append(ModelFinding('error', 'model_dimension_mismatch',
-                        ui_message('3D 模型 {0} 方向尺寸 {1} mm 与名称标注 {2} mm 严重不符',
-                                   axis, _mm(actual), _mm(expected))))
-                elif difference > max(0.25, 0.12 * expected):
-                    findings.append(ModelFinding('warning', 'model_dimension_deviation',
-                        ui_message('3D 模型 {0} 方向尺寸 {1} mm 与名称标注 {2} mm 有偏差',
-                                   axis, _mm(actual), _mm(expected))))
+        covered = set()
         datasheet_meta = None
         if baseline is not None:
             center_offset = None
@@ -275,8 +298,23 @@ def check_model(component, obj_raw=None, *, model_name='', obj_error='', baselin
                 center_offset = ((cmin[0] + cmax[0]) / 2 - (px0 + px1) / 2,
                                  (cmin[1] + cmax[1]) / 2 - (py0 + py1) / 2)
             ds_findings, datasheet_meta = compare_model_datasheet(
-                baseline, {'L': csize[0], 'W': csize[1], 'H': csize[2]}, center_offset)
+                baseline, {'L': csize[0], 'W': csize[1], 'H': csize[2]}, center_offset,
+                lead_span=(nominal or {}).get('LS'))
             findings.extend(ModelFinding(item.severity, item.code, item.message) for item in ds_findings)
+            covered = set((datasheet_meta or {}).get('compared') or ())
+        if nominal:
+            for axis, expected, label in _name_envelope_expectations(nominal, csize, covered):
+                actual = {'X': csize[0], 'Y': csize[1], 'Z': csize[2]}[axis]
+                difference = abs(actual - expected)
+                shown = ui_message('LS {0}', _mm(expected)) if label == 'LS' else _mm(expected)
+                if difference > max(0.8, 0.35 * expected):
+                    findings.append(ModelFinding('error', 'model_dimension_mismatch',
+                        ui_message('3D 模型 {0} 方向尺寸 {1} mm 与名称标注 {2} mm 严重不符',
+                                   axis, _mm(actual), shown)))
+                elif difference > max(0.25, 0.12 * expected):
+                    findings.append(ModelFinding('warning', 'model_dimension_deviation',
+                        ui_message('3D 模型 {0} 方向尺寸 {1} mm 与名称标注 {2} mm 有偏差',
+                                   axis, _mm(actual), shown)))
         report = ModelCheckReport(
             part=part, model_name=name,
             state='error' if any(f.severity == 'error' for f in findings)

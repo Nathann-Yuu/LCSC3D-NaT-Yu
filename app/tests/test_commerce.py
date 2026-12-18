@@ -814,6 +814,62 @@ class CommerceUiTests(unittest.TestCase):
         self.dialog.set_purchase_rules({'part': part})
         self.assertEqual(self.dialog.purchase_rules[part], (20, 20))
 
+    def test_cart_selector_count_refreshes_after_removal_and_external_clear(self):
+        logs.configure_logging(version='2.4.1')
+        add_to_cart(self.client, {'part': 'C2040'}, 5)
+        add_to_cart(self.client, {'part': 'C1'}, 1)
+        self.dialog.tabs.setCurrentIndex(2)
+        self.wait(lambda: self.dialog.cart_panel.loaded and not self.dialog.cart_loading)
+        panel = self.dialog.cart_panel
+        self.assertEqual(panel.cart_combo.currentText(), '默认购物车 (2)')
+        if not panel.selected_rows():
+            panel.toggle_selection()
+        self.assertEqual(len(panel.selected_rows()), 2)
+        with patch('lcsc3d.ui.commerce_actions.notify') as notice:
+            self.dialog.remove_cart_selection()
+            notice.call_args.kwargs['actions'][0][1]()
+        self.wait(lambda: not self.dialog.cart_loading and not self.dialog.cart_mutating and panel.loaded)
+        self.assertEqual(panel.table.rowCount(), 0)
+        self.assertEqual(panel.cart_combo.currentText(), '默认购物车 (0)')
+        self.assertEqual(panel.current_cart()['count'], 0)
+        add_to_cart(self.client, {'part': 'C2040'}, 5)
+        panel.refresh.click()
+        self.wait(lambda: not self.dialog.cart_loading and not self.dialog.cart_mutating and panel.loaded)
+        self.assertEqual(panel.cart_combo.currentText(), '默认购物车 (1)')
+        # Clearing rows on the server must refresh the selector to zero.
+        self.service.cart_rows.clear()
+        panel.refresh.click()
+        self.wait(lambda: not self.dialog.cart_loading and not self.dialog.cart_mutating and panel.loaded)
+        self.assertEqual(panel.table.rowCount(), 0)
+        self.assertEqual(panel.cart_combo.currentText(), '默认购物车 (0)')
+        with patch('lcsc3d.ui.commerce_actions.read_cart_data',
+                   return_value={'rows': [], 'cart_code': 'offline-cart', 'groups': []}), \
+                patch('lcsc3d.ui.commerce_actions.read_item_groups',
+                      return_value={'groups': [], 'enabled': True}):
+            from lcsc3d.ui.commerce_actions import read_cart_bundle
+            bundle = read_cart_bundle(self.client, carts=[
+                {'code': 'offline-cart', 'name': '默认购物车', 'count': 17, 'is_default': True}])
+        self.assertEqual(bundle['carts'][0]['count'], 0)
+        log = (logs.get_log_directory() / 'LCSC3D.log').read_text('utf-8')
+        self.assertIn('cart.count_reconciled', log)
+
+    def test_order_filter_dropdown_uses_theme_rows(self):
+        panel = self.dialog.orders_panel
+        self.dialog.tabs.setCurrentIndex(3)
+        self.app.processEvents()
+        panel.filter.showPopup()
+        self.app.processEvents()
+        frame = panel.filter.popup_frame
+        self.assertIsNotNone(frame)
+        self.assertTrue(frame.isVisible())
+        view = panel.filter.dropdown.view
+        self.assertEqual(view.sizeHintForRow(0), 28)
+        image = view.viewport().grab().toImage()
+        rect = view.visualRect(view.model().index(0, 0))
+        color = image.pixelColor(view.viewport().width() - 14, rect.center().y()).name()
+        self.assertEqual(color, theme_manager().tokens['accent_soft'])
+        panel.filter.hidePopup()
+
     def test_native_cart_shows_stock_read_only_then_opens_browser_without_checkout(self):
         self.dialog.add_cart_products([dict(part='C2040', purchase_quantity=5)])
         self.wait(lambda: not self.dialog.cart_busy)

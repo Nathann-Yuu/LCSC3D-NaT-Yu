@@ -33,17 +33,19 @@ class AnchoredPanel(W.QFrame):
         from lcsc3d.ui.control_painting import rounded_surface
         c = theme_manager().tokens
         painter = QPainter(self)
-        rounded_surface(painter, self.rect(), c['surface'], c['window_border'])
+        rounded_surface(painter, self.rect(), c['surface'], c['border'], 9)
 
     def place(self, height, width=None):
         self.preferred_height = height
         self.preferred_width = width
         root = self.parentWidget()
         position = self.anchor.mapTo(root, QPoint(0, self.anchor.height() + 4))
+        left = self.anchor.mapTo(root, QPoint(0, 0)).x()
         width = self.anchor.width() if width is None else width
         width = min(width, max(24, root.width() - 16))
-        right = self.anchor.mapTo(root, QPoint(self.anchor.width(), 0)).x()
-        x = min(max(8, right - width), max(8, root.width() - width - 8))
+        center = left + self.anchor.width() / 2
+        x = int(round(center - width / 2))
+        x = min(max(8, x), max(8, root.width() - width - 8))
         self.setGeometry(x, position.y(), width,
                          min(height, max(24, root.height() - position.y() - 8)))
 
@@ -166,8 +168,12 @@ class AccountPanel(AnchoredPanel):
 
 class ComboChoiceDelegate(W.QStyledItemDelegate):
     """Paint the entire row, without stylesheet padding or focus overlays."""
+    @staticmethod
+    def _row_height(view):
+        return max(28, view.fontMetrics().height() + 10)
+
     def sizeHint(self, option, index):
-        return QSize(0, max(24, self.parent().fontMetrics().height() + 8))
+        return QSize(0, self._row_height(self.parent()))
 
     def paint(self, painter, option, index):
         from lcsc3d.ui.app_theme import theme_manager
@@ -179,17 +185,24 @@ class ComboChoiceDelegate(W.QStyledItemDelegate):
         enabled = bool(prepared.state & W.QStyle.State_Enabled)
         hovered = bool(prepared.state & W.QStyle.State_MouseOver)
         row = QRect(prepared.rect)
-        row.setLeft(0)
-        row.setRight(view.viewport().width() - 1)
+        row.setLeft(3)
+        row.setRight(view.viewport().width() - 4)
+        row.adjust(0, 2, 0, -2)
         clip = QPainterPath()
-        clip.addRoundedRect(QRectF(view.viewport().rect()), 5, 5)
+        clip.addRoundedRect(QRectF(view.viewport().rect()), 7, 7)
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setRenderHint(QPainter.TextAntialiasing)
         painter.setClipPath(clip, Qt.IntersectClip)
-        if selected or hovered:
-            painter.fillRect(row, QColor(c['accent' if selected else 'hover']))
-        text_rect = row.adjusted(8, 0, -8, 0)
+        if selected:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(c['accent_soft']))
+            painter.drawRoundedRect(QRectF(row), 6, 6)
+        elif hovered:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(c['hover']))
+            painter.drawRoundedRect(QRectF(row), 6, 6)
+        text_rect = row.adjusted(10, 0, -10, 0)
         if not prepared.icon.isNull():
             extent = min(prepared.decorationSize.width(), row.height() - 4)
             rect = QRect(text_rect.left(), row.center().y() - extent // 2, extent, extent)
@@ -197,7 +210,7 @@ class ComboChoiceDelegate(W.QStyledItemDelegate):
                                 Qt.AlignCenter, QIcon.Normal if enabled else QIcon.Disabled)
             text_rect.adjust(extent + 4, 0, 0, 0)
         painter.setFont(prepared.font)
-        painter.setPen(QColor(c['disabled' if not enabled else 'on_accent' if selected else 'text']))
+        painter.setPen(QColor(c['disabled' if not enabled else 'accent_ink' if selected else 'text']))
         text = prepared.fontMetrics.elidedText(prepared.text, Qt.ElideRight, text_rect.width())
         painter.drawText(W.QStyle.visualRect(prepared.direction, row, text_rect),
                          W.QStyle.visualAlignment(prepared.direction, Qt.AlignLeft) | Qt.AlignVCenter,
@@ -226,7 +239,8 @@ class ComboDropdown(QObject):
             self.frame = AnchoredPanel(combo)
             combo.destroyed.connect(self.frame.deleteLater)
             layout = W.QVBoxLayout(self.frame)
-            layout.setContentsMargins(1, 1, 1, 1)
+            layout.setContentsMargins(2, 2, 2, 2)
+            layout.setSpacing(0)
             self.view = W.QListView(self.frame)
             self.view.setObjectName('comboChoices')
             self.view.setEditTriggers(W.QAbstractItemView.NoEditTriggers)
@@ -254,14 +268,15 @@ class ComboDropdown(QObject):
         view.setModel(combo.model())
         view.setModelColumn(combo.modelColumn())
         view.setRootIndex(combo.rootModelIndex())
-        row_height = max(24, combo.fontMetrics().height() + 8)
-        view.setStyleSheet(f'QListView {{padding:0;margin:0;border:0;}} '
-                          f'QListView::item {{min-height:{row_height}px;padding:0 8px;margin:0;}}')
+        row_height = ComboChoiceDelegate._row_height(view)
+        view.setStyleSheet(
+            f'QListView {{background:transparent;padding:0;margin:0;border:0;outline:0;}} '
+            f'QListView::item {{min-height:{row_height}px;padding:0;margin:0;border:0;background:transparent;}}')
         index = combo.model().index(max(0, combo.currentIndex()), combo.modelColumn(), combo.rootModelIndex())
         view.setCurrentIndex(index)
         view.doItemsLayout()
         row_height = max(row_height, view.sizeHintForRow(0))
-        self.frame.place(min(8, combo.maxVisibleItems(), combo.count()) * row_height + 2)
+        self.frame.place(min(6, combo.maxVisibleItems(), combo.count()) * row_height + 4)
         self.frame.show()
         self.frame.raise_()
         view.scrollTo(index, W.QAbstractItemView.PositionAtCenter)
@@ -303,7 +318,7 @@ class AnchoredComboBox(W.QComboBox):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.dropdown = ComboDropdown(self)
-        self.setMaxVisibleItems(8)
+        self.setMaxVisibleItems(6)
 
     @property
     def popup_frame(self):
