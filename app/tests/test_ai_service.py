@@ -504,6 +504,47 @@ class FootprintCheckUiTests(ServiceTestCase):
                       'closeGap = 10', 'const bx = x + cardW - closeW, by = y - closeH - closeGap;'):
             self.assertIn(token, script)
 
+    def test_footprint_check_waits_for_loaded_preview_and_shows_friendly_missing_error(self):
+        from lcsc3d.ui.library_preview import LibraryPreview, VectorPreview
+        dummy_svg = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
+        window = self.window
+        window.preview_mode = 'footprint'
+        window.current_preview = 'C5879483'
+        window.footprint_loading_part = 'C5879483'
+        window.footprint_cache.pop('C5879483', None)
+        with patch.object(window, 'start_footprint_check') as start:
+            window.request_footprint_check('C5879483')
+            start.assert_not_called()
+            self.assertEqual(window.footprint_pending, 'C5879483')
+            window.footprint_loading_part = ''
+            window.footprint_displayed_part = 'C5879483'
+            window.preview_stack.setCurrentWidget(window.footprint_view)
+            window.footprint_view.document = VectorPreview(dummy_svg, 'FP', 2)
+            window.footprint_view.load_state = ('ready', '')
+            window._footprint_loaded('C5879483')
+            start.assert_called_once_with('C5879483')
+        window.footprint_view.document = None
+        window.footprint_view.load_state = ('empty', '')
+        window.footprint_displayed_part = ''
+        preview = LibraryPreview(title='TEST', symbols=(VectorPreview(dummy_svg, 'SYM', 1),),
+                                 footprint=VectorPreview(error='官方库中没有封装 SVG 数据'))
+        with patch.object(window, 'start_footprint_check') as start:
+            window.display_library_preview('C5879483', preview)
+            start.assert_not_called()
+        self.assertEqual(window.preview_state, 'error')
+        self.assertIn('未提供该器件的封装数据', window.preview_status.text())
+        self.assertEqual(window.footprint_check_chip.property('state'), 'warning')
+        self.assertIn('缺失', window.footprint_check_chip.text())
+        self.assertIn('未提供该器件的封装数据', window.footprint_check_chip.toolTip())
+
+    def test_footprint_scan_uses_bracket_lock_effect_instead_of_old_circles(self):
+        script = (Path(__file__).resolve().parents[1] / 'vector_viewer.html').read_text('utf-8')
+        self.assertIn('function drawScanBrackets', script)
+        self.assertNotIn('ctx.arc(pad.x, pad.y', script)
+        self.assertNotIn('arc(cx, cy, 28 + ringT', script)
+        self.assertIn('pad lock-on brackets', script)
+        self.assertIn('rotating corner-lock reticle', script)
+
     def test_download_table_headers_and_cells_are_centered(self):
         window = self.window
         window._append_queue_rows(['C964146', 'C730183'])

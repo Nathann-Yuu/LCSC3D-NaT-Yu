@@ -30,6 +30,8 @@ from lcsc3d.core.app_paths import temporary_directory, replace_file
 from lcsc3d.core import file_io
 from lcsc3d.services.http import connection_pool, shared_ssl_context
 from lcsc3d.services.results import Result
+from lcsc3d.services.bom_export import bom_output_path, bom_rows, build_bom_xlsx
+from lcsc3d.models.step_logo import clean_step_logo
 from lcsc3d.models.model3d import (ModelReference, document, model_reference,
                      model_library_reference, model_library_asset)
 from lcsc3d.models.model_cache import cached_model, reuse_models
@@ -42,6 +44,8 @@ from lcsc3d.eda.footprint_check import check_footprint
 from lcsc3d.services.datasheet_baseline import load_baseline
 from lcsc3d.eda.kicad import FORMATS as KICAD_FORMATS, library_name as kicad_library_name
 from lcsc3d.eda.kicad_export import export_batch as export_kicad_batch
+from lcsc3d.eda.cadence_export import (FORMATS as CADENCE_FORMATS,
+                                      cadence_library_stem, export_batch as export_cadence_batch)
 import zlib
 import urllib3
 from urllib3.util import Retry, Timeout
@@ -565,9 +569,19 @@ class Options:
     project_kicad_footprint_directory: str = ''
     project_kicad_symbol_name: str = ''
     project_kicad_footprint_name: str = ''
+    bom: bool = False
+    strip_step_logo: bool = False
+    bom_metadata: dict = field(default_factory=dict)
+    cadence_library_name: str = 'LC-Lib Conversion Tools'
+    cadence_version: str = ''
 
     def __post_init__(self):
         if self.formats == ('PDF',):
+            self.append_mode = self.merge_schlib = self.merge_pcblib = False
+            self.schlib_target = self.pcblib_target = self.project_path = ''
+            self.kicad_symbol_target = self.kicad_footprint_target = ''
+            return
+        if not self.formats and self.bom:
             self.append_mode = self.merge_schlib = self.merge_pcblib = False
             self.schlib_target = self.pcblib_target = self.project_path = ''
             self.kicad_symbol_target = self.kicad_footprint_target = ''
@@ -583,6 +597,19 @@ class Options:
             self.kicad_merge_footprints = self.kicad_merge
         if any(fmt in KICAD_FORMATS for fmt in self.formats) or self.kicad_symbol_target or self.kicad_footprint_target:
             self.export_target = 'kicad'
+        if any(fmt in CADENCE_FORMATS for fmt in self.formats) or self.export_target == 'cadence':
+            self.export_target = 'cadence'
+        if self.export_target == 'cadence':
+            if any(fmt in ('SCHLIB', 'PCBLIB', *KICAD_FORMATS) for fmt in self.formats):
+                raise DownloadError('Cadence 导出不能与 AD 或 KiCad 库格式同时选择')
+            if self.append_mode:
+                raise DownloadError('Cadence 导出暂不支持追加已有库，请改用新建导出')
+            self.merge_schlib = self.merge_pcblib = False
+            self.schlib_target = self.pcblib_target = self.project_path = ''
+            self.kicad_symbol_target = self.kicad_footprint_target = ''
+            if 'ORCAD_OLB' in self.formats:
+                cadence_library_stem(self.cadence_library_name)
+            self.cadence_version = str(self.cadence_version or '').strip()
         if self.export_target == 'kicad':
             if self.append_mode and (self.schlib_target or self.pcblib_target or any(fmt in self.formats for fmt in ('SCHLIB', 'PCBLIB'))):
                 raise DownloadError('KiCad 追加不能使用 AD 库，请选择 KiCad 库或工程')
@@ -774,6 +801,13 @@ def get_component_metadata(part: str, api: NetworkApi) -> dict:
                 package = ' '.join(value.split())[:160]
         except (AttributeError, TypeError):
             package = ''
+    description = ''
+    try:
+        value = data.get('description')
+        if isinstance(value, str):
+            description = ' '.join(value.split())[:2000]
+    except AttributeError:
+        description = ''
     lcsc = data.get('lcsc') if isinstance(data.get('lcsc'), dict) else {}
     szlcsc = data.get('szlcsc') if isinstance(data.get('szlcsc'), dict) else {}
     def commerce_value(commerce, key):
@@ -838,36 +872,87 @@ def get_component_metadata(part: str, api: NetworkApi) -> dict:
     api.check_cancelled()
     return {'title': title, 'model': model_name, 'brand': brand, 'package': package,
             'stock': '' if stock is None else stock, 'price': '' if price is None else price,
-            'currency_symbol': price_symbol if price not in (None, '') else ''}
+            'currency_symbol': price_symbol if price not in (None, '') else '',
+            'description': description}
+
+
+def _populate_result_metadata(result, data):
+    """Capture basic catalog fields for BOM rows without extra requests."""
+    try:
+        c_para = data.get('dataStr', {}).get('head', {}).get('c_para', {})
+    except AttributeError:
+        c_para = {}
+    if isinstance(c_para, dict):
+        for value in (c_para.get('Manufacturer'), data.get('brand'), data.get('brandName')):
+            if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+                brand = str(value).strip()[:160]
+                if brand:
+                    result.brand = brand
+                    break
+        value = c_para.get('package')
+        if isinstance(value, str):
+            result.package = ' '.join(value.split())[:160]
+    if not result.package:
+        detail = data.get('packageDetail')
+        value = detail.get('title') if isinstance(detail, dict) else ''
+        if isinstance(value, str):
+            result.package = ' '.join(value.split())[:160]
+    value = data.get('description')
+    if isinstance(value, str):
+        result.description = ' '.join(value.split())[:2000]
+    lcsc = data.get('lcsc') if isinstance(data.get('lcsc'), dict) else {}
+    szlcsc = data.get('szlcsc') if isinstance(data.get('szlcsc'), dict) else {}
+
+    def commerce(commerce_data, key):
+        value = commerce_data.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            return ''
+        value = value.strip() if isinstance(value, str) else value
+        return '' if value == '' else value
+
+    stock, price = commerce(lcsc, 'stock'), commerce(lcsc, 'price')
+    symbol = 'US$' if price != '' else ''
+    if get_preferences().language != 'en_US':
+        listed_price = commerce(szlcsc, 'price')
+        if listed_price != '':
+            price, symbol = listed_price, '¥'
+        listed_stock = commerce(szlcsc, 'stock')
+        if listed_stock != '' and (stock == '' or (isinstance(stock, (int, float)) and stock <= 0)):
+            stock = listed_stock
+    result.stock, result.price, result.currency_symbol = stock, price, symbol
 
 
 @traced('download.part', lambda part, options, *a, **kw: {'part': safe_part(part), 'formats': options.formats}, level='INFO')
 @reuse_models
 def download_part(part: str, options: Options, api: NetworkApi,
                   progress: Callable[[str, str], None] | None = None, *, libraries=None, merge_lock=None,
-                  deferred_outputs=None, kicad_entries=None, on_progress=None) -> Result:
+                  deferred_outputs=None, kicad_entries=None, cadence_entries=None, on_progress=None) -> Result:
     # A direct one-part request uses the same merge/commit semantics as a batch.
-    if libraries is None and (options.merged_paths() or 'PDF' in options.formats or any(fmt in KICAD_FORMATS for fmt in options.formats)):
+    if libraries is None and (options.merged_paths() or 'PDF' in options.formats
+                              or any(fmt in KICAD_FORMATS or fmt in CADENCE_FORMATS for fmt in options.formats)):
         return download_batch([part], options, getattr(api, 'cancelled', None),
                               (lambda index, phase, title: progress(phase, title)) if progress else None,
                               api=api, workers=1, on_progress=on_progress)[0]
-    if not options.formats or any(fmt not in ('STEP', 'OBJ', 'SCHLIB', 'PCBLIB', *KICAD_FORMATS) for fmt in options.formats):
-        raise DownloadError('请选择模型、AD 或 KiCad 元件库格式')
+    if not options.formats or any(fmt not in ('STEP', 'OBJ', 'SCHLIB', 'PCBLIB', *KICAD_FORMATS, *CADENCE_FORMATS) for fmt in options.formats):
+        raise DownloadError('请选择模型、AD、KiCad 或 Cadence 元件库格式')
     notify = progress or (lambda phase, title: None)
     advance = on_progress or (lambda fraction: None)
+    if cadence_entries is None:
+        cadence_entries = {}
     notify('查询器件', '')
     advance(.02)
     data = api.get_cad_data_of_component(part)
     advance(.10)
-    library_formats = ('SCHLIB', 'PCBLIB', *KICAD_FORMATS)
-    domains = tuple(domain for domain, formats in (('symbol', ('SCHLIB', 'KICAD_SYMBOL')),
-                    ('footprint', ('PCBLIB', 'KICAD_FOOTPRINT'))) if any(fmt in options.formats for fmt in formats))
+    library_formats = ('SCHLIB', 'PCBLIB', *KICAD_FORMATS, *CADENCE_FORMATS)
+    domains = tuple(domain for domain, formats in (('symbol', ('SCHLIB', 'KICAD_SYMBOL', 'ORCAD_OLB')),
+                    ('footprint', ('PCBLIB', 'KICAD_FOOTPRINT', 'ALLEGRO_PCB'))) if any(fmt in options.formats for fmt in formats))
     component = parse_component(data, part, api.check_cancelled, domains=domains) if domains else None
     advance(.15)
     title = str(data.get('title') or '').strip()
     product_id = (data.get('szlcsc') or data.get('lcsc') or {}).get('id')
     store_url = f'https://item.szlcsc.com/{product_id}.html' if product_id else f'https://so.szlcsc.com/global.html?k={part}'
     result = Result(part, '失败', title=title, store_url=store_url)
+    _populate_result_metadata(result, data)
     api.check_cancelled()
     component_name = file_io.safe_filename(title or '未命名器件')
     folder = options.output_root() / f'{component_name}_{part}'
@@ -903,14 +988,36 @@ def download_part(part: str, options: Options, api: NetworkApi,
     basename = f'{part}_{file_io.safe_filename(model.name)}' if model else part
     paths = {fmt: (folder / f'{component_name}.SchLib' if fmt == 'SCHLIB' else
                    folder / f'{component_name}.PcbLib' if fmt == 'PCBLIB' else
-                   model_folder / f'{basename}.{fmt.lower()}') for fmt in options.formats if fmt not in KICAD_FORMATS}
+                   model_folder / f'{basename}.{fmt.lower()}') for fmt in options.formats
+             if fmt not in KICAD_FORMATS and fmt not in CADENCE_FORMATS}
     reserved = {path.resolve() for path in options.merged_paths().values()}
     for fmt, path in paths.items():
         if libraries and fmt in libraries and options.keeps_individual(fmt) and path.resolve() in reserved:
             raise DownloadError('独立导出与指定库路径相同，请关闭“独立导出器件”或另选保存目录')
     bind_models = options.bind_3d_models and component is not None and component.footprint is not None and any(
-        fmt in options.formats for fmt in ('PCBLIB','KICAD_FOOTPRINT'))
+        fmt in options.formats for fmt in ('PCBLIB', 'KICAD_FOOTPRINT', 'ALLEGRO_PCB'))
     model_assets = None
+    cleaned_steps = {}
+
+    def clean_step(resource):
+        if not options.strip_step_logo or resource is None or not resource.data:
+            return resource
+        key = (resource.identifier, len(resource.data))
+        if key in cleaned_steps:
+            return cleaned_steps[key]
+        payload, report = clean_step_logo(resource.data)
+        if report.modified:
+            log_event('INFO', 'export.step_logo_removed', part=safe_part(part),
+                      model_id=str(resource.identifier)[:80], removed_bodies=report.removed_bodies,
+                      removed_faces=report.removed_faces, total_solids=report.total_solids,
+                      before_bytes=len(resource.data), after_bytes=len(payload))
+        else:
+            log_event('DEBUG', 'export.step_logo_unchanged', part=safe_part(part),
+                      model_id=str(resource.identifier)[:80], bytes=len(resource.data))
+        cleaned = StepPayload(payload, resource.used_library, resource.identifier)
+        cleaned_steps[key] = cleaned
+        return cleaned
+
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix='model-format') as pool:
         step = submit_logged(pool, component_step_payload, data, model, api) if model and ('STEP' in options.formats or bind_models) else None
         obj = submit_logged(pool, api.get_raw_3d_model_obj, model.uuid) if model and 'OBJ' in options.formats else None
@@ -919,10 +1026,10 @@ def download_part(part: str, options: Options, api: NetworkApi,
             notify('准备 3D 模型',title)
             def fetch_step(reference):
                 if model and reference.uuid == model.uuid and step is not None:
-                    return step.result()
+                    return clean_step(step.result())
                 if len(component.models) > 1:
-                    return StepPayload(api.get_step_3d_model(reference.uuid),identifier=reference.uuid)
-                return component_step_payload(data,reference,api)
+                    return clean_step(StepPayload(api.get_step_3d_model(reference.uuid),identifier=reference.uuid))
+                return clean_step(component_step_payload(data,reference,api))
             def fetch_origin(reference):
                 if obj is not None and model and reference.uuid == model.uuid:
                     from lcsc3d.models.model_geometry import obj_origin
@@ -948,6 +1055,13 @@ def download_part(part: str, options: Options, api: NetworkApi,
                 log_event('INFO', 'download.format_started', format=fmt, stage='convert')
                 with merge_lock:
                     kicad_entries[part] = (component, folder, model_assets or {})
+                result.pending_formats.append(fmt)
+                continue
+            if fmt in CADENCE_FORMATS:
+                notify('准备导出 Cadence 元件库', title)
+                log_event('INFO', 'download.format_started', format=fmt, stage='convert')
+                with merge_lock:
+                    cadence_entries[part] = (component, folder, model_assets or {})
                 result.pending_formats.append(fmt)
                 continue
             path = paths[fmt]
@@ -981,7 +1095,7 @@ def download_part(part: str, options: Options, api: NetworkApi,
                     errors.append(f'{fmt}：' + (model_error or '官方库中没有关联的 3D 模型'))
                     continue
                 elif fmt == 'STEP':
-                    resource = step.result()
+                    resource = clean_step(step.result())
                     payload = resource.data
                     if resource.used_library:
                         notes.append('STEP 使用官方 3D 库备用关联，坐标以文件为准')
@@ -1023,6 +1137,86 @@ def download_part(part: str, options: Options, api: NetworkApi,
     return result
 
 
+def _bom_metadata_for(part, options, api, cancelled):
+    stored = options.bom_metadata.get(part) if isinstance(options.bom_metadata, dict) else None
+    stored = dict(stored) if isinstance(stored, dict) else {}
+    if cancelled.is_set():
+        raise Cancelled()
+    try:
+        fetched = get_component_metadata(part, api)
+    except Cancelled:
+        raise
+    except Exception as exc:
+        record_error(exc, 'export.bom_metadata_failed', part=safe_part(part), level='WARNING')
+        if stored:
+            return stored, '部分信息来自已加载列表'
+        raise
+    merged = dict(stored)
+    for key, value in fetched.items():
+        if value not in (None, '') or key not in merged:
+            merged[key] = value
+    return merged, ''
+
+
+def _download_bom_only(parts, options, api, cancelled, progress, tracker):
+    results = []
+    for index, part in enumerate(parts):
+        if cancelled.is_set():
+            results.append(Result(part, '已取消', message='任务已取消'))
+            continue
+        try:
+            if progress:
+                progress(index, '查询器件', '')
+            info, note = _bom_metadata_for(part, options, api, cancelled)
+        except Cancelled:
+            results.append(Result(part, '已取消', message='任务已取消'))
+        except Exception as exc:
+            record_error(exc, 'export.bom_metadata_failed', part=safe_part(part))
+            results.append(Result(part, '失败', message='查询元件信息失败：' + str(exc),
+                                  export_errors=[str(exc)]))
+        else:
+            results.append(Result(
+                part, '成功', title=str(info.get('title') or ''), model=str(info.get('model') or ''),
+                brand=str(info.get('brand') or ''), package=str(info.get('package') or ''),
+                stock=info.get('stock', ''), price=info.get('price', ''),
+                currency_symbol=str(info.get('currency_symbol') or ''),
+                description=str(info.get('description') or ''),
+                message='已加入 BOM 清单' + ('；' + note if note else '')))
+        tracker.advance(part, 1.0)
+    _attach_bom_results(results, options, cancelled)
+    return results
+
+
+def _attach_bom_results(results, options, cancelled=None):
+    if not options.bom:
+        return None
+    if cancelled is not None and cancelled.is_set():
+        raise Cancelled()
+    try:
+        root = options.output_root()
+        root.mkdir(parents=True, exist_ok=True)
+        path = bom_output_path(root)
+        rows = bom_rows(results, options.bom_metadata)
+        payload = build_bom_xlsx(rows)
+        file_io.atomic_write(path, payload)
+    except Cancelled:
+        raise
+    except Exception as exc:
+        record_error(exc, 'export.bom_failed', format='XLSX', stage='write')
+        message = 'BOM 清单生成失败：' + str(exc)
+        for result in results:
+            result.bom_file = ''
+            result.export_errors.append(message)
+            result.message = '；'.join(filter(None, (result.message, message)))
+            if result.status == '成功':
+                result.status = '部分完成'
+        return None
+    for result in results:
+        result.bom_file = str(path)
+    log_event('INFO', 'export.bom_written', format='XLSX', count=len(rows), bytes=len(payload))
+    return path
+
+
 @traced('download.batch', lambda parts, options, *a, **kw: {'count': len(parts), 'formats': options.formats}, level='INFO')
 @reuse_models
 def download_batch(parts, options, cancelled=None, progress=None, on_result=None, api=None, workers=3, on_progress=None):
@@ -1051,6 +1245,7 @@ def download_batch(parts, options, cancelled=None, progress=None, on_result=None
                 result.model_diagnostics.clear()
                 result.footprint_report = {}
                 result.pdf_status = result.pdf_report = ''
+                result.bom_file = ''
                 result.message = ('取消清理未完成，保留无法恢复或已被修改的文件；恢复资料：' + str(transaction.recovery)
                                   if failures else '任务已取消；本次下载的文件已删除，原有文件已恢复')
                 result.export_errors = [result.message] if failures else []
@@ -1072,6 +1267,13 @@ def _download_batch(parts, options, cancelled=None, progress=None, on_result=Non
     api = api or NetworkApi(cancelled, use_cache=False)
     results = [None] * len(parts)
     tracker = BatchProgress(parts, on_progress)
+    if not options.formats:
+        results = _download_bom_only(parts, options, api, cancelled, progress, tracker)
+        tracker.finish(cancelled=cancelled.is_set() or any(r.status == '已取消' for r in results))
+        if on_result:
+            for index, result in enumerate(results):
+                on_result(index, result)
+        return results
     all_merged_paths = options.merged_paths()
     merged_paths = {fmt: path for fmt, path in all_merged_paths.items() if fmt not in KICAD_FORMATS}
     if options.append_mode and not all_merged_paths:
@@ -1090,6 +1292,7 @@ def _download_batch(parts, options, cancelled=None, progress=None, on_result=Non
                                    symbol_style=options.symbol_style, model_layer=options.ad_3d_layer) for fmt in merged_paths}
     merge_lock = threading.Lock()
     kicad_entries = {}
+    cadence_entries = {}
     deferred_outputs = {} if 'PCBLIB' in merged_paths else None
     originals, target_errors = {}, {}
     kicad_targets, kicad_target_errors = {}, {}
@@ -1126,7 +1329,8 @@ def _download_batch(parts, options, cancelled=None, progress=None, on_result=Non
                 result = download_part(part, replace(options, formats=other_formats) if pdf else options, api, phase,
                     **({'on_progress': lambda fraction: advance(.35 + .65 * fraction) if pdf else advance(fraction)} if on_progress else {}),
                     **({'libraries': libraries, 'merge_lock': merge_lock, 'deferred_outputs': deferred_outputs,
-                        'kicad_entries': kicad_entries} if libraries or any(fmt in KICAD_FORMATS for fmt in options.formats) else {}))
+                        'kicad_entries': kicad_entries, 'cadence_entries': cadence_entries}
+                        if libraries or any(fmt in KICAD_FORMATS or fmt in CADENCE_FORMATS for fmt in options.formats) else {}))
             except Cancelled:
                 raise
             except Exception as exc:
@@ -1283,6 +1487,9 @@ def _download_batch(parts, options, cancelled=None, progress=None, on_result=Non
                           **({'append_targets': kicad_targets, 'target_errors': kicad_target_errors}
                              if options.append_mode and options.export_target == 'kicad' else {}),
                           on_progress=tracker.advance if on_progress else None)
+    if cadence_entries:
+        export_cadence_batch(results, cadence_entries, options, api.check_cancelled,
+                             on_progress=tracker.advance if on_progress else None)
     project_error = ''
     project_files = list(dict.fromkeys(file for result in results for file in result.files
                                       if Path(file).suffix.lower() in ('.schlib', '.pcblib')
@@ -1336,6 +1543,11 @@ def _download_batch(parts, options, cancelled=None, progress=None, on_result=Non
                 result.export_errors.append('缺少 PDF 清单写入失败：' + str(exc))
                 result.message += '；' + result.export_errors[-1]
                 result.status = '部分完成' if result.files else '失败'
+        if on_result:
+            for index, result in enumerate(results):
+                on_result(index, result)
+    if options.bom:
+        _attach_bom_results(results, options, cancelled)
         if on_result:
             for index, result in enumerate(results):
                 on_result(index, result)

@@ -2,7 +2,7 @@
 
 ## 非官方声明
 
-LC-Lib Conversion Tools（本分支亦称 LCSC3D NaT Yu）是 LCSC3D 的非官方第三方修改分支，并非立创商城、嘉立创、嘉立创EDA / JLCEDA、EasyEDA、Altium、KiCad、Microsoft、微信、支付宝或任何元器件原厂及其关联公司的官方产品，也未获得上述主体的赞助、授权或背书。
+LC-Lib Conversion Tools（本分支亦称 LCSC3D NaT Yu）是 LCSC3D 的非官方第三方修改分支，并非立创商城、嘉立创、嘉立创EDA / JLCEDA、EasyEDA、Altium、KiCad、Cadence、Microsoft、微信、支付宝或任何元器件原厂及其关联公司的官方产品，也未获得上述主体的赞助、授权或背书。
 
 本分支与原作者 [Travelerrrrrr](https://github.com/Travelerrrrrr) 的 [LCSC3D](https://github.com/Travelerrrrrr/LCSC3D) 之间的代码许可与版权关系见根目录 [LICENSE](LICENSE)。
 
@@ -14,7 +14,7 @@ LC-Lib Conversion Tools（本分支亦称 LCSC3D NaT Yu）是 LCSC3D 的非官�
 
 - 元件结构、符号、封装、3D 模型、商品图片、商品参数、价格与库存快照以及数据手册来自立创商城、嘉立创EDA / JLCEDA、EasyEDA 与 LCSC International 的公开接口或公开页面，其版权、数据库权利与使用条件归官方平台及原权利人所有，不因本项目代码采用 AGPL-3.0-or-later 而被重新许可。
 - 程序在运行时按官方公开接口获取并缓存上述资料；使用者应遵守官方平台的服务条款、接口规范与数据使用条件，不得将导出文件或缓存数据用于超出授权范围的用途。
-- 由本工具生成的 Altium Designer / KiCad 库、STEP / OBJ 与 PDF 文件仅包含结构转换结果；使用目标 EDA 软件、模型、数据手册与生产制造资料时，仍需分别遵守对应软件许可与原厂资料条款。
+- 由本工具生成的 Altium Designer / KiCad / Cadence 库、STEP / OBJ、BOM（Excel）与 PDF 文件仅包含结构转换结果；使用目标 EDA 软件、模型、数据手册与生产制造资料时，仍需分别遵守对应软件许可与原厂资料条款。
 - 登录凭据、Cookie 与会话文件仅保存在使用者本机的加密存储中，不随仓库或发行包分发；使用者应妥善保管自己的账号。
 
 ## 测试样本与文档截图
@@ -29,4 +29,4 @@ LC-Lib Conversion Tools（本分支亦称 LCSC3D NaT Yu）是 LCSC3D 的非官�
 
 ## English summary
 
-LC-Lib Conversion Tools / LCSC3D NaT Yu is an unofficial third-party fork of LCSC3D and is not affiliated with, sponsored by, or endorsed by LCSC, JLC, JLCEDA, EasyEDA, Altium, KiCad, Microsoft, WeChat, Alipay, or any component manufacturer. All third-party names and marks are used only to identify compatibility targets, data sources, or runtime requirements and remain the property of their respective owners. Component data, symbols, footprints, 3D models, product photos, storefront snapshots and datasheets belong to their respective rights holders and are not relicensed under AGPL-3.0-or-later. Minimal public fixture snapshots are included only for offline regression testing; the official converter reference export is not distributed. Third-party software notices are in [app/licenses/THIRD-PARTY.md](app/licenses/THIRD-PARTY.md).
+LC-Lib Conversion Tools / LCSC3D NaT Yu is an unofficial third-party fork of LCSC3D and is not affiliated with, sponsored by, or endorsed by LCSC, JLC, JLCEDA, EasyEDA, Altium, KiCad, Cadence, Microsoft, WeChat, Alipay, or any component manufacturer. All third-party names and marks are used only to identify compatibility targets, data sources, or runtime requirements and remain the property of their respective owners. Component data, symbols, footprints, 3D models, product photos, storefront snapshots and datasheets belong to their respective rights holders and are not relicensed under AGPL-3.0-or-later. Minimal public fixture snapshots are included only for offline regression testing; the official converter reference export is not distributed. Third-party software notices are in [app/licenses/THIRD-PARTY.md](app/licenses/THIRD-PARTY.md).

@@ -488,6 +488,29 @@ class MergedViewTests(unittest.TestCase):
         self.assertLess(abs(color.blue() - expected.blue()), 25)
         panel.close()
 
+    def test_tracking_pulse_draws_small_circular_ripples(self):
+        from unittest.mock import patch
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QImage, QPainter
+        import lcsc3d.ui.merged_view as merged_view
+        panel = MergedSvgPanel('footprint')
+        self.addCleanup(panel.deleteLater)
+        panel._pulse_started = 100.0
+        image = QImage(240, 240, QImage.Format_ARGB32)
+        image.fill(0)
+        painter = QPainter(image)
+        with patch.object(merged_view.time, 'monotonic',
+                          return_value=100.0 + merged_view._PULSE_DURATION * 0.45):
+            panel._paint_tracking_pulse(painter, QRectF(110, 110, 20, 20))
+        painter.end()
+        points = [(x, y) for y in range(240) for x in range(240) if image.pixelColor(x, y).alpha() > 0]
+        self.assertTrue(points)
+        radius = max(max(abs(x - 120), abs(y - 120)) for x, y in points)
+        self.assertGreaterEqual(radius, 6)
+        self.assertLessEqual(radius, 28)
+        for x, y in ((100, 100), (140, 100), (100, 140), (140, 140)):
+            self.assertEqual(image.pixelColor(x, y).alpha(), 0)
+
     def test_dialog_click_tracks_counterpart_in_both_directions(self):
         dialog = MergedViewDialog('C1', None, initial_preview=preview_fixture(), auto_load=False)
         self.addCleanup(dialog.deleteLater)

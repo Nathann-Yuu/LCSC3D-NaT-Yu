@@ -29,6 +29,7 @@ from lcsc3d.ui.library_preview import build_library_preview, styled_symbol, Vect
 from lcsc3d.eda.symbol_style import SYMBOL_STYLES, normalize_symbol_style
 from lcsc3d.eda.altium import MODEL_LAYERS
 from lcsc3d.eda.kicad import ELECTRICAL_TYPES, ELECTRICAL_POLICIES
+from lcsc3d.eda.cadence_export import installed_versions as cadence_installed_versions
 from lcsc3d.eda.easyeda_import import parse_component
 from lcsc3d.eda.footprint_check import check_footprint
 from lcsc3d.services.datasheet_baseline import load_baseline
@@ -60,7 +61,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.13.10'
+VERSION = '2.13.11'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -415,10 +416,10 @@ class ModelPreviewWorker(QThread):
             api = NetworkApi(self.cancelled, use_cache=not self.refresh)
             model = model_reference(api.get_cad_data_of_component(self.part))
             if model is None:
-                raise ValueError(ui_text('立创 EDA 库没有关联的 3D 模型'))
+                raise ValueError(ui_text('立创商城未提供该器件的 3D 模型，无法预览或校对'))
             raw = api.get_raw_3d_model_obj(model.uuid)
             if not raw:
-                raise ValueError(ui_text('立创 EDA 库没有可预览的 OBJ 模型'))
+                raise ValueError(ui_text('官方库没有可预览的 3D 模型文件'))
             mesh = read_obj(raw, api.check_cancelled, packed=True)
             api.check_cancelled()
             payload = mesh.preview_transfer(api.check_cancelled)
@@ -496,6 +497,8 @@ class MainWindow(FramelessMainWindow):
         self.footprint_scan_dismissed_for = ''
         self.footprint_scan_manual = False
         self.footprint_displayed_part = ''
+        self.footprint_loading_part = ''
+        self.footprint_manual_pending = ''
         self.model_check_cache = OrderedDict()
         self.model_check_worker = None
         self.model_check_pending = None
@@ -712,109 +715,123 @@ class MainWindow(FramelessMainWindow):
 
         options_grid = QGridLayout()
         options_grid.setContentsMargins(0, 0, 0, 0)
-        options_grid.setHorizontalSpacing(12)
-        options_grid.setVerticalSpacing(6)
-        options_grid.setColumnMinimumWidth(0, 52)
+        options_grid.setHorizontalSpacing(10)
+        options_grid.setVerticalSpacing(7)
+        options_grid.setColumnMinimumWidth(0, 58)
         options_grid.setColumnStretch(1, 1)
 
-        top_row = QHBoxLayout()
-        top_row.setContentsMargins(0, 0, 0, 0)
-        top_row.setSpacing(10)
+        def option_toggle(text, tooltip='', checked=False):
+            widget = QCheckBox(text)
+            widget.setObjectName('optionToggle')
+            widget.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+            if tooltip:
+                widget.setToolTip(ui_text(tooltip))
+            widget.setChecked(checked)
+            return widget
+
+        def row_layout(spacing=6, parent=None):
+            row = QHBoxLayout(parent)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(spacing)
+            return row
+
         self.export_target_box = QComboBox()
         self.export_target_box.setAccessibleName(ui_text('导出到'))
         self.export_target_box.setMinimumWidth(132)
         self.export_target_box.setMaximumWidth(176)
         self.export_target_box.addItem('Altium Designer', 'ad')
         self.export_target_box.addItem('KiCad', 'kicad')
-        top_row.addWidget(self.export_target_box)
-        top_row.addSpacing(4)
-        top_row.addWidget(label(ui_text('下载内容'), 'exportLabel'))
-        self.step_box = QCheckBox('STEP')
-        self.step_box.setChecked(True)
-        self.step_box.setToolTip(ui_text('原始 STEP 文件，适用于 SolidWorks、FreeCAD 等 CAD 软件'))
-        self.obj_box = QCheckBox('OBJ')
-        self.obj_box.setToolTip(ui_text('下载官方 OBJ 模型文本'))
-        for widget in (self.step_box, self.obj_box):
-            top_row.addWidget(widget)
-        self.pdf_box = QCheckBox(ui_text('PDF 数据手册'))
-        self.pdf_box.setToolTip(ui_text('下载立创商城提供的数据手册；缺失型号和品牌写入 PDF/缺少pdf元件型号.txt'))
-        top_row.addWidget(self.pdf_box)
-        top_row.addSpacing(10)
+        self.export_target_box.addItem('Cadence', 'cadence')
+        target_row = row_layout(8)
+        target_row.addWidget(self.export_target_box, 0, Qt.AlignVCenter)
+        target_row.addStretch(1)
+        options_grid.addWidget(label(ui_text('导出到'), 'exportLabel'), 0, 0, Qt.AlignVCenter)
+        options_grid.addLayout(target_row, 0, 1)
+
+        self.step_box = option_toggle('STEP', '原始 STEP 文件，适用于 SolidWorks、FreeCAD 等 CAD 软件', True)
+        self.obj_box = option_toggle('OBJ', '下载官方 OBJ 模型文本')
+        self.pdf_box = option_toggle(ui_text('PDF 数据手册'),
+                                     '下载立创商城提供的数据手册；缺失型号和品牌写入 PDF/缺少pdf元件型号.txt')
+        self.bom_box = option_toggle(ui_text('BOM（Excel）'),
+                                     '按本批器件生成 Excel BOM 清单，记录物料编号、型号、品牌、封装、库存、单价、简介与状态')
+        self.strip_logo_box = option_toggle(ui_text('去除 STEP Logo'),
+                                            '勾选后自动移除官方 STEP 中的薄片 Logo 几何，保留模型本体；关闭则保存原始 STEP', True)
+        content_row = row_layout()
+        for widget in (self.step_box, self.obj_box, self.pdf_box, self.bom_box, self.strip_logo_box):
+            content_row.addWidget(widget, 0, Qt.AlignVCenter)
+        content_row.addStretch(1)
+        options_grid.addWidget(label(ui_text('下载内容'), 'exportLabel'), 1, 0, Qt.AlignVCenter)
+        options_grid.addLayout(content_row, 1, 1)
 
         self.ad_format_options = QWidget()
-        ad_row = QHBoxLayout(self.ad_format_options)
-        ad_row.setContentsMargins(0, 0, 0, 0)
-        ad_row.setSpacing(8)
-        self.schlib_box = QCheckBox('SchLib')
-        self.schlib_box.setToolTip(ui_text('导出原生 AD 符号库，保留引脚编号及封装引用'))
-        self.pcblib_box = QCheckBox('PcbLib')
-        self.pcblib_box.setToolTip(ui_text('导出原生 AD 封装库，保留焊盘、钻孔与槽孔；可内嵌 STEP 模型'))
+        ad_row = row_layout(parent=self.ad_format_options)
+        self.schlib_box = option_toggle('SchLib', '导出原生 AD 符号库，保留引脚编号及封装引用')
+        self.pcblib_box = option_toggle('PcbLib', '导出原生 AD 封装库，保留焊盘、钻孔与槽孔；可内嵌 STEP 模型')
         for widget in (self.schlib_box, self.pcblib_box):
-            ad_row.addWidget(widget)
-        ad_row.addSpacing(8)
-        ad_row.addWidget(label('Lib', 'muted'))
-        self.lib_merge_box = QCheckBox(ui_text('合并'))
-        self.lib_append_box = QCheckBox(ui_text('追加'))
-        ad_row.addWidget(self.lib_merge_box)
-        ad_row.addWidget(self.lib_append_box)
+            ad_row.addWidget(widget, 0, Qt.AlignVCenter)
+        ad_row.addSpacing(6)
+        ad_row.addWidget(label(ui_text('库模式'), 'muted'), 0, Qt.AlignVCenter)
+        self.lib_merge_box = option_toggle(ui_text('合并'))
+        self.lib_append_box = option_toggle(ui_text('追加'))
+        ad_row.addWidget(self.lib_merge_box, 0, Qt.AlignVCenter)
+        ad_row.addWidget(self.lib_append_box, 0, Qt.AlignVCenter)
         ad_row.addStretch()
 
         self.kicad_options = QWidget()
         kicad_layout = QVBoxLayout(self.kicad_options)
         kicad_layout.setContentsMargins(0, 0, 0, 0)
         kicad_layout.setSpacing(6)
-        kicad_row = QHBoxLayout()
-        kicad_row.setSpacing(8)
-        self.kicad_symbol_box = QCheckBox(ui_text('符号库'))
-        self.kicad_symbol_box.setToolTip(ui_text('导出 KiCad 8+ .kicad_sym 符号库；保留多单元与引脚编号'))
-        self.kicad_footprint_box = QCheckBox(ui_text('封装库'))
-        self.kicad_footprint_box.setToolTip(ui_text('导出 KiCad .pretty 封装库，保留焊盘、钻孔与官方模型放置'))
-        self.kicad_merge_symbol_box = QCheckBox(ui_text('合并符号库'))
-        self.kicad_merge_footprint_box = QCheckBox(ui_text('合并封装库'))
+        kicad_row = row_layout()
+        self.kicad_symbol_box = option_toggle(ui_text('符号库'),
+                                              '导出 KiCad 8+ .kicad_sym 符号库；保留多单元与引脚编号')
+        self.kicad_footprint_box = option_toggle(ui_text('封装库'),
+                                                 '导出 KiCad .pretty 封装库，保留焊盘、钻孔与官方模型放置')
+        self.kicad_merge_symbol_box = option_toggle(ui_text('合并符号库'))
+        self.kicad_merge_footprint_box = option_toggle(ui_text('合并封装库'))
         self.kicad_symbol_name_input = QLineEdit('LC-Lib Conversion Tools')
         self.kicad_footprint_name_input = QLineEdit('LC-Lib Conversion Tools')
-        self.keep_kicad_symbol_box = QCheckBox(ui_text('独立导出器件'))
-        self.keep_kicad_footprint_box = QCheckBox(ui_text('独立导出器件'))
+        self.keep_kicad_symbol_box = option_toggle(ui_text('独立导出器件'))
+        self.keep_kicad_footprint_box = option_toggle(ui_text('独立导出器件'))
         for box in (self.kicad_symbol_box, self.kicad_footprint_box):
-            kicad_row.addWidget(box)
+            kicad_row.addWidget(box, 0, Qt.AlignVCenter)
             box.toggled.connect(self.update_merge_controls)
-        kicad_row.addSpacing(8)
-        kicad_row.addWidget(label('Lib', 'muted'))
-        self.kicad_lib_merge_box = QCheckBox(ui_text('合并'))
+        kicad_row.addSpacing(6)
+        kicad_row.addWidget(label(ui_text('库模式'), 'muted'), 0, Qt.AlignVCenter)
+        self.kicad_lib_merge_box = option_toggle(ui_text('合并'))
         self.kicad_lib_merge_box.toggled.connect(self.change_kicad_merge_mode)
-        kicad_row.addWidget(self.kicad_lib_merge_box)
-        self.kicad_lib_append_box = QCheckBox(ui_text('追加'))
+        kicad_row.addWidget(self.kicad_lib_merge_box, 0, Qt.AlignVCenter)
+        self.kicad_lib_append_box = option_toggle(ui_text('追加'))
         self.kicad_lib_append_box.toggled.connect(lambda checked: self.change_kicad_library_mode('append', checked))
         self.kicad_lib_append_box.clicked.connect(self.append_clicked)
-        kicad_row.addWidget(self.kicad_lib_append_box)
-        kicad_row.addSpacing(8)
-        kicad_row.addWidget(label(ui_text('引脚电气类型'), 'muted'))
+        kicad_row.addWidget(self.kicad_lib_append_box, 0, Qt.AlignVCenter)
+        kicad_row.addSpacing(6)
+        kicad_row.addWidget(label(ui_text('引脚电气类型'), 'muted'), 0, Qt.AlignVCenter)
         self.kicad_electrical_box = QComboBox()
         self.kicad_electrical_box.setAccessibleName(ui_text('引脚电气类型'))
         self.kicad_electrical_box.addItem(ui_text('跟随源数据'), 'source')
         for title, value in ELECTRICAL_TYPES:
             self.kicad_electrical_box.addItem(ui_text(title), value)
         self.kicad_electrical_box.setToolTip(ui_text('默认保留源引脚类型；不支持的类型设为未指定。选择具体类型时统一覆盖本次导出的所有引脚。'))
-        kicad_row.addWidget(self.kicad_electrical_box)
+        kicad_row.addWidget(self.kicad_electrical_box, 0, Qt.AlignVCenter)
         kicad_row.addStretch()
         kicad_layout.addLayout(kicad_row)
-        self.kicad_merge_options = QWidget()
+        self.kicad_merge_options = QFrame()
+        self.kicad_merge_options.setObjectName('secondaryPanel')
         kicad_merge_layout = QVBoxLayout(self.kicad_merge_options)
-        kicad_merge_layout.setContentsMargins(0, 0, 0, 0)
+        kicad_merge_layout.setContentsMargins(10, 8, 10, 8)
         kicad_merge_layout.setSpacing(6)
         for box, name, suffix, keep in (
             (self.kicad_merge_symbol_box, self.kicad_symbol_name_input, '.kicad_sym', self.keep_kicad_symbol_box),
             (self.kicad_merge_footprint_box, self.kicad_footprint_name_input, '.pretty', self.keep_kicad_footprint_box)):
-            row = QHBoxLayout()
-            row.setSpacing(6)
-            row.addWidget(box)
+            row = row_layout()
+            row.addWidget(box, 0, Qt.AlignVCenter)
             name.setAccessibleName(ui_text('合并 ') + suffix + ui_text(' 名称'))
             name.setPlaceholderText(ui_text('合并库名称'))
             name.setMaximumWidth(260)
             name.setToolTip(ui_text('同名库按本次选择整体覆盖；封装库名称同时用作 KiCad 库昵称'))
-            row.addWidget(name, 1)
-            row.addWidget(label(suffix, 'muted'))
-            row.addWidget(keep)
+            row.addWidget(name, 1, Qt.AlignVCenter)
+            row.addWidget(label(suffix, 'muted'), 0, Qt.AlignVCenter)
+            row.addWidget(keep, 0, Qt.AlignVCenter)
             row.addStretch()
             kicad_merge_layout.addLayout(row)
             box.toggled.connect(self.update_merge_controls)
@@ -824,63 +841,104 @@ class MainWindow(FramelessMainWindow):
         kicad_merge_layout.addWidget(kicad_hint)
         kicad_layout.addWidget(self.kicad_merge_options)
 
+        self.cadence_options = QWidget()
+        cadence_layout = QVBoxLayout(self.cadence_options)
+        cadence_layout.setContentsMargins(0, 0, 0, 0)
+        cadence_layout.setSpacing(6)
+        cadence_row = row_layout()
+        self.cadence_symbol_box = option_toggle(
+            ui_text('OrCAD 符号库'),
+            ui_text('导出 OrCAD Capture 符号库 .olb；本机未安装 Cadence 时自动降级为 EDIF（.edf）'))
+        self.cadence_footprint_box = option_toggle(
+            ui_text('Allegro 封装库'),
+            ui_text('导出 Cadence Allegro 封装库（.dra / .psm / .pad / .ssm）；可关联 3D STEP 模型'))
+        for box in (self.cadence_symbol_box, self.cadence_footprint_box):
+            cadence_row.addWidget(box, 0, Qt.AlignVCenter)
+            box.toggled.connect(self.update_merge_controls)
+        cadence_row.addStretch()
+        cadence_layout.addLayout(cadence_row)
+        self.cadence_panel = QFrame()
+        self.cadence_panel.setObjectName('secondaryPanel')
+        cadence_panel_layout = QVBoxLayout(self.cadence_panel)
+        cadence_panel_layout.setContentsMargins(10, 8, 10, 8)
+        cadence_panel_layout.setSpacing(6)
+        cadence_name_row = row_layout()
+        cadence_name_row.addWidget(label(ui_text('库名称'), 'muted'), 0, Qt.AlignVCenter)
+        self.cadence_name_input = QLineEdit('LC-Lib Conversion Tools')
+        self.cadence_name_input.setAccessibleName(ui_text('Cadence 库名称'))
+        self.cadence_name_input.setPlaceholderText(ui_text('Cadence 库名称'))
+        self.cadence_name_input.setMaximumWidth(260)
+        self.cadence_name_input.setToolTip(ui_text('OrCAD 符号库文件名；不含路径，扩展名自动补全为 .olb'))
+        cadence_name_row.addWidget(self.cadence_name_input, 1, Qt.AlignVCenter)
+        cadence_name_row.addWidget(label('.olb', 'muted'), 0, Qt.AlignVCenter)
+        cadence_name_row.addStretch()
+        cadence_panel_layout.addLayout(cadence_name_row)
+        cadence_version_row = row_layout()
+        cadence_version_row.addWidget(label(ui_text('Cadence 版本'), 'muted'), 0, Qt.AlignVCenter)
+        self.cadence_version_box = QComboBox()
+        self.cadence_version_box.setAccessibleName(ui_text('Cadence 版本'))
+        self.cadence_version_box.setToolTip(ui_text(
+            '自动选择已安装的最新 Cadence 版本并自动匹配 16.6（32 位）或 17.2+（64 位）工具链'))
+        self.cadence_version_box.addItem(ui_text('自动（最新已安装）'), '')
+        cadence_version_row.addWidget(self.cadence_version_box, 0, Qt.AlignVCenter)
+        cadence_version_row.addStretch()
+        cadence_panel_layout.addLayout(cadence_version_row)
+        cadence_hint = label(ui_text(
+            'Cadence 16.6 / 17.2–24.x 自动适配；未安装 OrCAD 时符号库降级为 EDIF。'), 'muted')
+        cadence_hint.setToolTip(ui_text(
+            'Cadence 兼容 SPB/OrCAD 16.6、17.2 至 24.x：优先调用本机 OrCAD / Allegro 生成原生库；未安装 OrCAD 时符号库降级为 EDIF，Allegro 封装库需本机安装并具备许可证。'))
+        cadence_hint.setWordWrap(True)
+        cadence_panel_layout.addWidget(cadence_hint)
+        cadence_layout.addWidget(self.cadence_panel)
+
         self.model_options = QWidget()
-        model_row = QHBoxLayout(self.model_options)
-        model_row.setContentsMargins(0, 0, 0, 0)
-        model_row.setSpacing(8)
-        self.bind_3d_box = QCheckBox(ui_text('封装关联 3D 模型'))
-        self.bind_3d_box.setChecked(True)
-        self.bind_3d_box.setToolTip(ui_text('按官方参数关联模型；开启后自动获取所需 STEP，不依赖单独下载选项'))
-        model_row.addWidget(self.bind_3d_box)
+        model_row = row_layout(parent=self.model_options)
+        self.bind_3d_box = option_toggle(ui_text('封装关联 3D 模型'),
+                                         '按官方参数关联模型；开启后自动获取所需 STEP，不依赖单独下载选项', True)
+        model_row.addWidget(self.bind_3d_box, 0, Qt.AlignVCenter)
         self.ad_3d_layer_options = QWidget()
-        ad_model_row = QHBoxLayout(self.ad_3d_layer_options)
-        ad_model_row.setContentsMargins(0, 0, 0, 0)
-        ad_model_row.setSpacing(6)
-        ad_model_row.addWidget(label(ui_text('3D 模型机械层'), 'muted'))
+        ad_model_row = row_layout(parent=self.ad_3d_layer_options)
+        ad_model_row.addWidget(label(ui_text('3D 模型机械层'), 'muted'), 0, Qt.AlignVCenter)
         self.ad_3d_layer_box = QComboBox()
         self.ad_3d_layer_box.setAccessibleName(ui_text('3D 模型机械层'))
         self.ad_3d_layer_box.setToolTip(ui_text('设置新导出 AD 封装中 3D 模型所在的机械层'))
         for layer in MODEL_LAYERS:
             self.ad_3d_layer_box.addItem(f'Mechanical {layer}', layer)
-        ad_model_row.addWidget(self.ad_3d_layer_box)
-        model_row.addWidget(self.ad_3d_layer_options)
+        ad_model_row.addWidget(self.ad_3d_layer_box, 0, Qt.AlignVCenter)
+        model_row.addWidget(self.ad_3d_layer_options, 0, Qt.AlignVCenter)
         self.kicad_3d_mode_box = QComboBox()
         self.kicad_3d_mode_box.setAccessibleName(ui_text('KiCad 模型兼容模式'))
         self.kicad_3d_mode_box.addItem(ui_text('KiCad 9/10 · 内嵌模型'), 'embedded')
         self.kicad_3d_mode_box.addItem(ui_text('KiCad 8 · 外部模型'), 'external')
-        model_row.addWidget(self.kicad_3d_mode_box)
+        model_row.addWidget(self.kicad_3d_mode_box, 0, Qt.AlignVCenter)
+        model_row.addStretch(1)
         self.model_options_label = label(ui_text('模型'), 'exportLabel')
-        top_row.addWidget(self.model_options_label)
-        top_row.addWidget(self.model_options)
-        top_row.addStretch()
         self.bind_3d_box.toggled.connect(self.update_merge_controls)
         self.export_target_box.currentIndexChanged.connect(self.export_target_changed)
-        options_grid.addWidget(label(ui_text('导出到'), 'exportLabel'), 0, 0)
-        options_grid.addLayout(top_row, 0, 1)
 
-        self.merge_schlib_box = QCheckBox(ui_text('合并 .SchLib'))
-        self.merge_pcblib_box = QCheckBox(ui_text('合并 .PcbLib'))
+        self.merge_schlib_box = option_toggle(ui_text('合并 .SchLib'))
+        self.merge_pcblib_box = option_toggle(ui_text('合并 .PcbLib'))
         self.schlib_name_input = QLineEdit('LC-Lib Conversion Tools')
         self.pcblib_name_input = QLineEdit('LC-Lib Conversion Tools')
-        self.keep_schlib_box = QCheckBox(ui_text('独立导出器件'))
-        self.keep_pcblib_box = QCheckBox(ui_text('独立导出器件'))
-        self.merge_options = QWidget()
+        self.keep_schlib_box = option_toggle(ui_text('独立导出器件'))
+        self.keep_pcblib_box = option_toggle(ui_text('独立导出器件'))
+        self.merge_options = QFrame()
+        self.merge_options.setObjectName('secondaryPanel')
         merge_layout = QVBoxLayout(self.merge_options)
-        merge_layout.setContentsMargins(0, 0, 0, 0)
+        merge_layout.setContentsMargins(10, 8, 10, 8)
         merge_layout.setSpacing(6)
         for box, name, format_box, suffix, keep in (
                 (self.merge_schlib_box, self.schlib_name_input, self.schlib_box, '.SchLib', self.keep_schlib_box),
                 (self.merge_pcblib_box, self.pcblib_name_input, self.pcblib_box, '.PcbLib', self.keep_pcblib_box)):
-            row = QHBoxLayout()
-            row.setSpacing(6)
-            row.addWidget(box)
+            row = row_layout()
+            row.addWidget(box, 0, Qt.AlignVCenter)
             name.setPlaceholderText(ui_text('合并库名称'))
             name.setAccessibleName(ui_text('合并 ') + suffix + ui_text(' 名称'))
             name.setMaximumWidth(260)
             name.setToolTip(ui_text('保存在所选目录根部；可填写名称或带扩展名的文件名'))
-            row.addWidget(name, 1)
-            row.addWidget(label(suffix, 'muted'))
-            row.addWidget(keep)
+            row.addWidget(name, 1, Qt.AlignVCenter)
+            row.addWidget(label(suffix, 'muted'), 0, Qt.AlignVCenter)
+            row.addWidget(keep, 0, Qt.AlignVCenter)
             row.addStretch()
             merge_layout.addLayout(row)
             box.toggled.connect(self.update_merge_controls)
@@ -888,15 +946,19 @@ class MainWindow(FramelessMainWindow):
         model_hint = label(ui_text('未勾选独立导出器件时，3D 文件集中到“SchLib 名称_3D”文件夹；仅合并 PcbLib 时跟随其名称。'), 'muted')
         model_hint.setWordWrap(True)
         merge_layout.addWidget(model_hint)
-        self.append_options = QWidget()
+        self.append_options = QFrame()
+        self.append_options.setObjectName('secondaryPanel')
         targets_row = QHBoxLayout(self.append_options)
-        targets_row.setContentsMargins(0, 0, 0, 0)
+        targets_row.setSpacing(8)
+        targets_row.setContentsMargins(10, 8, 10, 8)
         self.targets_summary = label('', 'muted')
         self.targets_summary.setWordWrap(True)
-        targets_row.addWidget(self.targets_summary, 1)
+        targets_row.addWidget(self.targets_summary, 1, Qt.AlignVCenter)
         self.append_configure_button = QPushButton(ui_text('配置追加…'))
+        self.append_configure_button.setObjectName('compactButton')
+        self.append_configure_button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.append_configure_button.clicked.connect(self.configure_export_targets)
-        targets_row.addWidget(self.append_configure_button)
+        targets_row.addWidget(self.append_configure_button, 0, Qt.AlignVCenter)
         library_options = QWidget()
         self.library_options = library_options
         library_layout = QVBoxLayout(library_options)
@@ -915,21 +977,30 @@ class MainWindow(FramelessMainWindow):
         kicad_page_layout.setContentsMargins(0, 0, 0, 0)
         kicad_page_layout.setSpacing(6)
         kicad_page_layout.addWidget(self.kicad_options)
+        self.cadence_options_page = QWidget()
+        cadence_page_layout = QVBoxLayout(self.cadence_options_page)
+        cadence_page_layout.setContentsMargins(0, 0, 0, 0)
+        cadence_page_layout.setSpacing(6)
+        cadence_page_layout.addWidget(self.cadence_options)
         self.target_options_stack = QStackedWidget()
         self.target_options_stack.setObjectName('targetOptionsStack')
         self.target_options_stack.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         self.target_options_stack.addWidget(self.ad_options_page)
         self.target_options_stack.addWidget(self.kicad_options_page)
+        self.target_options_stack.addWidget(self.cadence_options_page)
         library_layout.addWidget(self.target_options_stack)
         library_layout.addWidget(self.append_options)
         # Hidden stack pages are not polished until shown; polish them now so
         # their size hints are accurate before the first target switch.
-        for page in (self.ad_options_page, self.kicad_options_page):
+        for page in (self.ad_options_page, self.kicad_options_page, self.cadence_options_page):
             page.ensurePolished()
             for child in page.findChildren(QWidget):
                 child.ensurePolished()
-        options_grid.addWidget(label(ui_text('元件库'), 'exportLabel'), 1, 0, Qt.AlignTop)
-        options_grid.addWidget(library_options, 1, 1)
+        self.library_label = label(ui_text('元件库'), 'exportLabel')
+        options_grid.addWidget(self.library_label, 2, 0, Qt.AlignTop)
+        options_grid.addWidget(library_options, 2, 1)
+        options_grid.addWidget(self.model_options_label, 3, 0, Qt.AlignVCenter)
+        options_grid.addWidget(self.model_options, 3, 1)
         output_layout.addLayout(options_grid)
 
         self.lib_merge_box.toggled.connect(lambda checked: self.change_library_mode('merge', checked))
@@ -1262,19 +1333,29 @@ class MainWindow(FramelessMainWindow):
             settings = read_settings(SETTINGS_PATH, LEGACY_SETTINGS_PATH)
         self.welcome_about_seen = (not self.settings_enabled) or settings.get('welcome_about_seen') is True
         destination = settings.get('destination')
+        custom = settings.get('destination_custom')
         if isinstance(destination, str) and destination.strip():
             destination = destination.strip()
-            try:
-                if Path(destination).expanduser().resolve() == (data_directory() / 'downloads').resolve():
-                    destination = default
-            except OSError:
-                pass
+            if custom is False:
+                destination = default
+            elif custom is not True:
+                try:
+                    path = Path(destination).expanduser().resolve()
+                    default_like = (path == (data_directory() / 'downloads').resolve()
+                                    or (path.name.lower() == 'downloads'
+                                        and path.parent.name.lower() == 'lcsc3d'))
+                    if default_like:
+                        destination = default
+                except OSError:
+                    pass
             self.path_input.setText(destination)
         else:
             self.path_input.setText(default)
         self.step_box.setChecked(bool(settings.get('step', True)))
         self.obj_box.setChecked(bool(settings.get('obj')))
         self.pdf_box.setChecked(bool(settings.get('pdf')))
+        self.bom_box.setChecked(settings.get('bom') is True)
+        self.strip_logo_box.setChecked(settings.get('strip_step_logo', True) is not False)
         self.schlib_box.setChecked(bool(settings.get('schlib')))
         self.pcblib_box.setChecked(bool(settings.get('pcblib')))
         self.bind_3d_box.setChecked(settings.get('bind_3d_models', True) is not False)
@@ -1296,6 +1377,13 @@ class MainWindow(FramelessMainWindow):
             widget.setText(value if isinstance(value, str) and value else 'LC-Lib Conversion Tools')
         self.keep_kicad_symbol_box.setChecked(settings.get('keep_kicad_symbols') is True)
         self.keep_kicad_footprint_box.setChecked(settings.get('keep_kicad_footprints') is True)
+        self.cadence_symbol_box.setChecked(settings.get('cadence_symbol') is True)
+        self.cadence_footprint_box.setChecked(settings.get('cadence_footprint') is True)
+        cadence_name = settings.get('cadence_library_name')
+        self.cadence_name_input.setText(
+            cadence_name if isinstance(cadence_name, str) and cadence_name.strip() else 'LC-Lib Conversion Tools')
+        cadence_version = settings.get('cadence_version')
+        self._refresh_cadence_versions(cadence_version if isinstance(cadence_version, str) else '')
         self.kicad_lib_merge_box.blockSignals(True)
         mode = settings.get('kicad_library_mode')
         self.kicad_lib_merge_box.setChecked(mode == 'merge' if mode in ('individual', 'merge', 'append') else
@@ -1330,7 +1418,7 @@ class MainWindow(FramelessMainWindow):
         self.lib_merge_box.setChecked(mode == 'merge')
         self.lib_append_box.setChecked(mode == 'append')
         target = settings.get('export_target')
-        if target not in ('ad', 'kicad'):
+        if target not in ('ad', 'kicad', 'cadence'):
             target = 'kicad' if mode != 'append' and (self.kicad_symbol_box.isChecked() or
                 self.kicad_footprint_box.isChecked()) and not (self.schlib_box.isChecked() or self.pcblib_box.isChecked()) else 'ad'
         self.export_target_box.blockSignals(True)
@@ -1339,7 +1427,7 @@ class MainWindow(FramelessMainWindow):
         self.update_merge_controls()
         self.update_symbol_style_controls()
         # Migrate removed library/WRL-only selections to the default model format.
-        if not self.selected_formats():
+        if not self.selected_formats() and not self.bom_box.isChecked():
             self.step_box.setChecked(True)
         self.preferences = preferences_from_stored(settings)
         set_preferences(self.preferences)
@@ -1351,8 +1439,19 @@ class MainWindow(FramelessMainWindow):
         if not self.settings_enabled:
             return True
         preferences = preferences or self.preferences
+        destination = self.path_input.text().strip()
+        destination_custom = bool(destination)
+        if destination_custom:
+            try:
+                destination_custom = (Path(destination).expanduser().resolve()
+                                      != Path(default_download_directory()).resolve())
+            except OSError:
+                destination_custom = True
         try:
-            write_settings(SETTINGS_PATH, {'destination': self.path_input.text(), 'step': self.step_box.isChecked(),
+            write_settings(SETTINGS_PATH, {'destination': destination,
+                'destination_custom': destination_custom,
+                'bom': self.bom_box.isChecked(),
+                'strip_step_logo': self.strip_logo_box.isChecked(), 'step': self.step_box.isChecked(),
                 'obj': self.obj_box.isChecked(), 'pdf': self.pdf_box.isChecked(), 'schlib': self.schlib_box.isChecked(),
                 'pcblib': self.pcblib_box.isChecked(),
                 'bind_3d_models': self.bind_3d_box.isChecked(),
@@ -1370,6 +1469,10 @@ class MainWindow(FramelessMainWindow):
                 'keep_kicad_footprints': self.keep_kicad_footprint_box.isChecked(),
                 'kicad_library_mode': self.library_mode('kicad'),
                 'kicad_append_targets': self.kicad_export_targets,
+                'cadence_symbol': self.cadence_symbol_box.isChecked(),
+                'cadence_footprint': self.cadence_footprint_box.isChecked(),
+                'cadence_library_name': self.cadence_name_input.text(),
+                'cadence_version': self.cadence_version_box.currentData() or '',
                 'merge_schlib': self.merge_schlib_box.isChecked(), 'merge_pcblib': self.merge_pcblib_box.isChecked(),
                 'schlib_name': self.schlib_name_input.text(), 'pcblib_name': self.pcblib_name_input.text(),
                 'keep_schlib': self.keep_schlib_box.isChecked(), 'keep_pcblib': self.keep_pcblib_box.isChecked(),
@@ -1833,11 +1936,11 @@ class MainWindow(FramelessMainWindow):
                                 model=result.model or previous.get('model', ''))
             candidates = {key: first_value(info.get(key), previous.get(key),
                                            result.brand if key == 'brand' else '')
-                          for key in ('brand', 'stock', 'price', 'package')}
+                          for key in ('brand', 'stock', 'price', 'package', 'currency_symbol', 'description')}
         else:
             display_info = dict(info)
             candidates = {key: first_value(info.get(key), previous.get(key))
-                          for key in ('brand', 'stock', 'price', 'package')}
+                          for key in ('brand', 'stock', 'price', 'package', 'currency_symbol', 'description')}
         for key, value in candidates.items():
             if value not in (None, ''):
                 display_info[key] = value
@@ -1953,6 +2056,8 @@ class MainWindow(FramelessMainWindow):
         self.footprint_scan_dismissed_for = ''
         self.footprint_scan_manual = False
         self.footprint_displayed_part = ''
+        self.footprint_loading_part = ''
+        self.footprint_manual_pending = ''
         self.footprint_view.stop_scan()
         self.model_check_chip.setVisible(False)
         self.model_check_pending = None
@@ -2023,7 +2128,9 @@ class MainWindow(FramelessMainWindow):
         self.symbol_style_box.setEnabled(not running)
         if self.favorites_dialog:
             self.favorites_dialog.set_import_enabled(not running)
-        for widget in (self.input, self.clear_button, self.path_input, self.browse_button, self.queue_button, self.step_box, self.obj_box, self.pdf_box, self.schlib_box, self.pcblib_box):
+        for widget in (self.input, self.clear_button, self.path_input, self.browse_button, self.queue_button,
+                       self.step_box, self.obj_box, self.pdf_box, self.bom_box, self.strip_logo_box,
+                       self.schlib_box, self.pcblib_box):
             widget.setEnabled(not running)
         self.update_merge_controls()
         self.table.blockSignals(True)
@@ -2036,7 +2143,10 @@ class MainWindow(FramelessMainWindow):
         self.download_selection_changed()
 
     def library_mode(self, target=None):
-        if (target or self.export_target_box.currentData()) == 'kicad':
+        target = target or self.export_target_box.currentData()
+        if target == 'cadence':
+            return 'individual'
+        if target == 'kicad':
             return 'append' if self.kicad_lib_append_box.isChecked() else 'merge' if self.kicad_lib_merge_box.isChecked() else 'individual'
         return 'append' if self.lib_append_box.isChecked() else 'merge' if self.lib_merge_box.isChecked() else 'individual'
 
@@ -2096,24 +2206,25 @@ class MainWindow(FramelessMainWindow):
                 export_card.setUpdatesEnabled(True)
 
     def _apply_merge_controls(self):
-        ad = self.export_target_box.currentData() == 'ad'
-        append = self.library_mode() == 'append' and self.selected_formats() != ('PDF',)
-        values = self.export_targets if ad else self.kicad_export_targets
+        target = self.export_target_box.currentData()
+        ad, kicad, cadence = target == 'ad', target == 'kicad', target == 'cadence'
+        append = self.library_mode() == 'append' and self.selected_formats() != ('PDF',) and not cadence
+        values = self.export_targets if ad else self.kicad_export_targets if kicad else {}
         target_keys = ('schlib_target', 'pcblib_target') if ad else ('kicad_symbol_target', 'kicad_footprint_target')
         merging = ad and self.lib_merge_box.isChecked()
         self.export_target_box.setEnabled(not self.batch_running)
-        self.target_options_stack.setCurrentIndex(0 if ad else 1)
+        self.target_options_stack.setCurrentIndex(2 if cadence else 1 if kicad else 0)
         self.bind_3d_box.setEnabled(not self.batch_running)
         self.ad_3d_layer_options.setVisible(ad)
         self.ad_3d_layer_box.setEnabled(not self.batch_running and ad and self.bind_3d_box.isChecked())
-        self.kicad_3d_mode_box.setVisible(not ad)
-        self.kicad_3d_mode_box.setEnabled(not self.batch_running and self.bind_3d_box.isChecked())
+        self.kicad_3d_mode_box.setVisible(kicad)
+        self.kicad_3d_mode_box.setEnabled(not self.batch_running and kicad and self.bind_3d_box.isChecked())
         for widget in (self.kicad_symbol_box, self.kicad_footprint_box):
-            widget.setEnabled(not self.batch_running and not ad)
-        kicad_enabled = not self.batch_running and not ad
+            widget.setEnabled(not self.batch_running and kicad)
+        kicad_enabled = not self.batch_running and kicad
         self.kicad_lib_merge_box.setEnabled(kicad_enabled)
         self.kicad_lib_append_box.setEnabled(kicad_enabled)
-        self.kicad_merge_options.setVisible(not ad and self.kicad_lib_merge_box.isChecked())
+        self.kicad_merge_options.setVisible(kicad and self.kicad_lib_merge_box.isChecked())
         for box, name, format_box, keep in (
             (self.kicad_merge_symbol_box, self.kicad_symbol_name_input, self.kicad_symbol_box, self.keep_kicad_symbol_box),
             (self.kicad_merge_footprint_box, self.kicad_footprint_name_input, self.kicad_footprint_box, self.keep_kicad_footprint_box)):
@@ -2122,6 +2233,12 @@ class MainWindow(FramelessMainWindow):
             name.setEnabled(enabled and box.isChecked())
             keep.setEnabled(enabled and box.isChecked())
         self.kicad_electrical_box.setEnabled(kicad_enabled and self.kicad_symbol_box.isChecked())
+        cadence_enabled = not self.batch_running and cadence
+        for widget in (self.cadence_symbol_box, self.cadence_footprint_box):
+            widget.setEnabled(cadence_enabled)
+        self.cadence_name_input.setEnabled(cadence_enabled and self.cadence_symbol_box.isChecked())
+        self.cadence_version_box.setEnabled(cadence_enabled and (self.cadence_symbol_box.isChecked() or self.cadence_footprint_box.isChecked()))
+        self.cadence_panel.setVisible(cadence and (self.cadence_symbol_box.isChecked() or self.cadence_footprint_box.isChecked()))
         self.merge_options.setVisible(merging)
         self.append_options.setVisible(append)
         for widget in (self.lib_merge_box, self.lib_append_box):
@@ -2138,7 +2255,7 @@ class MainWindow(FramelessMainWindow):
                 format_box.blockSignals(False)
             format_box.setEnabled(not self.batch_running and ad and not targeted)
         for key, format_box in (('kicad_symbol_target', self.kicad_symbol_box), ('kicad_footprint_target', self.kicad_footprint_box)):
-            if targeted and not ad:
+            if targeted and kicad:
                 format_box.blockSignals(True)
                 format_box.setChecked(bool(values.get(key)))
                 format_box.blockSignals(False)
@@ -2150,7 +2267,12 @@ class MainWindow(FramelessMainWindow):
             box.setEnabled(enabled)
             keep.setEnabled(enabled and box.isChecked())
             name.setEnabled(enabled and box.isChecked())
-        model_visible = self.pcblib_box.isChecked() if ad else self.kicad_footprint_box.isChecked()
+        if ad:
+            model_visible = self.pcblib_box.isChecked()
+        elif kicad:
+            model_visible = self.kicad_footprint_box.isChecked()
+        else:
+            model_visible = self.cadence_footprint_box.isChecked()
         self.model_options.setVisible(model_visible)
         self.model_options_label.setVisible(model_visible)
         targets = [values[key] for key in target_keys if values.get(key)]
@@ -2166,7 +2288,8 @@ class MainWindow(FramelessMainWindow):
             # Invalidate the nested KiCad row hint only when controls change;
             # doing this in the queued resize handler would schedule itself.
             self._invalidate_target_layouts(update_geometry=True)
-            for widget in (self.kicad_options, self.ad_options_page, self.kicad_options_page,
+            for widget in (self.kicad_options, self.cadence_options, self.ad_options_page,
+                           self.kicad_options_page, self.cadence_options_page,
                            self.target_options_stack, self.library_options):
                 widget.updateGeometry()
             self.export_card.layout().invalidate()
@@ -2203,8 +2326,9 @@ class MainWindow(FramelessMainWindow):
             layout.invalidate()
 
         for widget in (self.ad_format_options, self.merge_options, self.kicad_options,
-                       self.ad_options_page, self.kicad_options_page, self.target_options_stack,
-                       self.library_options, self.export_card):
+                       self.cadence_options, self.cadence_panel,
+                       self.ad_options_page, self.kicad_options_page, self.cadence_options_page,
+                       self.target_options_stack, self.library_options, self.export_card):
             if widget.layout() is not None:
                 invalidate(widget.layout())
             if update_geometry:
@@ -2223,6 +2347,10 @@ class MainWindow(FramelessMainWindow):
         enabled = self.content_scroll.updatesEnabled()
         self.content_scroll.setUpdatesEnabled(False)
         try:
+            label_height = max(self.library_label.sizeHint().height(),
+                               self.export_target_box.sizeHint().height())
+            if self.library_label.minimumHeight() != label_height or self.library_label.maximumHeight() != label_height:
+                self.library_label.setFixedHeight(label_height)
             for _ in range(3):  # A scrollbar can change the width and wrapped height.
                 self.align_top_sections()
                 before = (canvas.size(), self.workspace_splitter.minimumHeight(), self.export_card.minimumHeight())
@@ -2252,6 +2380,8 @@ class MainWindow(FramelessMainWindow):
 
     def configure_export_targets(self):
         target = self.export_target_box.currentData()
+        if target == 'cadence':
+            return
         values = self.export_targets if target == 'ad' else self.kicad_export_targets
         target_keys = ('schlib_target', 'pcblib_target') if target == 'ad' else ('kicad_symbol_target', 'kicad_footprint_target')
         format_boxes = (self.schlib_box, self.pcblib_box) if target == 'ad' else (self.kicad_symbol_box, self.kicad_footprint_box)
@@ -2284,26 +2414,35 @@ class MainWindow(FramelessMainWindow):
 
     def selected_formats(self):
         choices = [('STEP', self.step_box), ('OBJ', self.obj_box), ('PDF', self.pdf_box)]
-        if self.export_target_box.currentData() == 'kicad':
+        target = self.export_target_box.currentData()
+        if target == 'kicad':
             choices += [('KICAD_SYMBOL', self.kicad_symbol_box), ('KICAD_FOOTPRINT', self.kicad_footprint_box)]
+        elif target == 'cadence':
+            choices += [('ORCAD_OLB', self.cadence_symbol_box), ('ALLEGRO_PCB', self.cadence_footprint_box)]
         else:
             choices += [('SCHLIB', self.schlib_box), ('PCBLIB', self.pcblib_box)]
         return tuple(name for name, box in choices if box.isChecked())
 
     def export_options(self):
         formats = self.selected_formats()
+        common = dict(bom=self.bom_box.isChecked(),
+                      strip_step_logo=self.strip_logo_box.isChecked(),
+                      bom_metadata={part: dict(info) for part, info in self.component_info.items()
+                                    if isinstance(info, dict)})
         if formats == ('PDF',):
-            return Options(Path(self.path_input.text().strip()).expanduser().resolve(), formats, bind_3d_models=False)
-        ad = self.export_target_box.currentData() == 'ad'
+            return Options(Path(self.path_input.text().strip()).expanduser().resolve(), formats,
+                           bind_3d_models=False, **common)
+        target = self.export_target_box.currentData()
+        ad, kicad, cadence = target == 'ad', target == 'kicad', target == 'cadence'
         merge = ad and self.lib_merge_box.isChecked()
-        append = self.library_mode() == 'append'
-        kicad_merge = not ad and self.kicad_lib_merge_box.isChecked()
+        append = self.library_mode() == 'append' and (bool(formats) or not common['bom']) and not cadence
+        kicad_merge = kicad and self.kicad_lib_merge_box.isChecked()
         return Options(Path(self.path_input.text().strip()).expanduser().resolve(), formats,
                        merge and self.merge_schlib_box.isChecked(), merge and self.merge_pcblib_box.isChecked(),
                        self.schlib_name_input.text(), self.pcblib_name_input.text(),
                        merge and self.keep_schlib_box.isChecked(), merge and self.keep_pcblib_box.isChecked(),
                        append_mode=append,
-                       export_target='ad' if ad else 'kicad',
+                       export_target=target,
                        symbol_style=self.symbol_style_box.currentData(),
                        kicad_merge_symbols=kicad_merge and self.kicad_symbol_box.isChecked() and self.kicad_merge_symbol_box.isChecked(),
                        kicad_merge_footprints=kicad_merge and self.kicad_footprint_box.isChecked() and self.kicad_merge_footprint_box.isChecked(),
@@ -2315,7 +2454,10 @@ class MainWindow(FramelessMainWindow):
                        kicad_footprint_name=self.kicad_footprint_name_input.text().strip() if kicad_merge and self.kicad_merge_footprint_box.isChecked() else '',
                        keep_kicad_symbols=kicad_merge and self.keep_kicad_symbol_box.isChecked(),
                        keep_kicad_footprints=kicad_merge and self.keep_kicad_footprint_box.isChecked(),
-                       **((self.export_targets if ad else self.kicad_export_targets) if append else {}))
+                       cadence_library_name=self.cadence_name_input.text().strip() if cadence else 'LC-Lib Conversion Tools',
+                       cadence_version=(self.cadence_version_box.currentData() or '') if cadence else '',
+                       **((self.export_targets if ad else self.kicad_export_targets) if append else {}),
+                       **common)
 
     def start_batch(self):
         try:
@@ -2333,11 +2475,11 @@ class MainWindow(FramelessMainWindow):
         if self.batch_running or self.worker and self.worker.isRunning():
             return
         formats = self.selected_formats()
-        if not formats:
-            self.run_status.setText(ui_text('请至少选择一种模型、PDF、AD 或 KiCad 元件库格式'))
+        if not formats and not self.bom_box.isChecked():
+            self.run_status.setText(ui_text('请至少选择一种模型、PDF、AD 或 KiCad 元件库格式，或勾选 BOM（Excel）'))
             notify(self, ui_text('无法开始下载'), self.run_status.source_text(), severity='warning')
             return
-        if (formats == ('PDF',) or self.library_mode() != 'append') and not self.path_input.text().strip():
+        if (formats == ('PDF',) or not formats or self.library_mode() != 'append') and not self.path_input.text().strip():
             self.run_status.setText(ui_text('请选择保存目录'))
             notify(self, ui_text('无法开始下载'), self.run_status.source_text(), severity='warning')
             return
@@ -2463,8 +2605,10 @@ class MainWindow(FramelessMainWindow):
         model_item = self.table.item(row, MODEL_COLUMN)
         if title or model:
             updated = {**info, 'title': title, 'model': model}
-            if result.brand and not updated.get('brand'):
-                updated['brand'] = result.brand
+            for key in ('brand', 'package', 'stock', 'price', 'currency_symbol', 'description'):
+                value = getattr(result, key, '')
+                if value not in (None, '') and updated.get(key) in (None, ''):
+                    updated[key] = value
             self.component_info[result.part] = updated
             model_item.setText(title or model)
             model_item.setToolTip(self.component_tooltip(updated))
@@ -2517,6 +2661,15 @@ class MainWindow(FramelessMainWindow):
                 severity='warning', actions=((ui_text('复制元件编号'), lambda value=numbers: QApplication.clipboard().setText(value)),
                                             (ui_text('复制详情'), lambda value=details: QApplication.clipboard().setText(value))),
                 details=details)
+        bom_file = next((r.bom_file for r in results if r.bom_file and not stopped), '')
+        if bom_file:
+            notify(self, ui_text('BOM 清单已生成'), ui_message('已保存到 {0}', bom_file), severity='success')
+        elif self.bom_box.isChecked() and not stopped:
+            bom_errors = [r for r in results if any('BOM 清单生成失败' in error for error in r.export_errors)]
+            if bom_errors:
+                notify(self, ui_text('BOM 清单生成失败'),
+                       ui_message('批量已执行，但 {0} 个器件对应的 BOM 清单未能写入，请在结果中查看错误。', len(bom_errors)),
+                       severity='error', details='\n'.join(bom_errors[0].export_errors))
         self.batch_done.emit()
 
     def worker_finished(self):
@@ -2596,6 +2749,8 @@ class MainWindow(FramelessMainWindow):
             self.footprint_scan_armed = ''
             self.footprint_scan_shown_for = ''
             self.footprint_displayed_part = ''
+            self.footprint_loading_part = ''
+            self.footprint_manual_pending = ''
             self.footprint_view.stop_scan()
         self.symbol_unit_box.setVisible(mode == 'symbol' and self.symbol_unit_box.count() > 1)
         part = self.current_preview or self.selected_part()
@@ -2646,18 +2801,25 @@ class MainWindow(FramelessMainWindow):
         self.set_preview_caption(part + ui_text(' · 3D 模型'))
         self.preview_stack.setCurrentWidget(self.web)
         if part == self.current_3d and self.viewer_started and not reload:
-            self.request_model_check(part, refresh=reload, manual=False)
+            if self._model_display_ready(part):
+                self.request_model_check(part, refresh=reload, manual=False)
+            else:
+                self.update_model_check_ui(part)
             self.fit_button.setEnabled(self.web_state[0] == 'ready')
             self.on_preview_state(*self.web_state)
             return
         self._reset_model_scan()
         self.model_scan_dismissed_for = ''
+        self.model_check_pending = None
+        self.model_check_ready_for = ''
         self.current_3d = part
         self.web_revision += 1
         self.web_model = None
         self.web_error = ''
         self.web_state = ('loading', ui_text('正在获取立创 EDA 3D 模型…'))
         self.on_preview_state(*self.web_state)
+        self.update_datasheet_badge(part)
+        self.update_model_check_ui(part)
         self.fit_button.setEnabled(False)
         if not self.viewer_started or reload:
             self.viewer_started = True
@@ -2669,7 +2831,6 @@ class MainWindow(FramelessMainWindow):
         else:
             self.update_viewer_part()
         self.request_model_preview(part, self.web_revision, reload)
-        self.request_model_check(part, refresh=reload, manual=False)
 
     def update_viewer_part(self):
         if not self.viewer_ready or self.viewer_displayed_revision == self.web_revision:
@@ -2719,6 +2880,15 @@ class MainWindow(FramelessMainWindow):
         if self.close_when_finished or revision != self.web_revision or part != self.current_3d:
             return
         self.web_error = message
+        self.model_check_pending = None
+        missing = message in (ui_text('立创商城未提供该器件的 3D 模型，无法预览或校对'),
+                              ui_text('官方库没有可预览的 3D 模型文件'))
+        self.model_check_cache[part] = {
+            'report': None, 'error': message,
+            'missing' if missing else 'load_failed': True}
+        self.model_check_ready_for = part
+        self._reset_model_scan()
+        self.update_model_check_ui(part)
         self.on_web_preview_state(revision, 'error', message)
         args = ','.join(json.dumps(value) for value in (part, revision, message))
         self.web.page().runJavaScript(ui_message('window.modelError && window.modelError({0})', args))
@@ -2752,7 +2922,17 @@ class MainWindow(FramelessMainWindow):
             self.on_preview_state(status, message)
             if (token == self.web_revision and self.current_preview
                     and self.current_preview == self.current_3d):
-                self._present_model_check_result(self.current_preview)
+                if status == 'ready' and self._model_display_ready(self.current_preview):
+                    pending = self.model_check_pending
+                    refresh = manual = False
+                    if pending and pending[0] == self.current_preview:
+                        refresh, manual = bool(pending[1]), bool(pending[2])
+                        self.model_check_pending = None
+                    self.request_model_check(self.current_preview, refresh=refresh, manual=manual)
+                else:
+                    if status == 'error':
+                        self.model_check_pending = None
+                    self._present_model_check_result(self.current_preview)
 
     @traced('preview.pdf_select', lambda self, part, *a, **kw: {'part': safe_part(part)})
     def show_pdf_preview(self, part, reload=False):
@@ -2871,7 +3051,9 @@ class MainWindow(FramelessMainWindow):
                 self.footprint_scan_armed = part
                 self.footprint_scan_shown_for = ''
                 self.footprint_view.stop_scan()
-            self.request_footprint_check(part)
+            self.footprint_loading_part = part
+            self.footprint_manual_pending = ''
+            self.update_footprint_check_ui(part)
         if part in self.library_cache:
             self.library_cache.move_to_end(part)
             self.display_library_preview(part, self.library_cache[part])
@@ -2912,6 +3094,14 @@ class MainWindow(FramelessMainWindow):
         if self.library_worker and self.library_worker.cancelled.is_set():
             return
         if self.preview_mode in ('symbol', 'footprint') and part == self.current_preview:
+            self.footprint_loading_part = ''
+            if self.preview_mode == 'footprint':
+                friendly = message or ui_text('封装预览加载失败，请稍后重试')
+                self.footprint_cache[part] = {'report': None, 'error': friendly, 'load_failed': True}
+                self.footprint_view.stop_scan()
+                self.footprint_scan_armed = ''
+                self.footprint_scan_shown_for = ''
+                self.update_footprint_check_ui(part)
             self.preview_hint.setText(ui_text('预览加载失败\n可点击「重新加载」重试'))
             self.on_preview_state('error', message)
 
@@ -2938,7 +3128,9 @@ class MainWindow(FramelessMainWindow):
                 self.symbol_unit_part = part
             self.symbol_unit_box.setVisible(len(preview.symbols) > 1)
             document = preview.symbols[max(0, self.symbol_unit_box.currentIndex())]
-            document = styled_symbol(document, 'kicad' if self.export_target_box.currentData() == 'kicad'
+            target = self.export_target_box.currentData()
+            document = styled_symbol(document, 'kicad' if target == 'kicad'
+                                     else 'jlc' if target == 'cadence'
                                      else self.symbol_style_box.currentData())
             view, label = self.symbol_view, ui_text('符号')
         else:
@@ -2951,42 +3143,36 @@ class MainWindow(FramelessMainWindow):
             displayed = not document.error and view.show_document(document)
         if not displayed:
             self.fit_button.setEnabled(False)
+            if self.preview_mode == 'footprint':
+                self.footprint_loading_part = ''
+                message = self._friendly_footprint_error(document.error)
+                self.footprint_cache[part] = {
+                    'report': None, 'error': message,
+                    'missing': True if self._is_missing_footprint_error(document.error) else False,
+                    'load_failed': False if self._is_missing_footprint_error(document.error) else True}
+                self.footprint_view.stop_scan()
+                self.footprint_scan_armed = ''
+                self.footprint_scan_shown_for = ''
+                self.update_footprint_check_ui(part)
+                self.preview_hint.setText(message)
+                self.preview_stack.setCurrentWidget(self.preview_empty)
+                self.on_preview_state('error', message)
+                return
             self.preview_hint.setText(document.error or ui_text('此器件预览暂不可用'))
             self.preview_stack.setCurrentWidget(self.preview_empty)
             self.on_preview_state('error', document.error or ui_text('预览图形无法显示'))
             return
         self.preview_stack.setCurrentWidget(view)
-        self.on_vector_preview_state(view, *view.load_state)
         if self.preview_mode == 'symbol':
             self.footprint_displayed_part = ''
+            self.footprint_loading_part = ''
             self.footprint_view.stop_scan()
+            self.on_vector_preview_state(view, *view.load_state)
             return
         if self.footprint_displayed_part and self.footprint_displayed_part != part:
             self.footprint_scan_dismissed_for = ''
         self.footprint_displayed_part = part
-        if self.footprint_scan_armed == part:
-            entry = self.footprint_cache.get(part)
-            if entry is None:
-                if self.footprint_scan_shown_for != part:
-                    self._start_footprint_scan(part)
-            else:
-                if self.footprint_scan_shown_for != part:
-                    self._start_footprint_scan(part)
-                self._finish_footprint_scan(part, entry)
-                self.footprint_scan_armed = ''
-        else:
-            entry = self.footprint_cache.get(part)
-            report = entry.get('report') if isinstance(entry, dict) else None
-            state = ('error' if entry and entry.get('error') else
-                     'error' if report and report.get('errors') else
-                     'warning' if report and report.get('warnings') else 'ok')
-            if (entry is not None and state in ('warning', 'error')
-                    and self.footprint_scan_dismissed_for != part):
-                if self.footprint_scan_shown_for != part:
-                    self._start_footprint_scan(part)
-                self._finish_footprint_scan(part, entry, persist=True)
-            elif self.footprint_scan_shown_for != part:
-                self.footprint_view.stop_scan()
+        self.on_vector_preview_state(view, *view.load_state)
 
     def on_vector_preview_state(self, view, status, message):
         if self.preview_mode not in ('symbol', 'footprint') or self.preview_stack.currentWidget() is not view:
@@ -3000,6 +3186,40 @@ class MainWindow(FramelessMainWindow):
                                      ui_text({'ad': 'AD 风格', 'kicad': 'KiCad 风格'}.get(view.document.symbol_style, '嘉立创风格')),
                                      view.document.count)
         self.on_preview_state(status, message)
+        if (status == 'ready' and view is self.footprint_view and self.preview_mode == 'footprint'
+                and self.current_preview):
+            self._footprint_loaded(self.current_preview)
+
+    def _footprint_loaded(self, part):
+        if not self._footprint_ready(part):
+            return
+        self.footprint_loading_part = ''
+        manual = self.footprint_manual_pending == part
+        if manual:
+            self.footprint_manual_pending = ''
+            self.request_footprint_check(part, manual=True)
+            return
+        entry = self.footprint_cache.get(part)
+        if self.footprint_scan_armed == part:
+            if self.footprint_scan_shown_for != part:
+                self._start_footprint_scan(part)
+            if entry is not None:
+                self._finish_footprint_scan(part, entry)
+                self.footprint_scan_armed = ''
+        elif entry is not None:
+            report = entry.get('report') if isinstance(entry, dict) else None
+            state = ('error' if entry and entry.get('error') else
+                     'error' if report and report.get('errors') else
+                     'warning' if report and report.get('warnings') else 'ok')
+            if (state in ('warning', 'error')
+                    and self.footprint_scan_dismissed_for != part):
+                if self.footprint_scan_shown_for != part:
+                    self._start_footprint_scan(part)
+                self._finish_footprint_scan(part, entry, persist=True)
+            elif self.footprint_scan_shown_for != part:
+                self.footprint_view.stop_scan()
+        if part not in self.footprint_cache:
+            self.request_footprint_check(part)
 
     def footprint_scan_stages(self):
         return [
@@ -3094,6 +3314,11 @@ class MainWindow(FramelessMainWindow):
         if manual:
             self.footprint_scan_dismissed_for = ''
             self.footprint_cache.pop(part, None)
+        if self.footprint_loading_part == part and not manual:
+            self.footprint_pending = part
+            self.footprint_scan_armed = part
+            self.update_footprint_check_ui(part)
+            return
         if part in self.footprint_cache and not manual:
             self.footprint_pending = None
             if self.footprint_scan_armed != part:
@@ -3116,7 +3341,7 @@ class MainWindow(FramelessMainWindow):
         worker.loaded.connect(self.footprint_check_loaded)
         worker.finished.connect(self.footprint_check_finished)
         if (part == self.current_preview and self.preview_mode == 'footprint'
-                and self.footprint_displayed_part == part and self.footprint_scan_shown_for != part):
+                and self._footprint_ready(part) and self.footprint_scan_shown_for != part):
             self._start_footprint_scan(part)
         worker.start()
 
@@ -3129,6 +3354,12 @@ class MainWindow(FramelessMainWindow):
         self.footprint_view.stop_scan()
         self.footprint_cache.pop(part, None)
         self.footprint_scan_armed = part
+        if self.footprint_loading_part == part or (
+                self.footprint_view.document is not None and not self._footprint_ready(part)):
+            self.footprint_manual_pending = part
+            self.update_footprint_check_ui(part)
+            log_event('INFO', 'footprint.check_waiting_for_load', part=safe_part(part))
+            return
         log_event('INFO', 'footprint.check_requested', part=safe_part(part))
         self.request_footprint_check(part, manual=True)
 
@@ -3142,7 +3373,7 @@ class MainWindow(FramelessMainWindow):
             self.footprint_cache.popitem(last=False)
         if self.preview_mode == 'footprint' and part == self.current_preview:
             self.update_footprint_check_ui(part)
-            if self.footprint_scan_armed == part and self.footprint_displayed_part == part:
+            if self.footprint_scan_armed == part and self._footprint_ready(part):
                 if self.footprint_scan_shown_for != part:
                     self._start_footprint_scan(part)
                 self._finish_footprint_scan(part, self.footprint_cache[part])
@@ -3157,6 +3388,7 @@ class MainWindow(FramelessMainWindow):
             worker.deleteLater()
         pending, self.footprint_pending = self.footprint_pending, None
         if self.close_when_finished:
+            self.close()
             return
         if pending and self.preview_mode == 'footprint' and pending == self.current_preview:
             if pending in self.footprint_cache:
@@ -3176,11 +3408,20 @@ class MainWindow(FramelessMainWindow):
         error = entry.get('error') if entry else ''
         flagged = False
         if entry is None:
-            self.footprint_check_chip.set_status(ui_text('核对中'), 'pending',
-                                                 ui_text('正在校对封装几何与 IPC 规则…'), busy=True)
+            waiting = self.footprint_loading_part == part and not self._footprint_ready(part)
+            self.footprint_check_chip.set_status(
+                ui_text('核对中'), 'pending',
+                ui_text('正在等待封装加载完成…') if waiting else ui_text('正在校对封装几何与 IPC 规则…'),
+                busy=True)
             self.ai_review_button.hide()
             return
-        if error or not report:
+        if entry.get('missing'):
+            status_text, state = ui_text('缺失'), 'warning'
+            tooltip = ui_text(error or '立创商城未提供该器件的封装数据')
+        elif entry.get('load_failed'):
+            status_text, state = ui_text('不可用'), 'warning'
+            tooltip = ui_message('封装预览加载失败，无法执行校对：{0}', error) if error else ui_text('封装预览加载失败，无法执行校对')
+        elif error or not report:
             status_text, state = ui_text('异常'), 'error'
             tooltip = ui_message('封装检查暂不可用：{0}', error) if error else ui_text('封装检查暂不可用')
         else:
@@ -3417,6 +3658,14 @@ class MainWindow(FramelessMainWindow):
             return
         if manual:
             self.model_scan_dismissed_for = ''
+        if self.viewer_started and not self._model_display_ready(part):
+            if self.preview_mode == '3d' and part == self.current_preview:
+                if self.web_state and self.web_state[0] == 'error':
+                    self.update_model_check_ui(part)
+                    return
+                self.model_check_pending = (part, refresh, manual)
+                self.update_model_check_ui(part)
+            return
         self.model_scan_manual = manual
         if not refresh and part in self.model_check_cache:
             self.model_check_pending = None
@@ -3441,12 +3690,44 @@ class MainWindow(FramelessMainWindow):
         status = self.web_state[0] if self.web_state else ''
         return status in ('ready', 'error')
 
+    def _model_display_ready(self, part):
+        return (self.preview_mode == '3d' and bool(part)
+                and part == self.current_preview and part == self.current_3d
+                and bool(self.web_state) and self.web_state[0] == 'ready'
+                and self.viewer_displayed_revision == self.web_revision
+                and self.viewer_mesh_revision == self.web_revision)
+
+    def _footprint_ready(self, part):
+        view = self.footprint_view
+        return (self.preview_mode == 'footprint' and bool(part) and part == self.current_preview
+                and self.footprint_displayed_part == part
+                and self.preview_stack.currentWidget() is view
+                and view.document is not None and not view.document.error
+                and view.load_state[0] == 'ready')
+
+    @staticmethod
+    def _is_missing_footprint_error(text):
+        value = str(text or '')
+        return any(token in value for token in (
+            '没有封装 SVG', '缺少封装', '未提供该器件的封装', 'no footprint SVG', 'no footprint data',
+            'no footprint preview'))
+
+    def _friendly_footprint_error(self, error):
+        text = str(error or '').strip()
+        if not text or self._is_missing_footprint_error(text):
+            return ui_text('立创商城未提供该器件的封装数据，无法显示封装预览或执行校对')
+        return text
+
     def _present_model_check_result(self, part):
         if self.preview_mode != '3d' or part != self.current_preview:
             return
         if self.model_check_ready_for != part or part not in self.model_check_cache:
             return
         entry = self.model_check_cache[part]
+        if entry.get('missing') or entry.get('load_failed'):
+            self._reset_model_scan()
+            self.update_model_check_ui(part)
+            return
         if not self._model_view_settled(part):
             self.update_datasheet_badge(part)
             self.model_check_chip.setVisible(True)
@@ -3476,7 +3757,8 @@ class MainWindow(FramelessMainWindow):
         self.model_check_worker = worker
         worker.loaded.connect(self.model_check_loaded)
         worker.finished.connect(self.model_check_finished)
-        if part == self.current_preview and self.preview_mode == '3d':
+        if (part == self.current_preview and self.preview_mode == '3d'
+                and (self._model_display_ready(part) or not self.viewer_started)):
             self.update_model_check_ui(part)
             if self.model_scan_shown_for != part:
                 self._start_model_scan(part)
@@ -3500,6 +3782,7 @@ class MainWindow(FramelessMainWindow):
             worker.deleteLater()
         pending, self.model_check_pending = self.model_check_pending, None
         if self.close_when_finished:
+            self.close()
             return
         if pending and self.preview_mode == '3d' and pending[0] == self.current_preview:
             if pending[0] in self.model_check_cache and not pending[1]:
@@ -3516,6 +3799,17 @@ class MainWindow(FramelessMainWindow):
         self.model_check_ready_for = ''
         self.model_check_cache.pop(part, None)
         self._reset_model_scan()
+        if self.viewer_started and not self._model_display_ready(part):
+            if self.web_state and self.web_state[0] == 'error':
+                self.update_model_check_ui(part)
+                message = self.web_state[1] or ui_text('3D 模型尚未成功加载，无法执行校对')
+                notify(self, ui_text('3D 校对'), message, severity='warning')
+                log_event('INFO', 'model.check_waiting_for_model', part=safe_part(part), state='error')
+                return
+            self.model_check_pending = (part, True, True)
+            self.update_model_check_ui(part)
+            log_event('INFO', 'model.check_waiting_for_model', part=safe_part(part), state='loading')
+            return
         log_event('INFO', 'model.check_requested', part=safe_part(part))
         self.request_model_check(part, refresh=True, manual=True)
 
@@ -3528,6 +3822,19 @@ class MainWindow(FramelessMainWindow):
         entry = self.model_check_cache.get(part)
         report = entry.get('report') if entry else None
         error = entry.get('error') if entry else ''
+        if entry and entry.get('missing'):
+            self.model_check_chip.set_status(ui_text('无模型'), 'warning',
+                                             render(error) if error else ui_text('官方库没有关联 3D 模型'), busy=False)
+            return
+        if entry and entry.get('load_failed'):
+            self.model_check_chip.set_status(ui_text('不可用'), 'warning',
+                                             render(ui_message('3D 模型加载失败，无法执行校对：{0}', error))
+                                             if error else ui_text('3D 模型加载失败，无法执行校对'), busy=False)
+            return
+        if self.viewer_started and not self._model_display_ready(part):
+            self.model_check_chip.set_status(ui_text('核对中'), 'pending',
+                                             ui_text('正在等待 3D 模型加载完成…'), busy=True)
+            return
         if entry is None:
             self.model_check_chip.set_status(ui_text('核对中'), 'pending',
                                              ui_text('正在校验 3D 模型尺寸、位置与封装几何…'), busy=True)
@@ -3724,18 +4031,40 @@ class MainWindow(FramelessMainWindow):
         worker, self.ai_review_worker = self.ai_review_worker, None
         if worker:
             worker.deleteLater()
-        if not self.close_when_finished and self.preview_mode == 'footprint' and self.current_preview:
+        if self.close_when_finished:
+            self.close()
+        elif self.preview_mode == 'footprint' and self.current_preview:
             self.update_footprint_check_ui(self.current_preview)
 
     def update_symbol_style_controls(self):
-        kicad = self.export_target_box.currentData() == 'kicad'
+        target = self.export_target_box.currentData()
         visible = self.preview_mode == 'symbol'
-        self.symbol_style_row.setVisible(visible and not kicad)
-        self.kicad_style_hint.setVisible(visible and kicad)
+        self.symbol_style_row.setVisible(visible and target == 'ad')
+        self.kicad_style_hint.setVisible(visible and target == 'kicad')
         if hasattr(self, 'export_layout_timer'):
             self.export_layout_timer.start(0)
 
+    def _refresh_cadence_versions(self, selected=''):
+        versions = cadence_installed_versions()
+        current = selected or (self.cadence_version_box.currentData() or '')
+        box = self.cadence_version_box
+        box.blockSignals(True)
+        box.clear()
+        box.addItem(ui_text('自动（最新已安装）'), '')
+        for version in versions:
+            box.addItem(version, version)
+        if current and current not in versions:
+            box.addItem(current + ui_text('（未检测到）'), current)
+        box.setCurrentIndex(max(0, box.findData(current)))
+        box.blockSignals(False)
+        box.setToolTip(ui_text(
+            '自动选择已安装的最新 Cadence 版本并自动匹配 16.6（32 位）或 17.2+（64 位）工具链') + (
+            ui_message('；已检测到：{0}', ' / '.join(versions)) if versions
+            else ui_text('；未检测到本机 Cadence 安装')))
+
     def export_target_changed(self, index):
+        if self.export_target_box.currentData() == 'cadence':
+            self._refresh_cadence_versions()
         self.update_merge_controls()
         self.update_symbol_style_controls()
         if self.preview_mode == 'symbol' and self.current_preview in self.library_cache:

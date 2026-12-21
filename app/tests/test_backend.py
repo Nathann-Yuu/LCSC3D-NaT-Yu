@@ -57,7 +57,7 @@ class Tests(unittest.TestCase):
         api = FakeApi(title=' RP2040 ')
         with self.importer() as importer, patch.object(api, 'get_step_3d_model') as step, \
                 patch.object(api, 'get_raw_3d_model_obj') as obj:
-            self.assertEqual(get_component_metadata('C2040', api), {'title': 'RP2040', 'model': 'QFN/56', 'brand': '', 'package': '', 'stock': '', 'price': '', 'currency_symbol': ''})
+            self.assertEqual(get_component_metadata('C2040', api), {'title': 'RP2040', 'model': 'QFN/56', 'brand': '', 'package': '', 'stock': '', 'price': '', 'currency_symbol': '', 'description': ''})
         importer.assert_called_once_with({'title': ' RP2040 ', 'lcsc': {'id': 2392}})
         step.assert_not_called()
         obj.assert_not_called()
@@ -66,10 +66,10 @@ class Tests(unittest.TestCase):
         for error in (KeyError('packageDetail'), TypeError('bad shape')):
             with self.subTest(error=error), patch('lcsc3d.services.backend.model_reference', side_effect=error):
                 self.assertEqual(get_component_metadata('C2040', FakeApi(title='RP2040')),
-                                 {'title': 'RP2040', 'model': '', 'brand': '', 'package': '', 'stock': '', 'price': '', 'currency_symbol': ''})
+                                 {'title': 'RP2040', 'model': '', 'brand': '', 'package': '', 'stock': '', 'price': '', 'currency_symbol': '', 'description': ''})
         with patch('lcsc3d.services.backend.model_reference', return_value=None):
             self.assertEqual(get_component_metadata('C2040', FakeApi(title='RP2040')),
-                             {'title': 'RP2040', 'model': '', 'brand': '', 'package': '', 'stock': '', 'price': '', 'currency_symbol': ''})
+                             {'title': 'RP2040', 'model': '', 'brand': '', 'package': '', 'stock': '', 'price': '', 'currency_symbol': '', 'description': ''})
 
     def test_component_metadata_reads_brand_stock_and_unit_price(self):
         class MetadataApi(FakeApi):
@@ -79,7 +79,8 @@ class Tests(unittest.TestCase):
         with patch('lcsc3d.services.backend.model_reference', return_value=None):
             self.assertEqual(get_component_metadata('C2040', MetadataApi()),
                              {'title': 'RP2040', 'model': '', 'brand': 'Raspberry Pi(树莓派)',
-                              'package': '', 'stock': 62600, 'price': 0.0034, 'currency_symbol': 'US$'})
+                              'package': '', 'stock': 62600, 'price': 0.0034, 'currency_symbol': 'US$',
+                              'description': ''})
 
     def test_component_metadata_uses_storefront_fallback_for_missing_or_zero_stock(self):
         class FallbackApi(FakeApi):

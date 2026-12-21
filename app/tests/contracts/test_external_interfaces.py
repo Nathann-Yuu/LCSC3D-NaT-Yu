@@ -126,9 +126,11 @@ class NetworkContractTests(unittest.TestCase):
                     self.assertEqual(model_library_reference(cad), ModelReference(model, library) if library else None)
                     expected_package = (cad['dataStr']['head']['c_para'].get('package')
                                         or cad['packageDetail'].get('title') or '')
+                    expected_description = ' '.join(str(cad.get('description') or '').split())[:2000]
                     self.assertEqual(backend.get_component_metadata(part, self.api),
                                      {'title': title, 'model': model, 'brand': '', 'package': expected_package,
-                                      'stock': '', 'price': '', 'currency_symbol': ''})
+                                      'stock': '', 'price': '', 'currency_symbol': '',
+                                      'description': expected_description})
                     self.assert_requests(expected * 3)
 
     def test_component_rejects_missing_success_and_list_result(self):

@@ -22,7 +22,7 @@
 
 ---
 
-**A portable Windows part-library tool for hardware and PCB design.** Find parts through the LCSC storefront or by C-number, preview symbols, footprints, 3D models, product photos and PDF datasheets in that order, and batch-export Altium Designer / KiCad libraries with 3D models plus STEP / OBJ / PDF files.
+**A portable Windows part-library tool for hardware and PCB design.** Find parts through the LCSC storefront or by C-number, preview symbols, footprints, 3D models, product photos and PDF datasheets in that order, and batch-export Altium Designer / KiCad / Cadence libraries with 3D models plus STEP / OBJ / PDF files, optionally with an Excel BOM list.
 
 Built-in footprint geometry checks, IPC-7351 nominal comparison for passive chips, 3D model size/placement consistency checks based on LCSC EDA library models, and footprint/3D dimension checks against a manually confirmed datasheet baseline in an embedded PDF review dialog. The AI service page in Settings is a reserved placeholder marked as not developed.
 
@@ -151,22 +151,24 @@ Run the single-file `LC-Lib.Conversion.Tools.exe` directly, or extract `LC-Lib.C
 
 - **Symbol / footprint**: official SVG previews with zoom, pan and fit to window; Altium Designer targets can switch between JLCEDA / AD symbol styles and multi-unit symbols.
 - **3D model / product photos / PDF datasheet**: 3D models support rotation, zoom and pan; product photos support switching, zoom and drag-panning; PDF datasheets use the embedded QtPdf viewer with paging, zoom, fit-to-width and save, falling back to the LCSC International datasheet link when the official product page is gated.
-- **Merged view**: shows symbol, footprint and 3D model side by side. Clicking a pin or pad highlights the actual artwork in both panes, shows white pad numbers, and makes the other pane center and track the match with a brief locating glow; the footer shows pin number, name and pad dimensions.
+- **Merged view**: shows symbol, footprint and 3D model side by side. Clicking a pin or pad highlights the actual artwork in both panes, shows white pad numbers, and makes the other pane center and track the match with a brief small circular ripple; the footer shows pin number, name and pad dimensions.
 - Preview tabs are ordered Symbol / Footprint / 3D model / Product photos / Datasheet. 3D and symbol/footprint previews use the system WebView2 runtime, and storefront tables show hover summaries.
 
 ### Checks and datasheet review
 
 - **Unified status chips**: Footprint check, 3D check and Datasheet check share one status set (Unchecked / Checking / Passed / Confirmed / Review / Error) with details on hover.
-- **Footprint check**: checks symbol pin vs. pad numbers, pad overlap, drills and annular rings, slots, multi-layer pads, abnormal extents and silkscreen; two-terminal SMD passives are compared with IPC-7351 nominal density (B) references with graded warnings, and manufacturer land patterns take precedence. A canvas scan HUD shows stages and results.
-- **3D check**: transforms the LCSC EDA library OBJ envelope with placement parameters and compares it with pad extents and L/W/H annotations in package/model names; numbered markers on a top-view diagram flag offset, scale, 90° orientation and dimension deviations, with results shown after the model loads.
+- **Footprint check**: checks symbol pin vs. pad numbers, pad overlap, drills and annular rings, slots, multi-layer pads, abnormal extents and silkscreen; two-terminal SMD passives are compared with IPC-7351 nominal density (B) references with graded warnings, and manufacturer land patterns take precedence. A canvas scan HUD shows stages and results, and the scan starts only after the footprint SVG has loaded; missing footprints show a friendly inline message.
+- **3D check**: transforms the LCSC EDA library OBJ envelope with placement parameters and compares it with pad extents and L/W/H annotations in package/model names; numbered markers on a top-view diagram flag offset, scale, 90° orientation and dimension deviations, with results shown after the model loads and missing models reported inside the UI without native error dialogs.
 - **Datasheet review**: an embedded PDF dialog shows the datasheet on the left and, on the right, a package-specific parameter diagram plus local-rule candidate values, pages and snippets; no AI is used and unlabelled dimensions are not guessed. Candidates apply only after manual confirmation and Save and re-check.
 - **Comparison and scope**: confirmed values compare pad count, pitch, width/length, outer span, through-hole drill and 3D body dimensions / center offset; deviations beyond tolerance warn and beyond twice tolerance error. Pin 1 semantics and manufacturer CAD/STEP comparison are not included; verification cannot guarantee accuracy, so verify again before production use.
 - **AI service**: the Settings AI service page is a reserved placeholder and is not developed; all checks are independent of AI.
 
 ### Export and 3D
 
-- Altium Designer `.SchLib` / `.PcbLib` and KiCad 8 / 9 / 10 symbol and footprint libraries, with merge, append and project-library import.
-- STEP models are attached to footprints by default (embedded in AD PcbLib and KiCad 9/10, external models for KiCad 8); usable 2D footprints remain available when a 3D model is missing.
+- Batch download and export Altium Designer `.SchLib` / `.PcbLib`, KiCad 8 / 9 / 10 and Cadence OrCAD `.olb` / Allegro footprint libraries, with merge, append and project-library import.
+- **Cadence compatibility**: automatically detects local SPB / OrCAD 16.6 (32-bit) and 17.2–24.x (64-bit) toolchains. OrCAD symbols are exported as native `.olb` files and fall back to EDIF (`.edf` + `EDI2CAP.CFG`) when OrCAD is not installed; Allegro footprints produce `.dra` / `.psm` / `.pad` / `.ssm` files and require a local Allegro installation with an available license, with optional STEP binding.
+- STEP models are attached to footprints by default (embedded in AD PcbLib and KiCad 9/10, external models for KiCad 8, optional binding for Allegro footprints); an option strips thin logo geometry from official STEP files, and usable 2D footprints remain available when a 3D model is missing.
+- Optional Excel BOM export (`.xlsx`) records part number, model, brand, package, stock, unit price, description, status and notes; it can be generated alone or alongside models and libraries in a batch.
 - Existing libraries and projects are backed up before modification, with merged multi-part export and per-part standalone export.
 
 ### Slim distribution, native core and diagnostics

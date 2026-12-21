@@ -749,9 +749,19 @@ class SettingsWindowTests(PreferencesTestCase):
                 write_settings(settings, {'destination': str(data_directory() / 'downloads')})
                 self.window._restore_settings()
                 self.assertEqual(self.window.path_input.text(), str(exe_directory / 'LCSC3D' / 'downloads'))
+                write_settings(settings, {'destination': str(exe_directory / 'outputs' / 'LCSC3D' / 'downloads')})
+                self.window._restore_settings()
+                self.assertEqual(self.window.path_input.text(), str(exe_directory / 'LCSC3D' / 'downloads'))
                 write_settings(settings, {'destination': str(self.folder / '自定义目录')})
                 self.window._restore_settings()
                 self.assertEqual(self.window.path_input.text(), str(self.folder / '自定义目录'))
+                custom_named = self.folder / 'custom' / 'LCSC3D' / 'downloads'
+                write_settings(settings, {'destination': str(custom_named), 'destination_custom': True})
+                self.window._restore_settings()
+                self.assertEqual(self.window.path_input.text(), str(custom_named))
+                write_settings(settings, {'destination': str(custom_named), 'destination_custom': False})
+                self.window._restore_settings()
+                self.assertEqual(self.window.path_input.text(), str(exe_directory / 'LCSC3D' / 'downloads'))
 
     def test_normal_close_writes_only_to_app_data_and_keeps_exe_directory_clean(self):
         exe_directory = self.folder / '软件目录'

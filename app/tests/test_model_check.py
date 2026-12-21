@@ -293,6 +293,68 @@ class ModelCheckUiTests(unittest.TestCase):
         self.assertEqual(metrics['异常 / 提醒'], '1 / 1')
         self.assertEqual(payload['summary'], '当前 3D 模型与封装及名称标注范围相符 · 手册核对：1 项错误、1 项提醒')
 
+    def test_model_check_worker_starts_only_after_model_preview_is_ready(self):
+        from types import SimpleNamespace
+        window = self.window
+        original_web = window.web
+        self.addCleanup(setattr, window, 'web', original_web)
+        calls = []
+        page = SimpleNamespace(runJavaScript=lambda script, *args: calls.append(script))
+        window.web = SimpleNamespace(page=lambda: page)
+        window.viewer_started = True
+        window.viewer_ready = True
+        window.preview_mode = '3d'
+        window.current_preview = 'C20197'
+        window.current_3d = 'C20197'
+        window.web_revision = 9
+        window.viewer_displayed_revision = None
+        window.viewer_mesh_revision = None
+        window.web_state = ('loading', '正在获取 3D 模型…')
+        window.model_check_pending = None
+        window.model_check_ready_for = ''
+        window.model_scan_request = None
+        window.model_scan_result = None
+        window.model_scan_shown = False
+        window.model_check_cache.pop('C20197', None)
+        with patch.object(window, 'start_model_check') as start:
+            window.request_model_check('C20197', refresh=False, manual=False)
+            start.assert_not_called()
+            self.assertEqual(window.model_check_pending, ('C20197', False, False))
+            window.viewer_mesh_revision = 9
+            window.on_web_preview_state(9, 'ready', 'C20197 · WebGL ready')
+            start.assert_called_once_with('C20197', False, False)
+
+    def test_missing_model_shows_friendly_state_without_scan_or_native_dialog(self):
+        from types import SimpleNamespace
+        window = self.window
+        original_web = window.web
+        self.addCleanup(setattr, window, 'web', original_web)
+        calls = []
+        page = SimpleNamespace(runJavaScript=lambda script, *args: calls.append(script))
+        window.web = SimpleNamespace(page=lambda: page)
+        window.viewer_started = True
+        window.viewer_ready = True
+        window.preview_mode = '3d'
+        window.current_preview = 'C20197'
+        window.current_3d = 'C20197'
+        window.web_revision = 4
+        window.viewer_mesh_revision = None
+        window.viewer_displayed_revision = None
+        window.model_check_cache.pop('C20197', None)
+        window.model_scan_request = None
+        window.model_scan_result = None
+        window.model_scan_shown = False
+        with patch.object(window, 'start_model_check') as start:
+            window.model_preview_failed('C20197', 4,
+                                        '立创商城未提供该器件的 3D 模型，无法预览或校对')
+            start.assert_not_called()
+        self.assertEqual(window.model_check_chip.property('state'), 'warning')
+        self.assertIn('无模型', window.model_check_chip.text())
+        self.assertIn('未提供', window.model_check_chip.toolTip())
+        self.assertFalse(any('startModelScan' in call for call in calls))
+        self.assertEqual(window.preview_state, 'error')
+        self.assertIn('未提供该器件的 3D 模型', window.preview_status.text())
+
     def test_model_scan_payload_diagram_and_retention_rules(self):
         from types import SimpleNamespace
         window = self.window

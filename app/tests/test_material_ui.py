@@ -416,6 +416,31 @@ class MaterialUiTests(unittest.TestCase):
             QTest.qWait(80)
             self.assertGreaterEqual(top(w.export_card),top(w.workspace_splitter)+w.workspace_splitter.height()+12)
 
+    def test_export_option_rows_align_controls_with_compact_panels(self):
+        w = self.window
+        w.resize(1380, 880)
+        w.export_target_box.setCurrentIndex(0)
+        w.schlib_box.setChecked(True)
+        w.pcblib_box.setChecked(True)
+        w.lib_merge_box.setChecked(True)
+        self.app.processEvents()
+
+        def center_y(widget):
+            return widget.mapTo(w, QPoint(0, widget.height() // 2)).y()
+
+        content = [center_y(widget) for widget in
+                   (w.step_box, w.obj_box, w.pdf_box, w.bom_box, w.strip_logo_box)]
+        self.assertLessEqual(max(content) - min(content), 1.5)
+        library = [center_y(widget) for widget in
+                   (w.schlib_box, w.pcblib_box, w.lib_merge_box, w.lib_append_box)]
+        self.assertLessEqual(max(library) - min(library), 1.5)
+        merging = [center_y(widget) for widget in
+                   (w.merge_schlib_box, w.schlib_name_input, w.keep_schlib_box)]
+        self.assertLessEqual(max(merging) - min(merging), 1.5)
+        self.assertEqual(w.merge_options.objectName(), 'secondaryPanel')
+        self.assertEqual(w.append_options.objectName(), 'secondaryPanel')
+        self.assertGreaterEqual(w.library_label.height(), w.export_target_box.sizeHint().height())
+
     def test_merge_toggle_paints_only_final_card_geometry(self):
         w=self.window
         frames=[]

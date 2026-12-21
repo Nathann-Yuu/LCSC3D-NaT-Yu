@@ -18,6 +18,12 @@ class Result:
     model_diagnostics: list[dict] = field(default_factory=list)
     footprint_report: dict = field(default_factory=dict)
     brand: str = ''
+    package: str = ''
+    stock: object = ''
+    price: object = ''
+    currency_symbol: str = ''
+    description: str = ''
+    bom_file: str = ''
     pdf_status: str = ''
     pdf_report: str = ''
     pdf_model: str = ''

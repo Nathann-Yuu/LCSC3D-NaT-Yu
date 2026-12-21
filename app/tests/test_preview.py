@@ -184,6 +184,8 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
                           'kicad_library_mode', 'kicad_append_targets', 'keep_kicad_symbols', 'keep_kicad_footprints',
                           'keep_schlib', 'keep_pcblib', 'schlib_target', 'pcblib_target', 'project_path',
                           'library_mode', 'symbol_style', 'keep_individual', 'individual_directory', 'project_model_directory',
+                          'destination_custom', 'bom', 'strip_step_logo',
+                          'cadence_symbol', 'cadence_footprint', 'cadence_library_name', 'cadence_version',
                           'project_schlib_directory', 'project_pcblib_directory', 'project_schlib_name', 'project_pcblib_name',
                           'ai_service_type', 'ai_base_url', 'ai_model', 'ai_api_key', 'ai_thinking_level'})
 
@@ -1067,6 +1069,8 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
                           'kicad_library_mode', 'kicad_append_targets', 'keep_kicad_symbols', 'keep_kicad_footprints',
                           'keep_schlib', 'keep_pcblib', 'schlib_target', 'pcblib_target', 'project_path',
                           'library_mode', 'symbol_style', 'keep_individual', 'individual_directory', 'project_model_directory',
+                          'destination_custom', 'bom', 'strip_step_logo',
+                          'cadence_symbol', 'cadence_footprint', 'cadence_library_name', 'cadence_version',
                           'project_schlib_directory', 'project_pcblib_directory', 'project_schlib_name', 'project_pcblib_name',
                           'ai_service_type', 'ai_base_url', 'ai_model', 'ai_api_key', 'ai_thinking_level'})
         self.window.path_input.setText(str(Path(self.directory.name) / 'models'))

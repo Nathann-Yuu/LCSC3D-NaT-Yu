@@ -64,6 +64,15 @@ def start(window, folder):
         report.update(success=not error, error=error)
         (destination / 'material-verification.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
         window.close()
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            workers = (window.info_worker, window.library_worker, window.model_worker, window.pdf_worker,
+                       window.footprint_worker, window.model_check_worker, window.ai_review_worker)
+            if not any(worker is not None and worker.isRunning() for worker in workers):
+                break
+            app.processEvents()
+            time.sleep(0.02)
+        app.processEvents()
         app.exit(1 if error else 0)
 
     def forms():

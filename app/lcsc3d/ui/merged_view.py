@@ -12,7 +12,7 @@ from xml.etree import ElementTree as ET
 
 from PySide6.QtCore import (QEasingCurve, QByteArray, QPointF, QRectF, Qt, QThread, QTimer,
                             QVariantAnimation, Signal)
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QHBoxLayout, QPushButton, QSizePolicy, QSplitter,
                                QStackedWidget, QVBoxLayout, QWidget)
@@ -858,42 +858,35 @@ class MergedSvgPanel(QWidget):
         elapsed = time.monotonic() - self._pulse_started
         if elapsed < 0 or elapsed >= _PULSE_DURATION:
             return
-        progress = elapsed / _PULSE_DURATION
         color = QColor(SELECTION_COLOR)
         center = rect.center()
         span = max(rect.width(), rect.height())
-        radius = max(24.0, min(span * 0.9, 120.0))
-        glow_radius = radius * (1.0 + 0.45 * progress)
-        gradient = QRadialGradient(center, glow_radius)
-        inner = QColor(color)
-        inner.setAlpha(int(95 * (1.0 - progress)))
-        mid = QColor(color)
-        mid.setAlpha(int(48 * (1.0 - progress)))
-        clear = QColor(color)
-        clear.setAlpha(0)
-        gradient.setColorAt(0.0, inner)
-        gradient.setColorAt(0.55, mid)
-        gradient.setColorAt(1.0, clear)
+        base_radius = max(4.0, min(span * 0.28, 7.5))
+        reach = max(10.0, min(span * 0.85, 19.0))
         painter.save()
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(gradient)
-        painter.drawEllipse(center, glow_radius, glow_radius)
-        base_span = max(12.0, min(span, 96.0))
-        for delay, duration, reach in ((0.0, 0.62, 0.95), (0.18, 0.62, 0.82)):
+        painter.setBrush(Qt.NoBrush)
+        # Small concentric circular ripples; capped so the highlight stays pin-sized.
+        for delay, duration, scale in ((0.0, 0.64, 1.0), (0.16, 0.64, 0.86), (0.32, 0.64, 0.72)):
             local = (elapsed - delay * _PULSE_DURATION) / (duration * _PULSE_DURATION)
             if local <= 0 or local >= 1:
                 continue
-            grow = max(12.0, base_span * 0.12) + base_span * reach * local
-            ring_rect = rect.adjusted(-grow, -grow, grow, grow)
+            eased = 1.0 - (1.0 - local) ** 2
+            radius = base_radius + reach * scale * eased
             ring = QColor(color).lighter(128)
-            ring.setAlpha(int(235 * ((1.0 - local) ** 1.35)))
-            pen = QPen(ring, max(1.1, 2.7 - 1.5 * local))
+            ring.setAlpha(int(225 * ((1.0 - local) ** 1.5)))
+            pen = QPen(ring, max(1.0, 2.0 - 1.1 * local))
             pen.setCapStyle(Qt.RoundCap)
-            pen.setJoinStyle(Qt.RoundJoin)
             painter.setPen(pen)
-            painter.setBrush(Qt.NoBrush)
-            radius_corner = min(10.0, max(3.0, min(ring_rect.width(), ring_rect.height()) * 0.18))
-            painter.drawRoundedRect(ring_rect, radius_corner, radius_corner)
+            painter.drawEllipse(QRectF(center.x() - radius, center.y() - radius,
+                                       radius * 2.0, radius * 2.0))
+        core_progress = min(1.0, elapsed / (_PULSE_DURATION * 0.55))
+        core = QColor(color)
+        core.setAlpha(int(70 * (1.0 - core_progress)))
+        if core.alpha() > 0:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(core)
+            radius = base_radius * 0.62
+            painter.drawEllipse(center, radius, radius)
         painter.restore()
 
 
