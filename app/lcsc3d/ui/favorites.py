@@ -491,7 +491,6 @@ class FavoritesDialog(CommerceActions, QDialog):
         for size in SEARCH_PAGE_SIZES:
             self.page_size_combo.addItem(str(size), size)
         self.page_size_combo.setCurrentIndex(max(0, self.page_size_combo.findData(self.search_page_size)))
-        self.page_size_combo.setToolTip(ui_text('设置每页显示的搜索结果数量'))
         self.page_size_combo.currentIndexChanged.connect(self.change_page_size)
         pagination.addWidget(self.page_size_combo)
         self.page_size_suffix = plain_label(ui_text('个'), 'storeMeta')
@@ -669,7 +668,6 @@ class FavoritesDialog(CommerceActions, QDialog):
         layout.addWidget(splitter, 1)
         self.product_actions, actions = action_bar()
         self.select_button = QPushButton(ui_text('全选 / 取消'))
-        self.select_button.setToolTip(str(ui_text('点击切换全选；Ctrl / Shift 点击行可多选')))
         self.select_button.clicked.connect(self.toggle_selection)
         actions.addWidget(self.select_button)
         self.count = plain_label(ui_text('已选 0 / 0'), 'muted')
@@ -1510,7 +1508,6 @@ class FavoritesDialog(CommerceActions, QDialog):
         self.select_button.setEnabled(True)
         self.import_button.setEnabled(self.import_enabled and bool(count) and not loading)
         self.cart_button.setEnabled(bool(count) and not loading and not self.cart_busy)
-        self.import_button.setToolTip(ui_text('请等待当前下载完成。') if not self.import_enabled else ui_text('按 C 编号去重加入下载列表'))
         self.preview_button.setEnabled(bool(self.selected_product()))
         self.update_pagination()
 
@@ -1657,7 +1654,7 @@ class FavoritesDialog(CommerceActions, QDialog):
         self.gallery_button.setEnabled(bool(images))
         self.gallery_button.setText(ui_message('查看全部原图（{0} 张）', len(images)) if images else ui_text('暂无商品原图'))
         self.image_label.setCursor(Qt.ArrowCursor)
-        self.image_label.setToolTip(ui_message('点击查看 {0} 张商品原图，支持放大和平移', len(images)) if images else '')
+        self.image_label.setToolTip('')
         self.detail_hint.setText(product.get('detail_warning') or ui_text('资料来自') + product.get('detail_source', ui_text('立创商城')) + '。')
         self.update_collect_button()
         self.image_label.clear()
@@ -1696,7 +1693,6 @@ class FavoritesDialog(CommerceActions, QDialog):
         if self.international:
             self.collect_button.setText('Manage favorite on LCSC.com')
             self.collect_button.setEnabled(bool(product))
-            self.collect_button.setToolTip('Open the international product page to manage your account favorite')
             self.uncollect_button.hide()
             self.favorite_remove_button.hide()
             return
@@ -1704,13 +1700,10 @@ class FavoritesDialog(CommerceActions, QDialog):
         available = bool(product and product.get('product_id')) and not self.collecting
         self.collect_button.setText(ui_text('正在收藏…') if self.collecting else ui_text('已在账号收藏') if known else ui_text('收藏到账号'))
         self.collect_button.setEnabled(available and not known)
-        self.collect_button.setToolTip(ui_text('使用商城账号保存此商品') if self.client.account else ui_text('登录后可加入商城账号收藏'))
         self.uncollect_button.setVisible(self.tabs.currentIndex() == 1 or known)
         self.uncollect_button.setEnabled(known and available and not self.busy)
-        self.uncollect_button.setToolTip(ui_text('从商城账号收藏中移除此商品'))
         self.favorite_remove_button.setVisible(self.tabs.currentIndex() == 1)
         self.favorite_remove_button.setEnabled(known and available and not self.busy)
-        self.favorite_remove_button.setToolTip(ui_text('从商城账号收藏中移除此商品'))
 
     def collect_selected(self):
         if self.international:

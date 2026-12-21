@@ -290,7 +290,8 @@ def start(window, folder):
             login.reject()
             targets = ExportTargetsDialog({}, window)
             targets.show()
-            capture(window, 'append-targets')
+            assert targets.isWindow() and targets.objectName() == 'appendDialog'
+            capture(window, 'append-targets', extra=(targets,))
             targets.reject()
             window.open_favorites()
             store = window.favorites_dialog

@@ -144,6 +144,21 @@ class MergedViewTests(unittest.TestCase):
         self.assertAlmostEqual(second.center().x(), 70, places=1)
         self.assertAlmostEqual(second.center().y(), 40, places=1)
 
+    def test_symbol_pin_anchor_centers_on_drawn_pin_not_name_text(self):
+        symbol = prepare_svg(SYMBOL_SVG, 'symbol')
+        hotspot = symbol.hotspots['1']
+        self.assertAlmostEqual(hotspot.bounds.center().x(), 20.0, delta=1.5)
+        self.assertAlmostEqual(hotspot.bounds.center().y(), 15.0, delta=1.5)
+        self.assertGreater(hotspot.hit_bounds.right(), hotspot.bounds.right() + 5)
+        fixture = json.loads((FIXTURES / 'C2040_svgs.json').read_text(encoding='utf-8'))
+        doc = next(item['svg'] for item in fixture['result'] if item.get('docType') == 2)
+        scene = prepare_svg(doc, 'symbol')
+        pin = scene.hotspots['9']
+        self.assertAlmostEqual(pin.bounds.center().x(), 520.8, delta=1.5)
+        self.assertAlmostEqual(pin.bounds.center().y(), 230.0, delta=1.5)
+        self.assertLess(pin.bounds.width(), 20)
+        self.assertLess(pin.hit_bounds.left(), 495)
+
     def test_prepare_svg_rejects_empty_or_invalid_input(self):
         for bad in (b'', b'<html/>', b'<svg'):
             with self.subTest(bad=bad):
@@ -488,7 +503,7 @@ class MergedViewTests(unittest.TestCase):
         self.assertLess(abs(color.blue() - expected.blue()), 25)
         panel.close()
 
-    def test_tracking_pulse_draws_small_circular_ripples(self):
+    def test_tracking_pulse_draws_pad_lock_brackets_and_scan_line(self):
         from unittest.mock import patch
         from PySide6.QtCore import QRectF
         from PySide6.QtGui import QImage, QPainter
@@ -505,9 +520,16 @@ class MergedViewTests(unittest.TestCase):
         painter.end()
         points = [(x, y) for y in range(240) for x in range(240) if image.pixelColor(x, y).alpha() > 0]
         self.assertTrue(points)
-        radius = max(max(abs(x - 120), abs(y - 120)) for x, y in points)
-        self.assertGreaterEqual(radius, 6)
-        self.assertLessEqual(radius, 28)
+        # Thin base outline stays on the target; brackets expand outside it.
+        self.assertGreater(max(y for x, y in points), 126)
+        self.assertGreater(max(x for x, y in points), 131)
+        self.assertLess(max(abs(x - 120) for x, y in points), 17)
+        corner = [image.pixelColor(x, y).alpha() for x, y in ((105, 108), (105, 112), (108, 105), (112, 105))]
+        self.assertGreater(max(corner), 60)
+        sweep = [image.pixelColor(x, y).alpha() for y in (123, 124, 125) for x in range(112, 130)]
+        self.assertGreater(max(sweep), 60)
+        # The old circular ripple's center fill is gone: brackets + line leave the middle clear.
+        self.assertEqual(image.pixelColor(120, 120).alpha(), 0)
         for x, y in ((100, 100), (140, 100), (100, 140), (140, 140)):
             self.assertEqual(image.pixelColor(x, y).alpha(), 0)
 

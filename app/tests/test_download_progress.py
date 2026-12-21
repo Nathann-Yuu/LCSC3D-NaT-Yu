@@ -231,6 +231,26 @@ class ProgressTests(unittest.TestCase):
         QTest.qWait(370)
         self.assertEqual((bar.value(),bar.target),(4000,4000))
 
+    def test_all_failed_batch_never_reports_download_finished(self):
+        for results, expected in (
+                ([backend.Result('C2973794', '失败', message='STEP：官方未提供 STEP 模型')], '下载失败'),
+                ([backend.Result('C2973794', '部分完成', message='已保存 SCHLIB；STEP：HTTP 403')], '下载部分完成')):
+            with self.subTest(expected=expected), \
+                    patch.object(main.MainWindow, '_setup_preview'), \
+                    patch.object(main.MainWindow, 'request_component_info'), \
+                    patch.object(main.MainWindow, 'show_preview'):
+                w = main.MainWindow(settings_enabled=False)
+                try:
+                    self.app.processEvents()
+                    w.complete_batch(results)
+                    titles = [entry['title'] for entry in w.notifications.history.entries]
+                    self.assertIn(expected, titles)
+                    self.assertNotIn('下载完成', titles)
+                finally:
+                    w.close()
+                    w.deleteLater()
+                    self.app.sendPostedEvents(None, QEvent.DeferredDelete)
+
     def test_cancelled_completion_including_cleanup_failure_resets_progress(self):
         with patch.object(main.MainWindow,'_setup_preview'),patch.object(main.MainWindow,'request_component_info'),patch.object(main.MainWindow,'show_preview'):
             w=main.MainWindow(settings_enabled=False)

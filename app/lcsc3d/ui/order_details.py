@@ -34,7 +34,6 @@ class OrderDetailPanel(QWidget):
         header.addWidget(self.refresh)
         self.details = QPushButton(tr('查看订单详情'))
         self.details.setObjectName('compactButton')
-        self.details.setToolTip(str(tr('在外部浏览器查看商城完整订单')))
         self.details.clicked.connect(lambda: self.open_requested.emit(self.order['url']) if self.order else None)
         header.addWidget(self.details)
         self.back = QPushButton(tr('返回订单列表')); self.back.setObjectName('compactButton'); self.back.clicked.connect(self.back_requested)

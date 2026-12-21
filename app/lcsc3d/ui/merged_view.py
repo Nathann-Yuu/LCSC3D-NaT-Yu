@@ -233,6 +233,7 @@ class SvgHotspot:
     bounds: QRectF
     name: str = ''
     element_id: str = ''
+    hit_bounds: QRectF | None = None
 
 
 @dataclass(frozen=True)
@@ -283,6 +284,35 @@ def _element_id(node, prefix, index):
     return identity
 
 
+def _pin_anchor_bounds(children, renderer, viewbox):
+    """Bounds of a pin's drawn line/dot, excluding name text inside the body."""
+    graphics = QRectF()
+    for child, child_id in children:
+        tag = _local(child.tag).lower()
+        if tag in ('text', 'tspan', 'title', 'desc'):
+            continue
+        if child.get('display') == 'none' or child.get('visibility') == 'hidden':
+            continue
+        if tag not in ('path', 'line', 'polyline', 'polygon', 'rect', 'circle', 'ellipse'):
+            continue
+        bounds = renderer.boundsOnElement(child_id)
+        if bounds.isEmpty():
+            continue
+        graphics = bounds if graphics.isEmpty() else graphics.united(bounds)
+    if graphics.isEmpty():
+        return graphics
+    # Ensure thin pin lines remain visible enough for a lock-on box.
+    minimum = max(viewbox.width(), viewbox.height()) * 0.035
+    center = graphics.center()
+    if graphics.width() < minimum:
+        graphics.setLeft(center.x() - minimum / 2)
+        graphics.setRight(center.x() + minimum / 2)
+    if graphics.height() < minimum:
+        graphics.setTop(center.y() - minimum / 2)
+        graphics.setBottom(center.y() + minimum / 2)
+    return graphics
+
+
 def prepare_svg(svg_bytes, kind):
     """Build a QtSvg renderer and pin/pad hotspots from an official SVG."""
     if isinstance(svg_bytes, str):
@@ -296,6 +326,17 @@ def prepare_svg(svg_bytes, kind):
     _style_tree(root, kind)
     if kind == 'footprint':
         _add_pad_numbers(root)
+    # QSvgRenderer snapshots the XML at construction, so assign stable element
+    # IDs before building the renderer used to query element bounds.
+    pin_children = {}
+    for index, node in enumerate(root.iter()):
+        if node.get('c_partid') == 'part_pin' and kind == 'symbol':
+            _element_id(node, 'pin', index)
+            pin_children[index] = [
+                (child, _element_id(child, f'pin{index}_{child_index}', child_index))
+                for child_index, child in enumerate(list(node))]
+        elif node.get('c_partid') == 'part_pad' and kind == 'footprint':
+            _element_id(node, 'pad', index)
     renderer = QSvgRenderer(QByteArray(_svg_bytes(root)))
     if not renderer.isValid():
         raise ValueError('SVG renderer is invalid')
@@ -315,14 +356,17 @@ def prepare_svg(svg_bytes, kind):
             if name == number:
                 name = ''
             element_id = _element_id(node, 'pin', index)
-            bounds = renderer.boundsOnElement(element_id)
-            if not _valid_bounds(bounds, viewbox):
-                bounds = _fallback_bounds(node, viewbox)
-            if bounds.isEmpty():
+            full_bounds = renderer.boundsOnElement(element_id)
+            if not _valid_bounds(full_bounds, viewbox):
+                full_bounds = _fallback_bounds(node, viewbox)
+            if full_bounds.isEmpty():
                 continue
+            bounds = _pin_anchor_bounds(pin_children.get(index, ()), renderer, viewbox)
+            if not _valid_bounds(bounds, viewbox):
+                bounds = full_bounds
             if number not in hotspots:
                 order.append(number)
-            hotspots[number] = SvgHotspot(number, bounds, name, element_id)
+            hotspots[number] = SvgHotspot(number, bounds, name, element_id, full_bounds)
     else:
         for index, node in enumerate(root.iter()):
             if node.get('c_partid') != 'part_pad':
@@ -712,7 +756,8 @@ class MergedSvgPanel(QWidget):
         direct_number, direct_area = '', None
         nearby_number, nearby_key = '', None
         for number in self.scene.order:
-            rect = self.hotspot_rect(number)
+            hotspot = self.scene.hotspots[number]
+            rect = self._widget_rect(hotspot.hit_bounds if hotspot.hit_bounds is not None else hotspot.bounds)
             if rect.contains(position):
                 area = rect.width() * rect.height()
                 if direct_area is None or area < direct_area:
@@ -834,7 +879,7 @@ class MergedSvgPanel(QWidget):
                 active = self._selected_renderer or self.scene.renderer
                 active.render(painter, target)
                 if self.selected_number and self._pulse_started is not None:
-                    pulse_rect = self.hotspot_rect(self.selected_number).adjusted(-3, -3, 3, 3)
+                    pulse_rect = self.hotspot_rect(self.selected_number)
                     if not pulse_rect.isEmpty():
                         self._paint_tracking_pulse(painter, pulse_rect)
         else:
@@ -858,35 +903,40 @@ class MergedSvgPanel(QWidget):
         elapsed = time.monotonic() - self._pulse_started
         if elapsed < 0 or elapsed >= _PULSE_DURATION:
             return
+        progress = elapsed / _PULSE_DURATION
         color = QColor(SELECTION_COLOR)
-        center = rect.center()
-        span = max(rect.width(), rect.height())
-        base_radius = max(4.0, min(span * 0.28, 7.5))
-        reach = max(10.0, min(span * 0.85, 19.0))
+        # Lock-on brackets expand slightly, while a scan line sweeps the target.
+        grow = 2.0 + progress * 7.0
+        box = rect.adjusted(-grow, -grow, grow, grow)
+        fade = max(0.0, 1.0 - progress)
+        bracket = QColor(color)
+        bracket.setAlpha(int(235 * fade))
+        outline = QColor(color)
+        outline.setAlpha(int(150 * fade))
         painter.save()
         painter.setBrush(Qt.NoBrush)
-        # Small concentric circular ripples; capped so the highlight stays pin-sized.
-        for delay, duration, scale in ((0.0, 0.64, 1.0), (0.16, 0.64, 0.86), (0.32, 0.64, 0.72)):
-            local = (elapsed - delay * _PULSE_DURATION) / (duration * _PULSE_DURATION)
-            if local <= 0 or local >= 1:
-                continue
-            eased = 1.0 - (1.0 - local) ** 2
-            radius = base_radius + reach * scale * eased
-            ring = QColor(color).lighter(128)
-            ring.setAlpha(int(225 * ((1.0 - local) ** 1.5)))
-            pen = QPen(ring, max(1.0, 2.0 - 1.1 * local))
-            pen.setCapStyle(Qt.RoundCap)
-            painter.setPen(pen)
-            painter.drawEllipse(QRectF(center.x() - radius, center.y() - radius,
-                                       radius * 2.0, radius * 2.0))
-        core_progress = min(1.0, elapsed / (_PULSE_DURATION * 0.55))
-        core = QColor(color)
-        core.setAlpha(int(70 * (1.0 - core_progress)))
-        if core.alpha() > 0:
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(core)
-            radius = base_radius * 0.62
-            painter.drawEllipse(center, radius, radius)
+        base = outline
+        painter.setPen(QPen(base, 1.1))
+        painter.drawRect(rect.adjusted(-1.0, -1.0, 1.0, 1.0))
+        corner = max(3.0, min(10.0, min(box.width(), box.height()) * 0.38))
+        pen = QPen(bracket, 1.9)
+        pen.setCapStyle(Qt.SquareCap)
+        painter.setPen(pen)
+        left, top, right, bottom = box.left(), box.top(), box.right(), box.bottom()
+        painter.drawLine(QPointF(left, top + corner), QPointF(left, top))
+        painter.drawLine(QPointF(left, top), QPointF(left + corner, top))
+        painter.drawLine(QPointF(right - corner, top), QPointF(right, top))
+        painter.drawLine(QPointF(right, top), QPointF(right, top + corner))
+        painter.drawLine(QPointF(right, bottom - corner), QPointF(right, bottom))
+        painter.drawLine(QPointF(right, bottom), QPointF(right - corner, bottom))
+        painter.drawLine(QPointF(left + corner, bottom), QPointF(left, bottom))
+        painter.drawLine(QPointF(left, bottom), QPointF(left, bottom - corner))
+        sweep = min(1.0, progress * 1.4)
+        line_y = box.top() + box.height() * sweep
+        line = QColor(color).lighter(125)
+        line.setAlpha(int(215 * fade))
+        painter.setPen(QPen(line, 1.4))
+        painter.drawLine(QPointF(box.left(), line_y), QPointF(box.right(), line_y))
         painter.restore()
 
 
@@ -1247,7 +1297,6 @@ class MergedViewDialog(QDialog):
         symbol_head.addWidget(self.symbol_count)
         symbol_head.addStretch(1)
         self.unit_box = QComboBox()
-        self.unit_box.setToolTip(ui_text('选择符号单元'))
         self.unit_box.setAccessibleName(ui_text('选择符号单元'))
         self.unit_box.currentIndexChanged.connect(self.show_symbol_unit)
         self.unit_box.hide()
@@ -1341,14 +1390,12 @@ class MergedViewDialog(QDialog):
         row.addStretch(1)
         zoom_out = QPushButton('−')
         zoom_out.setObjectName('compactButton')
-        zoom_out.setToolTip(ui_text('缩小'))
         zoom_out.setAccessibleName(ui_text('缩小'))
         zoom_out.setAutoDefault(False)
         zoom_out.clicked.connect(lambda checked=False: panel.zoom_by(1 / 1.25))
         row.addWidget(zoom_out)
         zoom_in = QPushButton('+')
         zoom_in.setObjectName('compactButton')
-        zoom_in.setToolTip(ui_text('放大'))
         zoom_in.setAccessibleName(ui_text('放大'))
         zoom_in.setAutoDefault(False)
         zoom_in.clicked.connect(lambda checked=False: panel.zoom_by(1.25))

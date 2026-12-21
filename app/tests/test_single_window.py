@@ -91,6 +91,16 @@ class SingleWindowTests(unittest.TestCase):
         settings.reject()
         self.assert_one_window()
 
+    def test_settings_icon_is_fourth_in_primary_navigation(self):
+        w = self.window
+        layout = w.navigation.layout()
+        buttons = [w.workspace_button, w.market_button, w.messages_button, w.settings_button]
+        self.assertEqual([layout.itemAt(index).widget() for index in range(4)], buttons)
+        self.assertIsNotNone(layout.itemAt(4).spacerItem())
+        positions = [button.y() for button in buttons]
+        self.assertEqual(positions, sorted(positions))
+        self.assertLess(w.settings_button.y(), w.navigation.height() // 2)
+
     def test_color_file_login_sponsor_export_and_help_are_embedded_pages(self):
         w = self.window
         w.open_settings()
@@ -151,8 +161,14 @@ class SingleWindowTests(unittest.TestCase):
         self.assert_one_window()
         w._page_host.back()
         w.configure_export_targets()
+        dialog = w.export_dialog
+        self.settle()
+        self.assertTrue(dialog.isVisible() and dialog.isWindow())
+        self.assertIs(dialog.parentWidget(), w)
+        self.assertEqual(set(self.visible_windows()), {w, dialog})
+        self.assertIs(w._page_host.current_page(), w._page_host.workspace)
+        dialog.reject()
         self.assert_one_window()
-        w.export_dialog.reject()
         w.choose_folder()
         self.assert_one_window()
         w.folder_page.selectFile(self.folder.name)

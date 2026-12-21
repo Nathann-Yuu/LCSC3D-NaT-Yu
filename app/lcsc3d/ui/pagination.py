@@ -135,7 +135,6 @@ class PaginationBar(QWidget):
                 widget.setEnabled(not self.busy)
                 widget.setAutoDefault(False)
                 widget.setAccessibleName(msg('第 {0} 页', page))
-                widget.setToolTip(msg('跳转到第 {0} 页', page))
                 widget.clicked.connect(lambda checked=False, number=page: self.request(number))
                 self.number_buttons[page] = widget
             self.numbers_layout.addWidget(widget)

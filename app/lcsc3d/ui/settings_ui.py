@@ -306,7 +306,6 @@ class SettingsDialog(QDialog):
         navigation.addStretch(1)
         self.version_label = QLabel(APP_NAME + '\nv' + QApplication.applicationVersion())
         self.version_label.setObjectName('muted')
-        self.version_label.setToolTip(APP_NAME + ' v' + QApplication.applicationVersion())
         navigation.addWidget(self.version_label)
         body.addWidget(self.navigation_panel)
 
@@ -394,7 +393,6 @@ class SettingsDialog(QDialog):
         selected = self.text_color_combo.findData(preferences.accent_text_color)
         self.text_color_combo.setCurrentIndex(selected if selected >= 0 else 3)
         self.text_color_button = QPushButton(ui_text('选择颜色…'))
-        self.text_color_button.setToolTip(ui_text('选择按钮文字颜色'))
         self.text_color_button.setAutoDefault(False)
         self.text_color_button.clicked.connect(self.choose_text_color)
         theme_grid.addWidget(field(ui_text('APP 配色'), self.accent_combo, self.color_button), 1, 0)
@@ -425,8 +423,6 @@ class SettingsDialog(QDialog):
         self.font_size_spin.setFixedWidth(84)
         self.smaller_font_button = QPushButton('−')
         self.larger_font_button = QPushButton('+')
-        self.smaller_font_button.setToolTip(ui_text('减小字号'))
-        self.larger_font_button.setToolTip(ui_text('增大字号'))
         for button in (self.smaller_font_button, self.larger_font_button):
             button.setAutoDefault(False)
         self.smaller_font_button.clicked.connect(self.font_size_spin.stepDown)

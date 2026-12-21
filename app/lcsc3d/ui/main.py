@@ -61,7 +61,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.13.11'
+VERSION = '2.13.12'
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -613,11 +613,11 @@ class MainWindow(FramelessMainWindow):
         nav.addWidget(self.market_button)
         self.messages_button = nav_button('消息', 'messages')
         self.messages_button.clicked.connect(self.open_messages)
-        nav.addWidget(self.messages_button)
-        nav.addStretch()
         self.settings_button = nav_button('设置', 'settings')
         self.settings_button.clicked.connect(self.open_settings)
+        nav.addWidget(self.messages_button)
         nav.addWidget(self.settings_button)
+        nav.addStretch()
         body_layout.addWidget(self.navigation)
         right = QWidget()
         right_layout = QVBoxLayout(right)
@@ -668,7 +668,6 @@ class MainWindow(FramelessMainWindow):
         input_row = QHBoxLayout()
         input_row.addWidget(self.input, 1)
         self.clear_button = QPushButton(ui_text('清空输入'))
-        self.clear_button.setToolTip(ui_text('清空输入内容'))
         self.clear_button.setAutoDefault(False)
         self.clear_button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.clear_button.clicked.connect(lambda: self.input.clear())
@@ -708,7 +707,6 @@ class MainWindow(FramelessMainWindow):
         path_row.addSpacing(4)
         self.start_button = IconButton(ui_text('开始下载'), 'download', role='primary')
         self.start_button.setMinimumWidth(112)
-        self.start_button.setToolTip(ui_text('开始下载；下载中可取消'))
         self.start_button.clicked.connect(self.toggle_batch)
         path_row.addWidget(self.start_button)
         output_layout.addLayout(path_row)
@@ -720,12 +718,10 @@ class MainWindow(FramelessMainWindow):
         options_grid.setColumnMinimumWidth(0, 58)
         options_grid.setColumnStretch(1, 1)
 
-        def option_toggle(text, tooltip='', checked=False):
+        def option_toggle(text, checked=False):
             widget = QCheckBox(text)
             widget.setObjectName('optionToggle')
             widget.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-            if tooltip:
-                widget.setToolTip(ui_text(tooltip))
             widget.setChecked(checked)
             return widget
 
@@ -748,14 +744,11 @@ class MainWindow(FramelessMainWindow):
         options_grid.addWidget(label(ui_text('导出到'), 'exportLabel'), 0, 0, Qt.AlignVCenter)
         options_grid.addLayout(target_row, 0, 1)
 
-        self.step_box = option_toggle('STEP', '原始 STEP 文件，适用于 SolidWorks、FreeCAD 等 CAD 软件', True)
-        self.obj_box = option_toggle('OBJ', '下载官方 OBJ 模型文本')
-        self.pdf_box = option_toggle(ui_text('PDF 数据手册'),
-                                     '下载立创商城提供的数据手册；缺失型号和品牌写入 PDF/缺少pdf元件型号.txt')
-        self.bom_box = option_toggle(ui_text('BOM（Excel）'),
-                                     '按本批器件生成 Excel BOM 清单，记录物料编号、型号、品牌、封装、库存、单价、简介与状态')
-        self.strip_logo_box = option_toggle(ui_text('去除 STEP Logo'),
-                                            '勾选后自动移除官方 STEP 中的薄片 Logo 几何，保留模型本体；关闭则保存原始 STEP', True)
+        self.step_box = option_toggle('STEP', True)
+        self.obj_box = option_toggle('OBJ')
+        self.pdf_box = option_toggle(ui_text('PDF 数据手册'))
+        self.bom_box = option_toggle(ui_text('BOM（Excel）'))
+        self.strip_logo_box = option_toggle(ui_text('去除 STEP Logo'), True)
         content_row = row_layout()
         for widget in (self.step_box, self.obj_box, self.pdf_box, self.bom_box, self.strip_logo_box):
             content_row.addWidget(widget, 0, Qt.AlignVCenter)
@@ -765,8 +758,8 @@ class MainWindow(FramelessMainWindow):
 
         self.ad_format_options = QWidget()
         ad_row = row_layout(parent=self.ad_format_options)
-        self.schlib_box = option_toggle('SchLib', '导出原生 AD 符号库，保留引脚编号及封装引用')
-        self.pcblib_box = option_toggle('PcbLib', '导出原生 AD 封装库，保留焊盘、钻孔与槽孔；可内嵌 STEP 模型')
+        self.schlib_box = option_toggle('SchLib')
+        self.pcblib_box = option_toggle('PcbLib')
         for widget in (self.schlib_box, self.pcblib_box):
             ad_row.addWidget(widget, 0, Qt.AlignVCenter)
         ad_row.addSpacing(6)
@@ -782,10 +775,8 @@ class MainWindow(FramelessMainWindow):
         kicad_layout.setContentsMargins(0, 0, 0, 0)
         kicad_layout.setSpacing(6)
         kicad_row = row_layout()
-        self.kicad_symbol_box = option_toggle(ui_text('符号库'),
-                                              '导出 KiCad 8+ .kicad_sym 符号库；保留多单元与引脚编号')
-        self.kicad_footprint_box = option_toggle(ui_text('封装库'),
-                                                 '导出 KiCad .pretty 封装库，保留焊盘、钻孔与官方模型放置')
+        self.kicad_symbol_box = option_toggle(ui_text('符号库'))
+        self.kicad_footprint_box = option_toggle(ui_text('封装库'))
         self.kicad_merge_symbol_box = option_toggle(ui_text('合并符号库'))
         self.kicad_merge_footprint_box = option_toggle(ui_text('合并封装库'))
         self.kicad_symbol_name_input = QLineEdit('LC-Lib Conversion Tools')
@@ -811,7 +802,6 @@ class MainWindow(FramelessMainWindow):
         self.kicad_electrical_box.addItem(ui_text('跟随源数据'), 'source')
         for title, value in ELECTRICAL_TYPES:
             self.kicad_electrical_box.addItem(ui_text(title), value)
-        self.kicad_electrical_box.setToolTip(ui_text('默认保留源引脚类型；不支持的类型设为未指定。选择具体类型时统一覆盖本次导出的所有引脚。'))
         kicad_row.addWidget(self.kicad_electrical_box, 0, Qt.AlignVCenter)
         kicad_row.addStretch()
         kicad_layout.addLayout(kicad_row)
@@ -828,14 +818,12 @@ class MainWindow(FramelessMainWindow):
             name.setAccessibleName(ui_text('合并 ') + suffix + ui_text(' 名称'))
             name.setPlaceholderText(ui_text('合并库名称'))
             name.setMaximumWidth(260)
-            name.setToolTip(ui_text('同名库按本次选择整体覆盖；封装库名称同时用作 KiCad 库昵称'))
             row.addWidget(name, 1, Qt.AlignVCenter)
             row.addWidget(label(suffix, 'muted'), 0, Qt.AlignVCenter)
             row.addWidget(keep, 0, Qt.AlignVCenter)
             row.addStretch()
             kicad_merge_layout.addLayout(row)
             box.toggled.connect(self.update_merge_controls)
-        self.kicad_merge_footprint_box.setToolTip(ui_text('将本批次封装集中到一个 .pretty 目录，复用相同封装；可以只合并封装库'))
         kicad_hint = label(ui_text('未勾选独立导出器件时，3D 文件集中到“符号库名称_3D”文件夹；仅合并封装库时跟随其名称。'), 'muted')
         kicad_hint.setWordWrap(True)
         kicad_merge_layout.addWidget(kicad_hint)
@@ -846,12 +834,8 @@ class MainWindow(FramelessMainWindow):
         cadence_layout.setContentsMargins(0, 0, 0, 0)
         cadence_layout.setSpacing(6)
         cadence_row = row_layout()
-        self.cadence_symbol_box = option_toggle(
-            ui_text('OrCAD 符号库'),
-            ui_text('导出 OrCAD Capture 符号库 .olb；本机未安装 Cadence 时自动降级为 EDIF（.edf）'))
-        self.cadence_footprint_box = option_toggle(
-            ui_text('Allegro 封装库'),
-            ui_text('导出 Cadence Allegro 封装库（.dra / .psm / .pad / .ssm）；可关联 3D STEP 模型'))
+        self.cadence_symbol_box = option_toggle(ui_text('OrCAD 符号库'))
+        self.cadence_footprint_box = option_toggle(ui_text('Allegro 封装库'))
         for box in (self.cadence_symbol_box, self.cadence_footprint_box):
             cadence_row.addWidget(box, 0, Qt.AlignVCenter)
             box.toggled.connect(self.update_merge_controls)
@@ -868,7 +852,6 @@ class MainWindow(FramelessMainWindow):
         self.cadence_name_input.setAccessibleName(ui_text('Cadence 库名称'))
         self.cadence_name_input.setPlaceholderText(ui_text('Cadence 库名称'))
         self.cadence_name_input.setMaximumWidth(260)
-        self.cadence_name_input.setToolTip(ui_text('OrCAD 符号库文件名；不含路径，扩展名自动补全为 .olb'))
         cadence_name_row.addWidget(self.cadence_name_input, 1, Qt.AlignVCenter)
         cadence_name_row.addWidget(label('.olb', 'muted'), 0, Qt.AlignVCenter)
         cadence_name_row.addStretch()
@@ -877,31 +860,25 @@ class MainWindow(FramelessMainWindow):
         cadence_version_row.addWidget(label(ui_text('Cadence 版本'), 'muted'), 0, Qt.AlignVCenter)
         self.cadence_version_box = QComboBox()
         self.cadence_version_box.setAccessibleName(ui_text('Cadence 版本'))
-        self.cadence_version_box.setToolTip(ui_text(
-            '自动选择已安装的最新 Cadence 版本并自动匹配 16.6（32 位）或 17.2+（64 位）工具链'))
         self.cadence_version_box.addItem(ui_text('自动（最新已安装）'), '')
         cadence_version_row.addWidget(self.cadence_version_box, 0, Qt.AlignVCenter)
         cadence_version_row.addStretch()
         cadence_panel_layout.addLayout(cadence_version_row)
         cadence_hint = label(ui_text(
             'Cadence 16.6 / 17.2–24.x 自动适配；未安装 OrCAD 时符号库降级为 EDIF。'), 'muted')
-        cadence_hint.setToolTip(ui_text(
-            'Cadence 兼容 SPB/OrCAD 16.6、17.2 至 24.x：优先调用本机 OrCAD / Allegro 生成原生库；未安装 OrCAD 时符号库降级为 EDIF，Allegro 封装库需本机安装并具备许可证。'))
         cadence_hint.setWordWrap(True)
         cadence_panel_layout.addWidget(cadence_hint)
         cadence_layout.addWidget(self.cadence_panel)
 
         self.model_options = QWidget()
         model_row = row_layout(parent=self.model_options)
-        self.bind_3d_box = option_toggle(ui_text('封装关联 3D 模型'),
-                                         '按官方参数关联模型；开启后自动获取所需 STEP，不依赖单独下载选项', True)
+        self.bind_3d_box = option_toggle(ui_text('封装关联 3D 模型'), True)
         model_row.addWidget(self.bind_3d_box, 0, Qt.AlignVCenter)
         self.ad_3d_layer_options = QWidget()
         ad_model_row = row_layout(parent=self.ad_3d_layer_options)
         ad_model_row.addWidget(label(ui_text('3D 模型机械层'), 'muted'), 0, Qt.AlignVCenter)
         self.ad_3d_layer_box = QComboBox()
         self.ad_3d_layer_box.setAccessibleName(ui_text('3D 模型机械层'))
-        self.ad_3d_layer_box.setToolTip(ui_text('设置新导出 AD 封装中 3D 模型所在的机械层'))
         for layer in MODEL_LAYERS:
             self.ad_3d_layer_box.addItem(f'Mechanical {layer}', layer)
         ad_model_row.addWidget(self.ad_3d_layer_box, 0, Qt.AlignVCenter)
@@ -935,7 +912,6 @@ class MainWindow(FramelessMainWindow):
             name.setPlaceholderText(ui_text('合并库名称'))
             name.setAccessibleName(ui_text('合并 ') + suffix + ui_text(' 名称'))
             name.setMaximumWidth(260)
-            name.setToolTip(ui_text('保存在所选目录根部；可填写名称或带扩展名的文件名'))
             row.addWidget(name, 1, Qt.AlignVCenter)
             row.addWidget(label(suffix, 'muted'), 0, Qt.AlignVCenter)
             row.addWidget(keep, 0, Qt.AlignVCenter)
@@ -1014,7 +990,6 @@ class MainWindow(FramelessMainWindow):
 
         self.progress_bar = SmoothProgressBar()
         self.progress_bar.setAccessibleName(ui_text('下载进度'))
-        self.progress_bar.setToolTip(ui_text('按查询、准备、处理和写入阶段统计进度'))
         self.progress_bar.setTextVisible(False)
         self.progress_bar.setFixedHeight(8)
         self.run_status = label(ui_text('准备就绪'), 'muted')
@@ -1060,7 +1035,6 @@ class MainWindow(FramelessMainWindow):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
         self.table.horizontalHeader().setMinimumSectionSize(44)
         self.table.horizontalHeader().setStretchLastSection(True)
-        self.table.horizontalHeader().setToolTip(ui_text('拖动列头分隔线调整宽度；双击分隔线适应内容'))
         self.table.horizontalHeader().sectionHandleDoubleClicked.connect(self.table.resizeColumnToContents)
         self.table.horizontalHeader().setSectionResizeMode(DOWNLOAD_COLUMN, QHeaderView.Fixed)
         self.table.setColumnWidth(DOWNLOAD_COLUMN, 46)
@@ -1090,7 +1064,6 @@ class MainWindow(FramelessMainWindow):
         self.remove_checked_button = QPushButton(ui_text('删除已勾选器件'))
         self.remove_checked_button.setProperty('variant', 'danger')
         self.remove_checked_button.setEnabled(False)
-        self.remove_checked_button.setToolTip(ui_text('从下载列表及输入框移除勾选器件，保留已下载文件'))
         self.remove_checked_button.clicked.connect(self.remove_checked_downloads)
         list_actions.addWidget(self.remove_checked_button)
         self.selection_summary = label(ui_text('已勾选 0 / 0'), 'muted')
@@ -1169,7 +1142,6 @@ class MainWindow(FramelessMainWindow):
             preview_modes.addWidget(button)
 
         self.symbol_unit_box = QComboBox()
-        self.symbol_unit_box.setToolTip(ui_text('选择符号单元'))
         self.symbol_unit_box.currentIndexChanged.connect(self.show_symbol_unit)
         self.symbol_unit_box.hide()
         mode_row = QHBoxLayout()
@@ -1179,7 +1151,6 @@ class MainWindow(FramelessMainWindow):
         mode_row.addWidget(self.symbol_unit_box, 0, Qt.AlignVCenter)
         self.merge_view_button = QPushButton(ui_text('合并视图'))
         self.merge_view_button.setObjectName('compactButton')
-        self.merge_view_button.setToolTip(ui_text('并排查看符号、封装与 3D 模型，点击引脚联动高亮'))
         self.merge_view_button.setAccessibleName(ui_text('合并视图'))
         self.merge_view_button.setEnabled(False)
         self.merge_view_button.clicked.connect(self.open_merged_view)
@@ -1198,7 +1169,6 @@ class MainWindow(FramelessMainWindow):
         self.symbol_style_box.setObjectName('symbolStyleCombo')
         self.symbol_style_box.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.symbol_style_box.setAccessibleName(ui_text('符号风格'))
-        self.symbol_style_box.setToolTip(ui_text('统一符号外观，应用于预览和 SchLib 导出；保留图形结构与引脚信息'))
         for title, value in SYMBOL_STYLES:
             self.symbol_style_box.addItem(ui_text(title), value)
         self.symbol_style_box.currentIndexChanged.connect(self.symbol_style_changed)
@@ -1214,7 +1184,6 @@ class MainWindow(FramelessMainWindow):
                                     '<span style="color:#cc9900">■ 丝印</span>　'
                                     '<span style="color:#c0c0c0">■ 多层</span>'), 'muted')
         self.preview_legend.setWordWrap(False)
-        self.preview_legend.setToolTip(str(ui_text('顶层焊盘：红色；底层焊盘：蓝色；丝印：黄色；多层：灰色')))
         self.preview_legend.setVisible(self.preview_mode == 'footprint')
         options_layout.addWidget(self.preview_legend, 0, Qt.AlignVCenter)
         preview_header_layout.addWidget(self.preview_options)
@@ -1677,7 +1646,6 @@ class MainWindow(FramelessMainWindow):
                 check.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
                 check.setCheckState(Qt.Checked)
                 check.setTextAlignment(Qt.AlignCenter)
-                check.setToolTip(ui_text('勾选后下载此器件；单击器件行可预览'))
                 self.table.setItem(row, DOWNLOAD_COLUMN, check)
                 part_item = QTableWidgetItem(part)
                 part_item.setTextAlignment(Qt.AlignCenter)
@@ -1776,7 +1744,6 @@ class MainWindow(FramelessMainWindow):
         if self.preferences.language == 'en_US':
             self.account_button.setEnabled(True)
             self.account_button.setText('LCSC account')
-            self.account_button.setToolTip('Manage your international account on LCSC.com')
             if self.account_menu:
                 self.account_menu.close()
             return
@@ -1786,7 +1753,6 @@ class MainWindow(FramelessMainWindow):
         self.account_button.setEnabled(not restoring)
         name = account['name'] if account else ''
         self.account_button.setText(ui_text('恢复登录…') if restoring else ui_text('账号：') + name[:12] if account else ui_text('账号登录'))
-        self.account_button.setToolTip(ui_text('已登录：') + name + ui_text('，点击管理登录状态') if account else ui_text('登录立创商城账号，支持记住登录'))
         if self.account_menu:
             self.account_menu.close()
 
@@ -2215,6 +2181,10 @@ class MainWindow(FramelessMainWindow):
         self.export_target_box.setEnabled(not self.batch_running)
         self.target_options_stack.setCurrentIndex(2 if cadence else 1 if kicad else 0)
         self.bind_3d_box.setEnabled(not self.batch_running)
+        logo_eligible = self.step_box.isChecked() or self.bind_3d_box.isChecked()
+        self.strip_logo_box.setEnabled(not self.batch_running and logo_eligible)
+        if not logo_eligible and self.strip_logo_box.isChecked():
+            self.strip_logo_box.setChecked(False)
         self.ad_3d_layer_options.setVisible(ad)
         self.ad_3d_layer_box.setEnabled(not self.batch_running and ad and self.bind_3d_box.isChecked())
         self.kicad_3d_mode_box.setVisible(kicad)
@@ -2246,7 +2216,6 @@ class MainWindow(FramelessMainWindow):
         self.append_configure_button.setEnabled(not self.batch_running)
         for widget in (self.path_input, self.browse_button):
             widget.setEnabled(not self.batch_running and not append)
-        self.path_input.setToolTip(ui_text('追加模式的导出目录在“配置追加…”中设置') if append else '')
         targeted = append and any(values.get(key) for key in target_keys)
         for key, format_box in (('schlib_target', self.schlib_box), ('pcblib_target', self.pcblib_box)):
             if targeted and ad:
@@ -2282,7 +2251,6 @@ class MainWindow(FramelessMainWindow):
         if values.get('keep_individual'):
             summary.append(ui_text('独立导出器件'))
         self.targets_summary.setText(' · '.join(summary) or ui_text('请配置已有库或 PCB 工程'))
-        self.targets_summary.setToolTip('\n'.join(targets + [values.get('project_path', '')]))
         self.update_start_button()
         if hasattr(self, 'export_card'):
             # Invalidate the nested KiCad row hint only when controls change;
@@ -2390,6 +2358,8 @@ class MainWindow(FramelessMainWindow):
         if current is not None and not current._page_finished:
             if current.target == target:
                 current.show()
+                current.raise_()
+                current.activateWindow()
                 return
             current.reject()
         if current is not None:
@@ -2411,6 +2381,8 @@ class MainWindow(FramelessMainWindow):
                 append_box.setChecked(False)
         dialog.finished.connect(completed)
         dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
 
     def selected_formats(self):
         choices = [('STEP', self.step_box), ('OBJ', self.obj_box), ('PDF', self.pdf_box)]
@@ -2631,7 +2603,15 @@ class MainWindow(FramelessMainWindow):
             self.reset_cancelled_progress()
         else:
             self.progress_bar.setFraction(1)
-        notify(self, ui_text('下载已停止') if stopped else ui_text('下载完成'), self.run_status.source_text(),
+        if stopped:
+            title = ui_text('下载已停止')
+        elif not ok and not partial and failed:
+            title = ui_text('下载失败')
+        elif not ok and partial:
+            title = ui_text('下载部分完成')
+        else:
+            title = ui_text('下载完成')
+        notify(self, title, self.run_status.source_text(),
                severity='warning' if partial or failed or stopped else 'success',
                details='\n'.join(r.part + ' · ' + r.status + ' · ' + r.message for r in results))
         missing = [r for r in results if r.pdf_status == 'missing']
@@ -2705,7 +2685,6 @@ class MainWindow(FramelessMainWindow):
 
     def set_preview_caption(self, text):
         self.preview_caption.setText(text)
-        self.preview_caption.setToolTip(text)
         if hasattr(self, 'export_layout_timer'):
             self.export_layout_timer.start(0)
 
@@ -4057,10 +4036,6 @@ class MainWindow(FramelessMainWindow):
             box.addItem(current + ui_text('（未检测到）'), current)
         box.setCurrentIndex(max(0, box.findData(current)))
         box.blockSignals(False)
-        box.setToolTip(ui_text(
-            '自动选择已安装的最新 Cadence 版本并自动匹配 16.6（32 位）或 17.2+（64 位）工具链') + (
-            ui_message('；已检测到：{0}', ' / '.join(versions)) if versions
-            else ui_text('；未检测到本机 Cadence 安装')))
 
     def export_target_changed(self, index):
         if self.export_target_box.currentData() == 'cadence':
@@ -4108,7 +4083,6 @@ class MainWindow(FramelessMainWindow):
         self.preview_state = status
         text = message or ''
         self.preview_status.setText(text)
-        self.preview_status.setToolTip(text)
         self.preview_status.setVisible(status != 'empty' and bool(text))
         self.preview_status.setProperty('state', status)
         self.preview_status.style().unpolish(self.preview_status)

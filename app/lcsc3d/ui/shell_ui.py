@@ -567,6 +567,8 @@ class FilePage(PageMixin, W.QFileDialog):
         self.setOption(W.QFileDialog.ReadOnly)
         self.setSizeGripEnabled(False)
         self.initialize_page(parent)
+        if self._page_host is None:
+            self.setWindowModality(Qt.WindowModal)
         self.setup_material_layout()
         self.dropdowns = [ComboDropdown(combo, intercept=True) for combo in self.findChildren(W.QComboBox)]
         for view in self.findChildren(W.QAbstractItemView):

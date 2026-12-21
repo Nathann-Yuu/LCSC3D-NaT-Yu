@@ -107,6 +107,22 @@ class StepFallbackTests(unittest.TestCase):
         self.assertEqual(Path(original.files[0]).read_bytes(), STEP)
         self.assertEqual(list(Path(original.folder).iterdir()), [Path(original.files[0])])
 
+    def test_missing_step_asset_without_fallback_reports_clear_failure(self):
+        component = copy.deepcopy(COMPONENT)
+        head = component['packageDetail']['dataStr']['head']
+        head.pop('uuid_3d', None)
+        options = backend.Options(self.folder / 'exports', ('STEP',), bind_3d_models=False,
+                                  strip_step_logo=True)
+        with patch.object(self.api, 'get_cad_data_of_component', return_value=component), \
+                patch.object(self.api, 'fetch', side_effect=[DownloadError('服务器返回 HTTP 403'), None]):
+            result = backend.download_part('C2973794', options, self.api)
+        self.assertEqual(result.status, '失败')
+        self.assertEqual(result.files, [])
+        self.assertFalse((self.folder / 'exports').exists())
+        self.assertIn('无法获取可用的 STEP 模型', result.message)
+        self.assertIn('HTTP 403', result.message)
+        self.assertIn('没有备用 3D 库关联', result.message)
+
     def test_invalid_library_ids_never_connect(self):
         for uuid in ('../secret', 'https://other.test/model', '', None):
             with self.subTest(uuid=uuid), patch.object(self.api, 'fetch') as fetch:

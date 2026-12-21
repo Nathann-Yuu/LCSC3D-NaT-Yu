@@ -53,7 +53,6 @@ class QuantityInput(QSpinBox):
         self.setSingleStep(step)
         self.setRange(lower, upper)
         self.setValue(self.value())
-        self.setToolTip(str(msg('起订量 {0}，递增量 {1}；输入后向上取整到有效数量。', lower, step)))
 
     def rounded(self, value):
         step = self.singleStep()
@@ -90,7 +89,6 @@ class PriceTierBox(QComboBox):
                 end = self.tiers[index + 1]['quantity'] - 1
             span = f"{tier['quantity']}–{end}" if end is not None else f"{tier['quantity']}+"
             self.addItem(f"{span}  {symbol}{tier['price']}/{unit}", tier['quantity'])
-        self.setToolTip(str(tr('单价按输入数量自动匹配；展开查看全部价格区间。')))
         for index in range(self.count()):
             self.setItemData(index, Qt.AlignCenter, Qt.TextAlignmentRole)
         self.activated.connect(lambda _: self.setCurrentIndex(self.actual_index))
@@ -144,7 +142,6 @@ class CartPanel(QWidget):
         self.cart_combo.setObjectName('storeSelector')
         self.cart_combo.setFixedWidth(180)
         self.cart_combo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self.cart_combo.setToolTip(str(tr('切换立创商城的购物车')))
         self.cart_combo.activated.connect(self._cart_activated)
         toolbar_layout.addWidget(self.cart_combo)
         self.group_label = QLabel(tr('分组'))
@@ -154,7 +151,6 @@ class CartPanel(QWidget):
         self.group_combo.setObjectName('storeSelector')
         self.group_combo.setFixedWidth(180)
         self.group_combo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self.group_combo.setToolTip(str(tr('按分组筛选购物车商品')))
         self.group_combo.currentIndexChanged.connect(self._group_filter_changed)
         toolbar_layout.addWidget(self.group_combo)
         toolbar_layout.addStretch(1)
@@ -204,7 +200,6 @@ class CartPanel(QWidget):
         layout.addWidget(card, 1)
         self.action_bar, actions = action_bar()
         self.select = QPushButton(tr('全选 / 取消'))
-        self.select.setToolTip(str(tr('点击或使用 Ctrl / Shift 多选商品')))
         self.select.clicked.connect(self.toggle_selection)
         actions.addWidget(self.select)
         self.summary = QLabel('')
@@ -217,7 +212,6 @@ class CartPanel(QWidget):
         self.remove.clicked.connect(self.remove_requested)
         actions.addWidget(self.remove)
         self.open_cart = QPushButton(tr('跳转到购物车'))
-        self.open_cart.setToolTip(str(tr('在外部浏览器打开商城购物车')))
         self.open_cart.clicked.connect(self.open_cart_requested)
         actions.addWidget(self.open_cart)
         self.download = IconButton(tr('加入下载列表'), 'add', role='primary')

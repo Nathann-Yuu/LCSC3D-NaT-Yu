@@ -5,7 +5,6 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QScrollArea, QWidget, QSplitter, QSplitterHandle
 from lcsc3d.ui.localized_widgets import QLabel, QPushButton
 from lcsc3d.ui.app_theme import theme_manager
-from lcsc3d.core.i18n import text as ui_text
 
 
 class ColumnHandle(QSplitterHandle):
@@ -13,7 +12,6 @@ class ColumnHandle(QSplitterHandle):
         super().__init__(orientation, parent)
         self.setCursor(Qt.SplitHCursor)
         self.setMouseTracking(True)
-        self.setToolTip(str(ui_text('拖动调整两侧宽度，双击恢复默认占比')))
 
     def paintEvent(self, event):
         painter = QPainter(self)

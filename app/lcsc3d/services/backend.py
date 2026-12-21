@@ -524,7 +524,7 @@ def component_step_payload(component: dict, model: ModelReference, api: NetworkA
         return StepPayload(payload, used_library=True, identifier=reference.uuid)
     except DownloadError as exc:
         record_error(exc, 'resources.step_fallback_failed', level='WARNING')
-        raise DownloadError(f'主模型 STEP：{primary_error}；备用关联：{exc}') from exc
+        raise DownloadError(f'无法获取可用的 STEP 模型（主模型 STEP：{primary_error}；备用关联：{exc}）') from exc
 
 
 @dataclass

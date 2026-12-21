@@ -110,7 +110,6 @@ class PdfPreview(QWidget):
         self.page_label = QLabel('')
         self.page_label.setMinimumWidth(44)
         self.document_box = QComboBox()
-        self.document_box.setToolTip(ui_text('选择数据手册'))
         self.document_box.hide()
         toolbar.addWidget(self.previous_button)
         toolbar.addWidget(self.next_button)
@@ -139,7 +138,6 @@ class PdfPreview(QWidget):
         self.view.setDocumentMargins(QMargins(8, 8, 8, 8))
         self.view.setFocusPolicy(Qt.StrongFocus)
         self.view.viewport().setFocusPolicy(Qt.StrongFocus)
-        self.view.setToolTip(ui_text('放大后可按住空格键拖动手型平移'))
         self.view.pageNavigator().currentPageChanged.connect(self.update_page_label)
         self.view.viewport().installEventFilter(self)
         if self._app is not None:

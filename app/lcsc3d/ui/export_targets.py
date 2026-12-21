@@ -1,8 +1,8 @@
 """Shared append destinations and project integration controls for AD and KiCad."""
 from lcsc3d.core.i18n import text as ui_text, message as ui_message
 from pathlib import Path
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QHBoxLayout, QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt, QPoint, Signal
+from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QVBoxLayout, QWidget)
 from lcsc3d.ui.localized_widgets import (QCheckBox, QDialog, QFormLayout, QLabel, QLineEdit, QPushButton)
 
 from lcsc3d.eda.altium_project import read_project
@@ -10,8 +10,9 @@ from lcsc3d.services.backend import library_filename
 from lcsc3d.eda.library_merge import read_library
 from lcsc3d.core.app_logging import log_event, record_error, traced
 from lcsc3d.core.errors import DownloadError
-from lcsc3d.ui.ui_components import title_block, surface, scroll_page
+from lcsc3d.ui.ui_components import surface, scroll_page
 from lcsc3d.ui.shell_ui import choose_path
+from lcsc3d.ui.window_chrome import WindowButton
 
 
 TARGET_PATH_KEYS = ('schlib_target', 'pcblib_target', 'project_path')
@@ -24,32 +25,86 @@ KICAD_PROJECT_OUTPUT_KEYS = ('project_model_directory', 'project_kicad_symbol_di
 KICAD_APPEND_TEXT_KEYS = KICAD_TARGET_PATH_KEYS + KICAD_PROJECT_OUTPUT_KEYS + ('individual_directory',)
 
 
+class _AppendHeader(QFrame):
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.setObjectName('settingsHeader')
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self.window().windowHandle():
+            self.window().windowHandle().startSystemMove()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
 class ExportTargetsDialog(QDialog):
     import_requested = Signal(object)
+
+    def initialize_page(self, owner):
+        # Append settings stay a standalone popup instead of an embedded page.
+        self._page_owner = owner
+        self._page_host = None
+        self._page_finished = False
 
     def __init__(self, values, parent, *, target='ad'):
         super().__init__(parent)
         self.target = target
+        self._positioned = False
         self.library_fields = (('kicad_symbol_target', 'kicad_symbol', 'KICAD_SYMBOL', 'kicad_sym'),
                                ('kicad_footprint_target', 'kicad_footprint', 'KICAD_FOOTPRINT', 'pretty')) if target == 'kicad' else (
                                ('schlib_target', 'schlib', 'SCHLIB', 'SchLib'), ('pcblib_target', 'pcblib', 'PCBLIB', 'PcbLib'))
         self.target_path_keys = KICAD_TARGET_PATH_KEYS if target == 'kicad' else TARGET_PATH_KEYS
         self.project_output_keys = KICAD_PROJECT_OUTPUT_KEYS if target == 'kicad' else PROJECT_OUTPUT_KEYS
         self.import_running = False
-        self.setWindowTitle(ui_text('追加 · 已有库与 PCB 工程'))
+        self.setWindowTitle(ui_text('追加设置'))
         self.setWindowModality(Qt.WindowModal)
-        self.setSizeGripEnabled(True)
-        self.resize(760, min(680, self.screen().availableGeometry().height() - 60))
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(20, 16, 20, 14)
-        outer.setSpacing(12)
-        outer.addWidget(title_block(ui_text('追加 · 已有库与 PCB 工程'), ui_text('选择目标文件，配置库与工程的连接方式'), large=True))
+        self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
+        self.setObjectName('appendDialog')
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setSizeGripEnabled(False)
+        screen = (parent.screen() if parent is not None and hasattr(parent, 'screen')
+                  else QApplication.primaryScreen())
+        available = screen.availableGeometry() if screen is not None else None
+        width = min(800, max(680, (available.width() if available else 1024) - 80))
+        height = min(660, max(460, (available.height() if available else 760) - 100))
+        self.resize(width, height)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(1, 1, 1, 1)
+        root.setSpacing(0)
+        shell = QFrame()
+        shell.setObjectName('settingsSurface')
+        outer = QVBoxLayout(shell)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        root.addWidget(shell)
+        header = _AppendHeader(self)
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(22, 6, 0, 6)
+        header_layout.setSpacing(10)
+        self.header_title = QLabel(ui_text('追加设置'))
+        self.header_title.setObjectName('settingsTitle')
+        header_layout.addWidget(self.header_title)
+        header_layout.addStretch(1)
+        self.close_button = WindowButton('close', '关闭', header)
+        self.close_button.clicked.connect(self.reject)
+        header_layout.addWidget(self.close_button)
+        outer.addWidget(header)
+        body = QWidget()
+        body_layout = QVBoxLayout(body)
+        body_layout.setContentsMargins(18, 12, 18, 14)
+        body_layout.setSpacing(10)
+        subtitle = QLabel(ui_text('选择目标文件，配置库与工程的连接方式'))
+        subtitle.setObjectName('muted')
+        subtitle.setWordWrap(True)
+        body_layout.addWidget(subtitle)
         content = self.content = QWidget()
         layout = QVBoxLayout(content)
         layout.setContentsMargins(0, 0, 6, 0)
         layout.setSpacing(10)
         self.content_scroll = scroll_page(content)
-        outer.addWidget(self.content_scroll, 1)
+        body_layout.addWidget(self.content_scroll, 1)
+        outer.addWidget(body, 1)
 
         def compact_panel(title, description=''):
             frame, frame_layout = surface()
@@ -104,7 +159,6 @@ class ExportTargetsDialog(QDialog):
             form.addRow(title, row)
         import_row = control_row()
         self.import_button = QPushButton(ui_text('将指定库导入到PCB工程'))
-        self.import_button.setToolTip(ui_text('将上方指定lib导入到指定的PCB工程中。'))
         self.import_button.clicked.connect(self.request_import)
         import_row.addWidget(self.import_button, 0, Qt.AlignVCenter)
         project_hint = QLabel(ui_text('将上方指定lib导入到指定的PCB工程中。'))
@@ -157,7 +211,7 @@ class ExportTargetsDialog(QDialog):
         self.status = QLabel('')
         self.status.setTextFormat(Qt.PlainText)
         self.status.setWordWrap(True)
-        outer.addWidget(self.status)
+        body_layout.addWidget(self.status)
         buttons = QHBoxLayout()
         buttons.setContentsMargins(0, 0, 0, 0)
         buttons.setSpacing(8)
@@ -170,11 +224,35 @@ class ExportTargetsDialog(QDialog):
         save.setObjectName('primary')
         save.clicked.connect(self.save)
         buttons.addWidget(save, 0, Qt.AlignVCenter)
-        outer.addLayout(buttons)
+        body_layout.addLayout(buttons)
         for edit in self.inputs.values():
             edit.textChanged.connect(self.update_controls)
         self.keep_box.toggled.connect(self.update_controls)
         self.update_controls()
+
+    def _center_on_parent(self):
+        parent = self.parentWidget()
+        screen = self.screen() or QApplication.primaryScreen()
+        area = screen.availableGeometry() if screen is not None else None
+        if parent is not None:
+            frame = parent.frameGeometry()
+            x = frame.x() + (frame.width() - self.width()) // 2
+            y = frame.y() + (frame.height() - self.height()) // 2
+        elif area is not None:
+            x = area.x() + (area.width() - self.width()) // 2
+            y = area.y() + (area.height() - self.height()) // 2
+        else:
+            x = y = 0
+        if area is not None:
+            x = max(area.left(), min(x, area.right() - self.width() + 1))
+            y = max(area.top(), min(y, area.bottom() - self.height() + 1))
+        self.move(x, y)
+
+    def showEvent(self, event):
+        if not self._positioned:
+            self._center_on_parent()
+            self._positioned = True
+        super().showEvent(event)
 
     def add_directory(self, form, key, title, values):
         row = QHBoxLayout()

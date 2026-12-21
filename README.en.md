@@ -151,7 +151,7 @@ Run the single-file `LC-Lib.Conversion.Tools.exe` directly, or extract `LC-Lib.C
 
 - **Symbol / footprint**: official SVG previews with zoom, pan and fit to window; Altium Designer targets can switch between JLCEDA / AD symbol styles and multi-unit symbols.
 - **3D model / product photos / PDF datasheet**: 3D models support rotation, zoom and pan; product photos support switching, zoom and drag-panning; PDF datasheets use the embedded QtPdf viewer with paging, zoom, fit-to-width and save, falling back to the LCSC International datasheet link when the official product page is gated.
-- **Merged view**: shows symbol, footprint and 3D model side by side. Clicking a pin or pad highlights the actual artwork in both panes, shows white pad numbers, and makes the other pane center and track the match with a brief small circular ripple; the footer shows pin number, name and pad dimensions.
+- **Merged view**: shows symbol, footprint and 3D model side by side. Clicking a pin or pad highlights the actual artwork in both panes, shows white pad numbers, and makes the other pane zoom and center on the match while playing a brief lock-on corner-bracket and scan-line highlight; pin hotspots are anchored to the drawn pin line rather than the name text; the footer shows pin number, name and pad dimensions.
 - Preview tabs are ordered Symbol / Footprint / 3D model / Product photos / Datasheet. 3D and symbol/footprint previews use the system WebView2 runtime, and storefront tables show hover summaries.
 
 ### Checks and datasheet review
@@ -165,9 +165,9 @@ Run the single-file `LC-Lib.Conversion.Tools.exe` directly, or extract `LC-Lib.C
 
 ### Export and 3D
 
-- Batch download and export Altium Designer `.SchLib` / `.PcbLib`, KiCad 8 / 9 / 10 and Cadence OrCAD `.olb` / Allegro footprint libraries, with merge, append and project-library import.
+- Batch download and export Altium Designer `.SchLib` / `.PcbLib`, KiCad 8 / 9 / 10 and Cadence OrCAD `.olb` / Allegro footprint libraries, with merge, append and project-library import; append settings open in a standalone settings popup.
 - **Cadence compatibility**: automatically detects local SPB / OrCAD 16.6 (32-bit) and 17.2–24.x (64-bit) toolchains. OrCAD symbols are exported as native `.olb` files and fall back to EDIF (`.edf` + `EDI2CAP.CFG`) when OrCAD is not installed; Allegro footprints produce `.dra` / `.psm` / `.pad` / `.ssm` files and require a local Allegro installation with an available license, with optional STEP binding.
-- STEP models are attached to footprints by default (embedded in AD PcbLib and KiCad 9/10, external models for KiCad 8, optional binding for Allegro footprints); an option strips thin logo geometry from official STEP files, and usable 2D footprints remain available when a 3D model is missing.
+- STEP models are attached to footprints by default (embedded in AD PcbLib and KiCad 9/10, external models for KiCad 8, optional binding for Allegro footprints); an option strips thin logo geometry from official STEP files (available only when STEP or footprint 3D binding is selected), and usable 2D footprints remain available when a 3D model is missing.
 - Optional Excel BOM export (`.xlsx`) records part number, model, brand, package, stock, unit price, description, status and notes; it can be generated alone or alongside models and libraries in a batch.
 - Existing libraries and projects are backed up before modification, with merged multi-part export and per-part standalone export.
 

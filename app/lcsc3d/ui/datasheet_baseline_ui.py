@@ -571,7 +571,6 @@ class DatasheetReviewDialog(QDialog):
         self.tolerance_spin.setSingleStep(0.05)
         self.tolerance_spin.setValue(DEFAULT_TOLERANCE)
         self.tolerance_spin.setAccessibleName(ui_text('判定容差（mm）'))
-        self.tolerance_spin.setToolTip(ui_text('超过容差提醒，超过 2 倍容差异常'))
         self.tolerance_spin.setMinimumWidth(104)
         self.tolerance_spin.setMaximumWidth(136)
         self.tolerance_spin.valueChanged.connect(self._mark_dirty)
@@ -627,7 +626,6 @@ class DatasheetReviewDialog(QDialog):
         buttons.addStretch(1)
         self.extract_button = QPushButton(ui_text('提取 PDF 候选'))
         self.extract_button.setAutoDefault(False)
-        self.extract_button.setToolTip(ui_text('重新从立创商城数据手册提取页面文本候选值；结果需要人工确认'))
         self.extract_button.clicked.connect(self.start_extract)
         buttons.addWidget(self.extract_button)
         self.cancel_button = QPushButton(ui_text('关闭'))
@@ -770,7 +768,6 @@ class DatasheetReviewDialog(QDialog):
             short = self.package_name if len(self.package_name) <= 36 else self.package_name[:34] + '…'
             caption += ui_message(' · 当前封装：{0}', short)
         self.package_label.setText(caption)
-        self.package_label.setToolTip(self.package_name)
         titles = dict(DEFAULT_FIELD_TITLES)
         titles.update(TYPE_FIELD_TITLES.get(kind, {}))
         for key, label in self.field_labels.items():
@@ -821,7 +818,6 @@ class DatasheetReviewDialog(QDialog):
                 text = ui_message('候选 {0} · 第 {1} 页', self._format_value(key, value), page)
             button.setText(text)
             button.setAccessibleName(text)
-            button.setToolTip(ui_text('点击跳转到 PDF 对应页'))
             button.show()
         else:
             self._evidence_pages.pop(key, None)

@@ -18,7 +18,6 @@ class FlexibleTable(QTableWidget):
         header = self.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.Interactive)
         header.setMinimumSectionSize(44)
-        header.setToolTip(str(tr('拖动列头分隔线调整宽度；双击分隔线适应内容')))
         self.column_timer = QTimer(self)
         self.column_timer.setSingleShot(True)
         self.column_timer.timeout.connect(self.fit_model_column)

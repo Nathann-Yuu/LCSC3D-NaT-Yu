@@ -89,7 +89,8 @@ def start(window, folder):
         try:
             dialog = window.export_dialog
             assert isinstance(dialog, ExportTargetsDialog)
-            assert dialog.window() is window and not dialog.isWindow()
+            assert dialog.isWindow() and dialog.parentWidget() is window
+            assert dialog.objectName() == 'appendDialog'
             for key in dialog.inputs:
                 dialog.inputs[key].setText(state['targets'].get(key, ''))
             dialog.keep_box.setChecked(state['keep'])

@@ -22,7 +22,7 @@ from lcsc3d.eda.library_merge import LibraryIndex
 from test_backend import STEP, OBJ
 from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication, QFrame, QPushButton
 
 
 AD_CHOICES = (('SCHLIB',), ('PCBLIB',), ('SCHLIB', 'PCBLIB'))
@@ -474,7 +474,7 @@ class ExportWindowTests(ExportFixture):
             d.inputs['project_path'].setText('test.PrjPcb' if project else '')
             self.assertIsInstance(d.import_button, QPushButton)
             self.assertEqual(d.import_button.text(), '将指定库导入到PCB工程')
-            self.assertEqual(d.import_button.toolTip(), '将上方指定lib导入到指定的PCB工程中。')
+            self.assertEqual(d.import_button.toolTip(), '')
             self.assertEqual(d.import_button.isEnabled(), (sch or pcb) and project)
             self.assertEqual(d.project_outputs.isEnabled(), project and not (sch or pcb))
             self.assertEqual(d.project_outputs.isHidden(), not (project and not (sch or pcb)))
@@ -604,6 +604,49 @@ class ExportWindowTests(ExportFixture):
         self.assertTrue(d.import_button.isEnabled())
         self.assertTrue(d.save_button.isEnabled())
         self.assertEqual(project.read_bytes(), original)
+
+    def test_append_settings_open_as_standalone_popup(self):
+        w = self.window
+        w.lib_append_box.click()
+        dialog = w.export_dialog
+        self.app.processEvents()
+        self.assertIsInstance(dialog, ExportTargetsDialog)
+        self.assertTrue(dialog.isVisible() and dialog.isWindow())
+        self.assertTrue(dialog.windowFlags() & Qt.FramelessWindowHint)
+        self.assertEqual(dialog.objectName(), 'appendDialog')
+        self.assertEqual(dialog.windowTitle(), '追加设置')
+        self.assertEqual(dialog.header_title.text(), '追加设置')
+        self.assertIs(dialog.parentWidget(), w)
+        self.assertIs(w._page_host.current_page(), w._page_host.workspace)
+        self.assertIsNotNone(dialog.findChild(QFrame, 'settingsSurface'))
+        self.assertIsNotNone(dialog.findChild(QFrame, 'settingsHeader'))
+        dialog.reject()
+        self.assertFalse(dialog.isVisible())
+        self.assertIs(w._page_host.current_page(), w._page_host.workspace)
+
+    def test_strip_step_logo_requires_step_or_bound_3d_model(self):
+        w = self.window
+        w.step_box.setChecked(False)
+        w.bind_3d_box.setChecked(False)
+        self.assertFalse(w.strip_logo_box.isEnabled())
+        self.assertFalse(w.strip_logo_box.isChecked())
+        w.bind_3d_box.setChecked(True)
+        self.assertTrue(w.strip_logo_box.isEnabled())
+        w.strip_logo_box.setChecked(True)
+        self.assertTrue(w.export_options().strip_step_logo)
+        w.bind_3d_box.setChecked(False)
+        self.assertFalse(w.strip_logo_box.isEnabled())
+        self.assertFalse(w.strip_logo_box.isChecked())
+        self.assertFalse(w.export_options().strip_step_logo)
+        w.step_box.setChecked(True)
+        self.assertTrue(w.strip_logo_box.isEnabled())
+        w.strip_logo_box.setChecked(True)
+        self.assertEqual(w.export_options().formats, ('STEP',))
+        self.assertTrue(w.export_options().strip_step_logo)
+        w.set_running(True)
+        self.assertFalse(w.strip_logo_box.isEnabled())
+        w.set_running(False)
+        self.assertTrue(w.strip_logo_box.isEnabled())
 
     def test_settings_roundtrip_and_legacy_mode_migration(self):
         w = self.window
