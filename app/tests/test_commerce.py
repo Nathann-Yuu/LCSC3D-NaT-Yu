@@ -622,6 +622,40 @@ class CommerceUiTests(unittest.TestCase):
         self.assertEqual([row['key'] for row in panel.selected_rows()], ['0', '2'])
         self.assertEqual(table.horizontalHeaderItem(0).text(), '')
         self.assertEqual(table.selectionMode(), QAbstractItemView.ExtendedSelection)
+        self.assertIn('勾选首列可多选', panel.summary.text())
+        panel.close(); panel.deleteLater()
+
+    def test_cart_checkbox_cells_toggle_independently_without_modifiers(self):
+        from PySide6.QtTest import QTest
+        from lcsc3d.ui.commerce import CartPanel
+        rows = [dict(key=str(i), part=f'C{i + 1}', title='Part', package='', image='', status='',
+                     checked=False, price='1.00', total='1.00', quantity=1, minimum=1, currency='¥')
+                for i in range(4)]
+        panel = CartPanel(self.dialog)
+        panel.resize(900, 400)
+        panel.show()
+        panel.show_rows(rows)
+        self.app.processEvents()
+        table = panel.table
+
+        def click_checkbox(row, modifier=Qt.NoModifier):
+            point = table.visualItemRect(table.item(row, 0)).center()
+            QTest.mouseClick(table.viewport(), Qt.LeftButton, modifier, point)
+            self.app.processEvents()
+
+        click_checkbox(0)
+        self.assertEqual([row['key'] for row in panel.selected_rows()], ['0'])
+        click_checkbox(2)
+        self.assertEqual([row['key'] for row in panel.selected_rows()], ['0', '2'])
+        click_checkbox(1, Qt.ControlModifier)
+        self.assertEqual([row['key'] for row in panel.selected_rows()], ['0', '1', '2'])
+        click_checkbox(2, Qt.ShiftModifier)
+        self.assertEqual([row['key'] for row in panel.selected_rows()], ['0', '1'])
+        click_checkbox(0)
+        self.assertEqual([row['key'] for row in panel.selected_rows()], ['1'])
+        self.assertTrue(table.is_checked(1))
+        self.assertFalse(table.is_checked(0))
+        self.assertIn('已选 1 项', panel.summary.text())
         panel.close(); panel.deleteLater()
 
     def test_cart_bulk_selection_updates_total_once_and_keeps_quantities(self):

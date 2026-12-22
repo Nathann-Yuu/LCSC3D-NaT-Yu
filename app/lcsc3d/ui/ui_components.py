@@ -1,18 +1,81 @@
 """Shared Material surfaces, navigation and scalable line icons."""
-from PySide6.QtCore import QByteArray, QSize, Qt, QRectF
-from PySide6.QtGui import QIcon, QPainter, QPixmap, QColor
+from PySide6.QtCore import QByteArray, QEvent, QPointF, QSize, Qt, QRectF, QTimer
+from PySide6.QtGui import QCursor, QIcon, QMouseEvent, QPainter, QPixmap, QColor
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QScrollArea, QWidget, QSplitter, QSplitterHandle
+from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QVBoxLayout, QScrollArea, QWidget,
+                               QSplitter, QSplitterHandle)
 from lcsc3d.ui.localized_widgets import QLabel, QPushButton
 from lcsc3d.ui.app_theme import theme_manager
 
 
-class ColumnHandle(QSplitterHandle):
+class StableSplitterHandle(QSplitterHandle):
+    """Release stale splitter grabs and restore hover-scoped resize cursors."""
+
     def __init__(self, orientation, parent):
         super().__init__(orientation, parent)
-        self.setCursor(Qt.SplitHCursor)
+        self._dragging = False
+        self._watchdog = QTimer(self)
+        self._watchdog.setInterval(80)
+        self._watchdog.timeout.connect(self._check_drag)
         self.setMouseTracking(True)
 
+    def enterEvent(self, event):
+        if not self._dragging:
+            self.setCursor(Qt.SplitHCursor)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        if not self._dragging:
+            self.unsetCursor()
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._dragging = True
+            self.setCursor(Qt.SplitHCursor)
+            self._watchdog.start()
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        self._finish_drag()
+
+    def mouseMoveEvent(self, event):
+        if self._dragging and not (event.buttons() & Qt.LeftButton):
+            self._check_drag()
+            return
+        super().mouseMoveEvent(event)
+
+    def hideEvent(self, event):
+        self._finish_drag()
+        super().hideEvent(event)
+
+    def _check_drag(self):
+        if not self._dragging:
+            self._watchdog.stop()
+            return
+        if QApplication.mouseButtons() & Qt.LeftButton:
+            return
+        if QWidget.mouseGrabber() is self:
+            self.releaseMouse()
+        release = QMouseEvent(QEvent.MouseButtonRelease, QPointF(self.rect().center()),
+                              QPointF(self.mapToGlobal(self.rect().center())),
+                              Qt.LeftButton, Qt.NoButton, Qt.NoModifier)
+        super().mouseReleaseEvent(release)
+        self._finish_drag()
+
+    def _finish_drag(self):
+        self._dragging = False
+        self._watchdog.stop()
+        if QWidget.mouseGrabber() is self:
+            self.releaseMouse()
+        if self.rect().contains(self.mapFromGlobal(QCursor.pos())):
+            self.setCursor(Qt.SplitHCursor)
+        else:
+            self.unsetCursor()
+
+
+class ColumnHandle(StableSplitterHandle):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)

@@ -180,31 +180,11 @@ class CheckSelectionTable(FlexibleTable):
         if event.button() == Qt.LeftButton:
             index = self.indexAt(event.position().toPoint())
             if index.isValid() and index.column() == self.check_column:
-                # Checkbox cells behave like the rest of the row: selection drives checks.
-                modifiers = event.modifiers()
-                model = self.selectionModel()
                 row = index.row()
-                if model is not None and not self.isRowHidden(row):
-                    if modifiers & Qt.ShiftModifier:
-                        current = self.currentRow()
-                        if current < 0:
-                            current = row
-                        low, high = sorted((current, row))
-                        selection = QItemSelection()
-                        for candidate in range(low, high + 1):
-                            if self.is_checkable(candidate) and not self.isRowHidden(candidate):
-                                target = self.model().index(candidate, self.check_column)
-                                selection.select(target, target)
-                        model.select(selection, QItemSelectionModel.Select | QItemSelectionModel.Rows)
-                    else:
-                        row_index = self.model().index(row, self.check_column)
-                        if modifiers & Qt.ControlModifier:
-                            if row in self.selected_row_indexes():
-                                model.select(row_index, QItemSelectionModel.Deselect | QItemSelectionModel.Rows)
-                            else:
-                                model.select(row_index, QItemSelectionModel.Select | QItemSelectionModel.Rows)
-                        else:
-                            model.select(row_index, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
+                if not self.isRowHidden(row) and self.is_checkable(row):
+                    # Checkbox cells toggle independently; Ctrl / Shift range selection
+                    # remains available on the rest of the row.
+                    self.set_checked_rows([row], not self.is_checked(row))
                     self.setCurrentCell(row, max(self.check_column + 1, 1),
                                         QItemSelectionModel.NoUpdate)
                 event.accept()

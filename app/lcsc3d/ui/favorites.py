@@ -1498,7 +1498,7 @@ class FavoritesDialog(CommerceActions, QDialog):
             return
         count = len(self.selected_items())
         visible = sum(not self.table.isRowHidden(row) for row in range(self.table.rowCount()))
-        hint = ' · ' + ui_text('Ctrl / Shift 多选')
+        hint = ' · ' + ui_text('勾选首列可多选 · 其他区域 Ctrl / Shift 多选')
         if self.tabs.currentIndex() == 0:
             page_checked = sum(self.search_table.is_checked(row) for row in range(self.search_table.rowCount()))
             self.count.setText(ui_message('本页已选 {0} / {1} · 跨页共 {2} 个', page_checked, visible, count) + hint)

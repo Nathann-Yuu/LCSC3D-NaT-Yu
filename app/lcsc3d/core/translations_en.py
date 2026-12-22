@@ -1086,6 +1086,7 @@ ENGLISH.update({
     '关闭软件后需重新登录；不会保存密码与验证码。': 'You will need to sign in again after closing the app; passwords and verification codes are not saved.',
     'Ctrl / Shift 多选': 'Ctrl / Shift to multi-select',
     'Ctrl / Shift 可多选': 'Ctrl / Shift for multi-select',
+    '勾选首列可多选 · 其他区域 Ctrl / Shift 多选': 'Click checkboxes to multi-select · Ctrl / Shift on other cells to multi-select',
     '点击切换全选；Ctrl / Shift 点击行可多选': 'Click to toggle all; Ctrl / Shift click rows for multi-select',
     '点击或使用 Ctrl / Shift 多选商品': 'Click to toggle selection, or Ctrl / Shift click to multi-select',
     '购物车': 'Cart',

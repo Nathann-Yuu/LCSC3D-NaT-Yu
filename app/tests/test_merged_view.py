@@ -503,7 +503,7 @@ class MergedViewTests(unittest.TestCase):
         self.assertLess(abs(color.blue() - expected.blue()), 25)
         panel.close()
 
-    def test_tracking_pulse_draws_pad_lock_brackets_and_scan_line(self):
+    def test_tracking_pulse_draws_cross_scan_with_corner_brackets(self):
         from unittest.mock import patch
         from PySide6.QtCore import QRectF
         from PySide6.QtGui import QImage, QPainter
@@ -526,12 +526,32 @@ class MergedViewTests(unittest.TestCase):
         self.assertLess(max(abs(x - 120) for x, y in points), 17)
         corner = [image.pixelColor(x, y).alpha() for x, y in ((105, 108), (105, 112), (108, 105), (112, 105))]
         self.assertGreater(max(corner), 60)
-        sweep = [image.pixelColor(x, y).alpha() for y in (123, 124, 125) for x in range(112, 130)]
-        self.assertGreater(max(sweep), 60)
-        # The old circular ripple's center fill is gone: brackets + line leave the middle clear.
-        self.assertEqual(image.pixelColor(120, 120).alpha(), 0)
+        # Crosshair arms diffuse outward from the center along both axes.
+        for x, y in ((120, 120), (114, 120), (126, 120), (120, 114), (120, 126)):
+            self.assertGreater(image.pixelColor(x, y).alpha(), 80, (x, y))
         for x, y in ((100, 100), (140, 100), (100, 140), (140, 140)):
             self.assertEqual(image.pixelColor(x, y).alpha(), 0)
+
+    def test_pane_splitter_handle_releases_stale_grab_and_cursor(self):
+        from lcsc3d.ui.merged_view import PaneSplitter
+        from lcsc3d.ui.ui_components import StableSplitterHandle
+        splitter = PaneSplitter(Qt.Horizontal)
+        self.addCleanup(splitter.deleteLater)
+        splitter.addWidget(QWidget())
+        splitter.addWidget(QWidget())
+        splitter.resize(300, 120)
+        splitter.show()
+        self.app.processEvents()
+        handle = splitter.handle(1)
+        self.assertIsInstance(handle, StableSplitterHandle)
+        handle._dragging = True
+        handle.grabMouse()
+        self.app.processEvents()
+        self.assertIs(QWidget.mouseGrabber(), handle)
+        handle._check_drag()
+        self.assertIsNone(QWidget.mouseGrabber())
+        self.assertFalse(handle._dragging)
+        splitter.close()
 
     def test_dialog_click_tracks_counterpart_in_both_directions(self):
         dialog = MergedViewDialog('C1', None, initial_preview=preview_fixture(), auto_load=False)

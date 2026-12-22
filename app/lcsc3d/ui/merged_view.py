@@ -30,7 +30,7 @@ from lcsc3d.services.backend import NetworkApi
 from lcsc3d.ui.app_theme import theme_manager
 from lcsc3d.ui.library_preview import LibraryPreview, VectorPreview, build_library_preview
 from lcsc3d.ui.localized_widgets import QComboBox, QDialog, QLabel, QPushButton
-from lcsc3d.ui.ui_components import surface
+from lcsc3d.ui.ui_components import StableSplitterHandle, surface
 from lcsc3d.ui.webview_host import WebViewPage, WebViewProfile, WebViewWidget, webview_available
 
 SYMBOL_BACKGROUND = '#ffffff'
@@ -849,6 +849,7 @@ class MergedSvgPanel(QWidget):
         if self.hovered_number:
             self.hovered_number = ''
             self.update()
+        self.unsetCursor()
         super().leaveEvent(event)
 
     def paintEvent(self, event):
@@ -900,7 +901,7 @@ class MergedSvgPanel(QWidget):
             return
         progress = elapsed / _PULSE_DURATION
         color = QColor(SELECTION_COLOR)
-        # Lock-on brackets expand slightly, while a scan line sweeps the target.
+        # Lock-on brackets expand slightly, while a crosshair diffuses from the target center.
         grow = 2.0 + progress * 7.0
         box = rect.adjusted(-grow, -grow, grow, grow)
         fade = max(0.0, 1.0 - progress)
@@ -926,12 +927,22 @@ class MergedSvgPanel(QWidget):
         painter.drawLine(QPointF(right, bottom), QPointF(right - corner, bottom))
         painter.drawLine(QPointF(left + corner, bottom), QPointF(left, bottom))
         painter.drawLine(QPointF(left, bottom), QPointF(left, bottom - corner))
-        sweep = min(1.0, progress * 1.4)
-        line_y = box.top() + box.height() * sweep
+        spread = min(1.0, progress * 1.45)
+        center = rect.center()
+        half_w = box.width() * 0.5 * spread
+        half_h = box.height() * 0.5 * spread
+        halo = QColor(color)
+        halo.setAlpha(int(70 * fade))
+        painter.setPen(QPen(halo, 4.2, Qt.SolidLine, Qt.RoundCap))
+        for start, end in ((QPointF(center.x() - half_w, center.y()), QPointF(center.x() + half_w, center.y())),
+                           (QPointF(center.x(), center.y() - half_h), QPointF(center.x(), center.y() + half_h))):
+            painter.drawLine(start, end)
         line = QColor(color).lighter(125)
-        line.setAlpha(int(215 * fade))
-        painter.setPen(QPen(line, 1.4))
-        painter.drawLine(QPointF(box.left(), line_y), QPointF(box.right(), line_y))
+        line.setAlpha(int(220 * fade))
+        painter.setPen(QPen(line, 1.4, Qt.SolidLine, Qt.RoundCap))
+        for start, end in ((QPointF(center.x() - half_w, center.y()), QPointF(center.x() + half_w, center.y())),
+                           (QPointF(center.x(), center.y() - half_h), QPointF(center.x(), center.y() + half_h))):
+            painter.drawLine(start, end)
         painter.restore()
 
 
@@ -1198,6 +1209,11 @@ def _count_pads(component):
                 if isinstance(item, Pad) and item.number and not item.mechanical_hole})
 
 
+class PaneSplitter(QSplitter):
+    def createHandle(self):
+        return StableSplitterHandle(self.orientation(), self)
+
+
 class MergedViewDialog(QDialog):
     """Non-modal, non-topmost popup comparing symbol, footprint and 3D model."""
     closed = Signal(str)
@@ -1278,7 +1294,7 @@ class MergedViewDialog(QDialog):
         subtitle.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         header.addWidget(subtitle, 1, Qt.AlignVCenter)
         root.addLayout(header)
-        splitter = QSplitter(Qt.Horizontal)
+        splitter = PaneSplitter(Qt.Horizontal)
         splitter.setChildrenCollapsible(False)
         splitter.setHandleWidth(8)
         symbol_card, symbol_layout = surface()

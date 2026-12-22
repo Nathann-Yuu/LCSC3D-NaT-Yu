@@ -154,7 +154,7 @@ class CartPanel(QWidget):
         self._fit_selector_widths()
         toolbar_layout.addWidget(self.group_combo)
         toolbar_layout.addStretch(1)
-        self.selection_hint = QLabel(tr('Ctrl / Shift 可多选'))
+        self.selection_hint = QLabel(tr('勾选首列可多选 · 其他区域 Ctrl / Shift 多选'))
         self.selection_hint.setObjectName('selectionHint')
         self.selection_hint.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         toolbar_layout.addWidget(self.selection_hint)
@@ -400,7 +400,7 @@ class CartPanel(QWidget):
 
     def update_summary(self):
         selected = self.selected_rows()
-        self.summary.setText(msg('已选 {0} 项', len(selected)) + ' · ' + tr('Ctrl / Shift 多选'))
+        self.summary.setText(msg('已选 {0} 项', len(selected)) + ' · ' + tr('勾选首列可多选 · 其他区域 Ctrl / Shift 多选'))
         busy = self.busy
         self.remove.setEnabled(bool(selected) and not busy and not self.stale)
         self.download.setEnabled(bool(selected) and not busy and self.import_enabled)
