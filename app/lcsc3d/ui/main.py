@@ -1351,7 +1351,7 @@ class MainWindow(FramelessMainWindow):
         settings = {}
         if self.settings_enabled:
             settings = read_settings(SETTINGS_PATH, LEGACY_SETTINGS_PATH)
-        self.welcome_about_seen = (not self.settings_enabled) or settings.get('welcome_about_seen') is True
+        self.welcome_about_seen = not self.settings_enabled
         destination = settings.get('destination')
         custom = settings.get('destination_custom')
         if isinstance(destination, str) and destination.strip():
@@ -1674,6 +1674,12 @@ class MainWindow(FramelessMainWindow):
         self.save_settings()
         log_event('INFO', 'navigation.welcome_about_shown')
         self.open_settings(initial_section=4)
+        QTimer.singleShot(0, self.show_startup_support)
+
+    def show_startup_support(self):
+        dialog = self.settings_dialog
+        if dialog is not None and isValid(dialog) and dialog.isVisible():
+            dialog.show_startup_support()
 
     def input_changed(self):
         self.update_start_button()

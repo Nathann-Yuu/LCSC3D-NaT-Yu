@@ -86,6 +86,32 @@
 
 <p align="center"><sub>符号预览直接呈现官方 SVG；标题栏依次排列「符号 / 封装 / 3D 模型 / 商品图片 / 数据手册」并保留「合并视图」入口，AD 目标下显示紧凑的符号风格选择框。</sub></p>
 
+### 符号拆分与完整符号单元
+
+<p align="center">
+  <img src="docs/images/readme/symbol-split.png" width="49%" alt="符号拆分弹窗：所有IO、单元筛选与引脚别名">
+  <img src="docs/images/readme/complete-symbol-unit.png" width="49%" alt="未勾选符号拆分时的完整符号单元弹窗">
+</p>
+
+<p align="center"><sub>「所有IO」查看全部引脚，选中单元仅显示对应引脚；双击单元重命名，双击引脚名称追加别名并保留原名。未勾选「符号拆分」时以「完整符号单元」编辑同一组引脚。</sub></p>
+
+### 深色主题与 Cadence 导出
+
+<p align="center">
+  <img src="docs/images/readme/dark-workspace.png" width="49%" alt="深色主题工作台与保持原色白底的 AD 风格符号预览">
+  <img src="docs/images/readme/cadence-export.png" width="49%" alt="Cadence 导出选项与未检测到 Cadence 安装提示">
+</p>
+
+<p align="center"><sub>深色主题仅作用于界面，符号预览保留白色画布与原始软件风格配色；未检测到 Cadence 时版本框直接显示「未检测到 Cadence 安装」，OrCAD / Allegro 选项保持可用。</sub></p>
+
+### 启动支持弹窗
+
+<p align="center">
+  <img src="docs/images/readme/support-popup.png" alt="启动时显示的支持作者二维码弹窗" width="70%">
+</p>
+
+<p align="center"><sub>每次启动弹出支持作者二维码；点击空白、关闭按钮或按 Esc 后进入工作台。</sub></p>
+
 ### 合并视图 · 引脚 / 焊盘联动追踪
 
 <p align="center">
@@ -129,7 +155,7 @@
 ### 界面与交互
 
 - **统一的卡片式界面**：提供浅色 / 深色主题；符号预览保留白色画布，确保各软件符号风格配色准确；预览标题栏以统一的「封装校对」「3D 校对」「手册核对」状态胶囊呈现各维度结果，点击即可重新校对或打开手册核对弹窗。
-- **设置中心**：整合为「外观与网络、AI 服务、日志与诊断、帮助、关于与支持」五页，修改即生效，首次启动打开「关于与支持」；「外观与网络」页布局紧凑，无需右侧滚动条，侧栏版本号双行完整显示。
+- **设置中心**：整合为「外观与网络、AI 服务、日志与诊断、帮助、关于与支持」五页，修改即生效，每次启动弹出「关于与支持」与支持作者二维码，点击空白、关闭或按 Esc 后进入工作台；「外观与网络」页布局紧凑，无需右侧滚动条，侧栏版本号双行完整显示。
 - **窗口与布局**：下载列表与预览分栏可拖动并双击恢复默认；预览画布切换内容时保持尺寸与位置稳定；托盘支持双击或右键菜单恢复；订单关键列与下载列表表头 / 内容居中，详情预览图随窗口自适应。
 
 ### 元件获取与下载列表
@@ -193,7 +219,7 @@
   <br><br>
   <a href="app/assets/branding/sponsor-qr.png"><img src="docs/images/readme/button-sponsor.svg" height="32" alt="帮作者喂点Token~"></a>
   <br><br>
-  <sub>感谢你支持 LC-Lib Conversion Tools 的开发与维护！ · 支付宝 / 微信<br>您也可以选择直接赞助和支持原作者，在此再次感谢原作者的付出：<a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
+  <sub>感谢你支持 LC-Lib Conversion Tools 的开发与维护！ · 支付宝 / 微信<br>每次启动也会弹出该支持页面，点击空白或按 Esc 即可关闭。<br>您也可以选择直接赞助和支持原作者，在此再次感谢原作者的付出：<a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
 </p>
 
 ## 来源与许可

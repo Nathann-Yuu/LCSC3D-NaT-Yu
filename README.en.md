@@ -86,6 +86,32 @@ Run the single-file `LC-Lib.Conversion.Tools.exe` directly, or extract `LC-Lib.C
 
 <p align="center"><sub>The symbol preview renders the official SVG directly; the header orders Symbol / Footprint / 3D model / Product photos / Datasheet alongside the Merged view entry, with a compact symbol style selector for AD targets.</sub></p>
 
+### Symbol split and complete symbol unit
+
+<p align="center">
+  <img src="docs/images/readme/symbol-split.png" width="49%" alt="Symbol split dialog with All IO, unit filtering and pin aliases">
+  <img src="docs/images/readme/complete-symbol-unit.png" width="49%" alt="Complete symbol unit dialog when Symbol split is unchecked">
+</p>
+
+<p align="center"><sub>All IO shows every pin while selecting a unit filters to its pins; double-click a unit to rename it or a pin name to append aliases while keeping the original. With Symbol split unchecked, edit the same pins as one Complete symbol unit.</sub></p>
+
+### Dark theme and Cadence export
+
+<p align="center">
+  <img src="docs/images/readme/dark-workspace.png" width="49%" alt="Dark theme workspace with white AD-style symbol preview">
+  <img src="docs/images/readme/cadence-export.png" width="49%" alt="Cadence export options and no-installation message">
+</p>
+
+<p align="center"><sub>The dark theme affects the interface only while the symbol preview keeps its white canvas and original software style colors; without a local Cadence installation the version selector shows “No Cadence installation detected” and OrCAD / Allegro options remain available.</sub></p>
+
+### Startup support popup
+
+<p align="center">
+  <img src="docs/images/readme/support-popup.png" alt="Sponsor QR popup shown at startup" width="70%">
+</p>
+
+<p align="center"><sub>Each launch shows the sponsor QR popup; click outside, close it or press Esc to return to the workspace.</sub></p>
+
 ### Merged view · Pin / pad tracking
 
 <p align="center">
@@ -129,7 +155,7 @@ Run the single-file `LC-Lib.Conversion.Tools.exe` directly, or extract `LC-Lib.C
 ### Interface and interaction
 
 - **Unified card UI**: light and dark themes; the symbol preview keeps a white canvas so each software symbol style has accurate colors; the preview header uses one consistent row of status chips for Footprint check, 3D check and Datasheet check — click a chip to re-run a check or open the datasheet review dialog.
-- **Settings hub**: organized into Appearance & network, AI service, Logs & diagnostics, Help and About & support, with changes applied immediately and About & support opened on first launch; Appearance & network fits without a right-hand scrollbar, and the sidebar version label displays completely on two lines.
+- **Settings hub**: organized into Appearance & network, AI service, Logs & diagnostics, Help and About & support, with changes applied immediately and About & support plus the sponsor QR popup shown on every launch, dismissed by clicking outside, closing or pressing Esc; Appearance & network fits without a right-hand scrollbar, and the sidebar version label displays completely on two lines.
 - **Window and layout**: the download/preview divider is draggable and restores its default proportion on double-click; preview content keeps a stable canvas size when switching views; tray restore by double-click or context menu; key order columns and download-list headers/cells are centered, and the detail preview scales with the window.
 
 ### Parts and download list
@@ -193,7 +219,7 @@ See the [user guide (Chinese)](app/README.md) for usage and the [contribution gu
   <br><br>
   <a href="app/assets/branding/sponsor-qr.png"><img src="docs/images/readme/button-sponsor-en.svg" height="32" alt="Buy the author some Tokens~"></a>
   <br><br>
-  <sub>Thank you for supporting LC-Lib Conversion Tools! · Alipay / WeChat Pay<br>You may also sponsor and support the original author directly. Many thanks to the original author for their work: <a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
+  <sub>Thank you for supporting LC-Lib Conversion Tools! · Alipay / WeChat Pay<br>The support popup also appears at every launch; click outside or press Esc to dismiss.<br>You may also sponsor and support the original author directly. Many thanks to the original author for their work: <a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
 </p>
 
 ## License and credits

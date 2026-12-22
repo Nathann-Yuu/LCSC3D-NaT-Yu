@@ -23,6 +23,7 @@ from lcsc3d.services.store_session import SessionVault
 from lcsc3d.services.store import MemorySession
 from lcsc3d.core import file_io
 from PySide6.QtCore import QEvent, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 from qt_wait import wait_until
 
@@ -362,28 +363,49 @@ class SettingsWindowTests(PreferencesTestCase):
         self.assertFalse(w.settings_button.isChecked())
         self.assertTrue(w.workspace_button.isChecked())
 
-    def test_first_launch_opens_about_and_support_once(self):
+    def test_startup_opens_support_popup_every_launch_and_esc_returns_to_workspace(self):
         self.window.settings_dialog = None
         self.window.welcome_about_seen = False
         self.window._welcome_checked = False
         self.window.hide()
         self.window.show()
-        wait_until(lambda: self.window.settings_dialog is not None and self.window.settings_dialog.isVisible(),
+        wait_until(lambda: self.window.settings_dialog is not None and self.window.settings_dialog.isVisible()
+                   and self.window.settings_dialog.sponsor_popup.isVisible(),
                    message=lambda: f'settings_dialog={self.window.settings_dialog!r}')
         self.app.processEvents()
         dialog = self.window.settings_dialog
         self.assertEqual(dialog.pages.currentIndex(), 4)
         self.assertEqual(dialog.page_title.text(), '关于与支持')
         self.assertTrue(dialog.section_buttons[4].isChecked())
-        saved = json.loads(self.settings_path.read_text(encoding='utf-8'))
-        self.assertIs(saved['welcome_about_seen'], True)
+        self.assertTrue(dialog.sponsor_popup.pinned)
+        self.assertTrue(dialog.sponsor_popup.isVisible())
         self.assertIn('navigation.welcome_about_shown', [row['event'] for row in self.log_entries()])
-        dialog.close()
+        self.assertIn('navigation.startup_support_shown', [row['event'] for row in self.log_entries()])
+        QTest.keyClick(dialog.sponsor_popup, Qt.Key_Escape)
+        wait_until(lambda: not self.window.settings_dialog.isVisible(),
+                   message='Esc did not dismiss the startup support dialog')
         self.app.processEvents()
+        self.assertTrue(self.window.isVisible())
         self.window.hide()
         self.window.show()
         self.app.processEvents()
         self.assertFalse(dialog.isVisible())
+        # A new launch shows the support popup again even though the previous launch saved settings.
+        self.window.settings_dialog = None
+        self.window.welcome_about_seen = False
+        self.window._welcome_checked = False
+        self.window.hide()
+        self.window.show()
+        wait_until(lambda: self.window.settings_dialog is not None and self.window.settings_dialog.isVisible()
+                   and self.window.settings_dialog.sponsor_popup.isVisible(),
+                   message='support popup did not reappear on the next launch')
+        again = self.window.settings_dialog
+        self.assertIsNot(again, dialog)
+        self.assertTrue(again.sponsor_popup.isVisible())
+        again.close_button.click()
+        wait_until(lambda: not again.isVisible(), message='manual close did not dismiss the startup support dialog')
+        self.app.processEvents()
+        self.assertTrue(self.window.isVisible())
 
     def test_saved_preferences_are_live_and_restore_with_existing_download_settings(self):
         self.window.path_input.setText(str(self.folder / '元件目录'))

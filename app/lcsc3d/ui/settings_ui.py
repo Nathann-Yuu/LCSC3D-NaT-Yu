@@ -1,7 +1,7 @@
 """Preferences, diagnostics and project support in the settings window."""
 from lcsc3d.core.i18n import text as ui_text, message as ui_message, render
 
-from PySide6.QtCore import Qt, QUrl, QThread, QEvent, QPoint, Signal
+from PySide6.QtCore import Qt, QUrl, QThread, QEvent, QPoint, QTimer, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QPixmap, QIcon, QFontDatabase
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QVBoxLayout, QGridLayout, QWidget, QSpinBox, QAbstractSpinBox, QStackedWidget, QButtonGroup, QSizePolicy)
 from lcsc3d.ui.localized_widgets import (QComboBox, QDialog, QFormLayout, QGroupBox, QLabel, QLineEdit, QPushButton)
@@ -65,10 +65,13 @@ class SponsorQrPopup(AnchoredPanel):
 
     IMAGE_WIDTH = 464
     IMAGE_HEIGHT = 252
+    dismissed = Signal()
+    _shown = False
 
     def __init__(self, anchor):
         super().__init__(anchor)
         self.pinned = False
+        self._shown = False
         self._has_image = False
         self._missing_logged = False
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
@@ -145,6 +148,7 @@ class SponsorQrPopup(AnchoredPanel):
 
     def show_popup(self, *, pinned, trigger):
         self.pinned = bool(pinned)
+        self._shown = True
         self.refresh_image()
         self.place()
         self.show()
@@ -153,8 +157,11 @@ class SponsorQrPopup(AnchoredPanel):
                   has_image=self._has_image, pinned=self.pinned)
 
     def hideEvent(self, event):
+        was_shown, self._shown = getattr(self, '_shown', False), False
         self.pinned = False
         super().hideEvent(event)
+        if was_shown:
+            self.dismissed.emit()
 
 
 class LogPackageWorker(QThread):
@@ -234,6 +241,7 @@ class SettingsDialog(QDialog):
         self._positioned = False
         self._applying = False
         self._save_error = False
+        self._startup_support = False
         self._preferences = Preferences.from_mapping(preferences.to_mapping())
         self.setWindowTitle(ui_text('设置'))
         self.setWindowModality(Qt.WindowModal)
@@ -632,6 +640,7 @@ class SettingsDialog(QDialog):
         support_layout.addStretch(1)
         page_layouts[4].addWidget(support_group)
         self.sponsor_popup = SponsorQrPopup(self.sponsor_button)
+        self.sponsor_popup.dismissed.connect(self._sponsor_dismissed)
         credit = QLabel(APP_NAME + ' · AGPL-3.0 · Based on <a href="' + UPSTREAM_URL + '">Travelerrrrrr/LCSC3D</a>'
                         '<br>UI: <a href="https://github.com/UN-GCPDS/qt-material">UN-GCPDS / qt-material</a> · BSD-2-Clause')
         credit.setObjectName('muted')
@@ -714,6 +723,25 @@ class SettingsDialog(QDialog):
             log_event('DEBUG', 'navigation.sponsor_qr_hidden')
             return
         self.sponsor_popup.show_popup(pinned=True, trigger='click' if not self.sponsor_popup.isVisible() else 'pin')
+
+    def show_startup_support(self):
+        if not isValid(self) or not self.isVisible():
+            return
+        self.select_section(4)
+        self._startup_support = True
+        self.sponsor_popup.show_popup(pinned=True, trigger='startup')
+        log_event('INFO', 'navigation.startup_support_shown', has_image=self.sponsor_popup._has_image)
+
+    def _sponsor_dismissed(self):
+        if not self._startup_support:
+            return
+        self._startup_support = False
+        log_event('INFO', 'navigation.startup_support_dismissed')
+        QTimer.singleShot(0, self._close_after_startup_support)
+
+    def _close_after_startup_support(self):
+        if isValid(self) and self.isVisible():
+            self.close()
 
     def _fit_window(self):
         if not hasattr(self, 'content_panel'):
