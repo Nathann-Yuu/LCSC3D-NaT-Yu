@@ -15,6 +15,7 @@ from lcsc3d.eda.eda_ir import Graphic, Pin, Point, Stroke, SymbolUnit
 
 PITCH = D('2.54')
 PIN_LENGTH = D('2.54')
+EASYEDA_UNIT = D('0.254')
 CONFIG_FILE = 'symbol-splits.json'
 CLOCK_GROUP = '时钟'
 POWER_GROUP = '电源'
@@ -181,13 +182,13 @@ def _layout_unit(number, pins, stroke, fill):
             if side == 'left':
                 connection = Point(-half_w - PIN_LENGTH, y)
                 body = Point(-half_w, y)
-                name_position = Point(-half_w + D('0.8'), y - D('0.8'))
-                number_position = Point(-half_w - D('1.4'), y + D('0.8'))
+                name_position = Point(-half_w + D('0.94'), y - D('1.016'))
+                number_position = Point(-half_w - D('0.127'), y + D('0.254'))
             else:
                 connection = Point(half_w + PIN_LENGTH, y)
                 body = Point(half_w, y)
-                name_position = Point(half_w - D('0.8'), y - D('0.8'))
-                number_position = Point(half_w + D('1.4'), y + D('0.8'))
+                name_position = Point(half_w - D('0.94'), y - D('1.016'))
+                number_position = Point(half_w + D('0.127'), y + D('0.254'))
             items.append(replace(pin, connection=connection, body=body,
                                  name_position=name_position, number_position=number_position))
     return SymbolUnit(number, tuple(items))
@@ -224,8 +225,12 @@ def _svg_number(value):
     return ('0' if rounded == 0 else f'{rounded:.4f}').rstrip('0').rstrip('.')
 
 
+def _text_attr(value, fallback=''):
+    return escape(str(value or fallback), {'"': '&quot;'})
+
+
 def _unit_svg(unit):
-    pins = [item for unit_item in (unit.items,) for item in unit_item if isinstance(item, Pin)]
+    pins = [item for item in unit.items if isinstance(item, Pin)]
     frame = next((item for item in unit.items if isinstance(item, Graphic) and item.kind == 'rect'), None)
     xs, ys = [], []
     for pin in pins:
@@ -237,43 +242,78 @@ def _unit_svg(unit):
         ys.extend((y0, y0 + frame.size.y))
     if not xs:
         return b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>'
-    pad = D('2.54')
+    pad = D('3.81')
     min_x, max_x = min(xs) - pad, max(xs) + pad
     min_y, max_y = min(ys) - pad, max(ys) + pad
-    width, height = max_x - min_x, max_y - min_y
-    def sx(v):
-        return _svg_number(v - min_x)
-    def sy(v):
-        return _svg_number(max_y - v)
-    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {_svg_number(width)} {_svg_number(height)}">']
-    if frame is not None:
-        x = sx(frame.points[0].x)
-        y = sy(frame.points[0].y + frame.size.y)
-        stroke = _svg_color(frame.stroke.color, '#880000')
-        fill = _svg_color(frame.fill, 'none') if str(frame.fill).lower() != 'none' else 'none'
-        parts.append(f'<rect x="{x}" y="{y}" width="{_svg_number(frame.size.x)}" height="{_svg_number(frame.size.y)}" '
-                     f'fill="{fill}" stroke="{stroke}" stroke-width="{_svg_number(frame.stroke.width)}"/>')
-    for pin in pins:
-        color = _svg_color(pin.color)
-        stroke_width = _svg_number(pin.name_style.height * D('0.1'))
-        parts.append(f'<line x1="{sx(pin.connection.x)}" y1="{sy(pin.connection.y)}" '
-                     f'x2="{sx(pin.body.x)}" y2="{sy(pin.body.y)}" stroke="{color}" '
-                     f'stroke-width="{stroke_width}" stroke-linecap="round"/>')
+    width = (max_x - min_x) / EASYEDA_UNIT
+    height = (max_y - min_y) / EASYEDA_UNIT
+    width_text, height_text = _svg_number(width), _svg_number(height)
+
+    def sx(value):
+        return _svg_number((value - min_x) / EASYEDA_UNIT)
+
+    def sy(value):
+        return _svg_number((max_y - value) / EASYEDA_UNIT)
+
+    def length(value):
+        return _svg_number(value / EASYEDA_UNIT)
+
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width_text}" height="{height_text}" '
+        f'viewBox="0 0 {width_text} {height_text}">',
+        '<style type="text/css">path, polyline, polygon {stroke-linejoin:round;} '
+        'rect, circle, ellipse, polyline, line, polygon, path {shape-rendering:crispEdges;}</style>',
+        f'<rect x="0" y="0" width="{width_text}" height="{height_text}" fill="#FFFFFF" stroke="none"/>',
+    ]
+    for index, pin in enumerate(pins, 1):
+        color = _svg_color(pin.color, '#880000')
+        conn_x, conn_y = sx(pin.connection.x), sy(pin.connection.y)
+        body_x, body_y = sx(pin.body.x), sy(pin.body.y)
+        left = pin.connection.x < pin.body.x
+        rotation = '180' if left else '0'
+        group_id = f'pin_{escape(str(pin.number or index))}'
+        number_text = escape(str(pin.number or ''))
+        parts.append(
+            f'<g c_partid="part_pin" c_etype="pinpart" c_shapetype="group" c_show="show" c_elec="0" '
+            f'c_spicepin="{number_text}" c_origin="{conn_x},{conn_y}" id="{group_id}" c_rotation="{rotation}">')
+        parts.append(f'<circle c_pindot="true" class="pindot" cx="{conn_x}" cy="{conn_y}" r="2" '
+                     'fill="#4F4F4F" stroke="none"/>')
+        parts.append(f'<path d="M {conn_x} {conn_y} L {body_x} {body_y}" fill="none" '
+                     f'stroke="{color}" stroke-width="1"/>')
         if pin.name_visible and pin.name:
-            anchor = 'start' if pin.name_position.x < 0 else 'end'
-            parts.append(f'<text x="{sx(pin.name_position.x)}" y="{sy(pin.name_position.y)}" '
-                         f'font-family="{escape(pin.name_style.family or "Verdana")}" '
-                         f'font-size="{_svg_number(pin.name_style.height)}" fill="{_svg_color(pin.name_style.color, color)}" '
-                         f'text-anchor="{anchor}" dominant-baseline="middle">{escape(pin.name)}</text>')
+            name_x, name_y = sx(pin.name_position.x), sy(pin.name_position.y)
+            name_anchor = 'start' if left else 'end'
+            parts.append(
+                f'<text x="{name_x}" y="{name_y}" font-family="{_text_attr(pin.name_style.family, "Verdana")}" '
+                f'font-size="{length(pin.name_style.height)}" '
+                f'fill="{_svg_color(pin.name_style.color, color)}" text-anchor="{name_anchor}">'
+                f'{escape(str(pin.name))}</text>')
         if pin.number_visible and pin.number:
-            anchor = 'end' if pin.number_position.x < 0 else 'start'
-            parts.append(f'<text x="{sx(pin.number_position.x)}" y="{sy(pin.number_position.y)}" '
-                         f'font-family="{escape(pin.number_style.family or "Verdana")}" '
-                         f'font-size="{_svg_number(pin.number_style.height)}" fill="{_svg_color(pin.number_style.color, color)}" '
-                         f'text-anchor="{anchor}" dominant-baseline="middle">{escape(pin.number)}</text>')
+            number_x, number_y = sx(pin.number_position.x), sy(pin.number_position.y)
+            number_anchor = 'end' if left else 'start'
+            parts.append(
+                f'<text x="{number_x}" y="{number_y}" font-family="{_text_attr(pin.number_style.family, "Verdana")}" '
+                f'font-size="{length(pin.number_style.height)}" '
+                f'fill="{_svg_color(pin.number_style.color, color)}" text-anchor="{number_anchor}">'
+                f'{escape(str(pin.number))}</text>')
+        bubble_x = _svg_number(float(body_x) + (-3 if left else 3))
+        parts.append(f'<circle cx="{bubble_x}" cy="{body_y}" r="3" stroke="{color}" fill="none" '
+                     f'stroke-width="1" display="{"inline" if pin.inverted else "none"}"/>')
+        clock_tip = _svg_number(float(body_x) + (3 if left else -3))
+        parts.append(f'<path d="M {body_x} {_svg_number(float(body_y) - 3)} L {clock_tip} {body_y} '
+                     f'L {body_x} {_svg_number(float(body_y) + 3)}" fill="none" stroke="{color}" '
+                     f'stroke-width="1" display="{"inline" if pin.clock else "none"}"/>')
+        parts.append('</g>')
+    if frame is not None:
+        x0, y0 = frame.points[0].x, frame.points[0].y
+        stroke = _svg_color(frame.stroke.color, '#880000')
+        fill = _svg_color(frame.fill, 'none') if str(frame.fill).lower() != 'none' and str(frame.fill).strip() else 'none'
+        parts.append(
+            f'<rect id="body" x="{sx(x0)}" y="{sy(y0 + frame.size.y)}" rx="2" ry="2" '
+            f'width="{length(frame.size.x)}" height="{length(frame.size.y)}" stroke="{stroke}" '
+            f'stroke-width="1" fill="{fill}" c_shapetype="line"/>')
     parts.append('</svg>')
     return ''.join(parts).encode('utf-8')
-
 
 def split_preview_symbols(component, groups=None):
     if component is None or component.symbol is None or len(component.symbol.units) != 1:

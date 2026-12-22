@@ -43,6 +43,11 @@ class LibraryPreview:
     symbols: tuple[VectorPreview, ...]
     footprint: VectorPreview
     source_url: str = ''
+    split_applied: bool = False
+
+    @property
+    def official_multipart(self):
+        return len(self.symbols) > 1 and not self.split_applied
 
 
 @traced('preview.svg_parse', lambda entry, kind: {'viewer': kind})

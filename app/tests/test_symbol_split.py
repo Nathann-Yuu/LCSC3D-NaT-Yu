@@ -19,6 +19,7 @@ from lcsc3d.eda.symbol_split import (apply_symbol_split, auto_groups, function_g
                                      load_split_config, normalize_groups, save_split_config,
                                      split_groups_for_component, split_preview_symbols)
 from lcsc3d.services.backend import Options, download_part
+from lcsc3d.ui.library_preview import LibraryPreview, VectorPreview
 from lcsc3d.ui.symbol_split_ui import SymbolSplitDialog
 
 
@@ -102,8 +103,17 @@ class SymbolSplitTests(unittest.TestCase):
             self.assertEqual([label for label, _, _ in labels], ['Port A', 'Rest'])
             for _, count, svg in labels:
                 root = ET.fromstring(svg)
+                ns = '{http://www.w3.org/2000/svg}'
                 self.assertEqual(root.tag.rsplit('}', 1)[-1], 'svg')
-                self.assertEqual(len(root.findall('.//{http://www.w3.org/2000/svg}text')), count * 2)
+                self.assertEqual(len(root.findall(f'.//{ns}text')), count * 2)
+                groups = [node for node in root.iter(f'{ns}g') if node.get('c_partid') == 'part_pin']
+                self.assertEqual(len(groups), count)
+                self.assertEqual(len(root.findall(f'.//{ns}circle[@c_pindot="true"]')), count)
+                for group in groups:
+                    shaft = next(node for node in group if node.tag == f'{ns}path')
+                    self.assertEqual(shaft.get('stroke-width'), '1')
+                    self.assertEqual(len([node for node in group if node.tag == f'{ns}text']), 2)
+                self.assertIn(b'stroke-width="1"', svg)
 
     def test_backend_download_applies_saved_split_only_when_enabled(self):
         import lcsc3d.services.backend as backend
@@ -134,6 +144,24 @@ class SymbolSplitTests(unittest.TestCase):
         self.assertEqual(len(exported[1].symbol.units), 1)
 
 
+    def test_official_multipart_preview_and_dialog_reject_second_split(self):
+        symbol = make_symbol()
+        preview = LibraryPreview('MULTI', (VectorPreview(b'<svg/>', 'A'), VectorPreview(b'<svg/>', 'B')),
+                                 VectorPreview(), split_applied=False)
+        self.assertTrue(preview.official_multipart)
+        split_preview = LibraryPreview('MULTI', (VectorPreview(b'<svg/>', 'A'), VectorPreview(b'<svg/>', 'B')),
+                                       VectorPreview(), split_applied=True)
+        self.assertFalse(split_preview.official_multipart)
+        second = SymbolUnit(2, symbol.units[0].items)
+        multi = Symbol(name='MULTI', reference='U?', units=(symbol.units[0], second))
+        dialog = SymbolSplitDialog('C1', symbol=multi)
+        self.addCleanup(dialog.deleteLater)
+        self.assertFalse(dialog.units_list.isEnabled())
+        self.assertFalse(dialog.pins_table.isEnabled())
+        self.assertFalse(dialog.save_button.isEnabled())
+        self.assertTrue(all(not button.isEnabled() for button in dialog.unit_buttons + dialog.pin_buttons))
+        self.assertIn('2 个符号单元', dialog.hint.text())
+
     def test_dialog_edit_reorder_merge_split_and_save(self):
         app = QApplication.instance() or QApplication([])
         component = make_component()
@@ -141,6 +169,9 @@ class SymbolSplitTests(unittest.TestCase):
                 patch('lcsc3d.eda.symbol_split.data_directory', return_value=Path(folder)):
             dialog = SymbolSplitDialog('C1', symbol=component.symbol)
             self.addCleanup(dialog.deleteLater)
+            self.assertIsNone(dialog._page_host)
+            self.assertTrue(dialog.isWindow())
+            self.assertTrue(bool(dialog.windowFlags() & Qt.Dialog))
             self.assertEqual([group['name'] for group in dialog.groups], ['PA', 'PB', '时钟', '电源', '系统'])
             dialog.units_list.setCurrentRow(0)
             dialog.move_unit(1)

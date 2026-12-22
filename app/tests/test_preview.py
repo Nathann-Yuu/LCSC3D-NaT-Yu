@@ -1319,9 +1319,10 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
         cell = self.window.table.visualItemRect(self.window.table.item(1, main.PART_COLUMN))
         QTest.mouseClick(self.window.table.viewport(), Qt.LeftButton, pos=cell.center())
         self.assertEqual(self.window.current_preview, 'C20197')
+        self.assertEqual(self.window.checked_rows(), [1])
         self.assertEqual(self.window.selection_summary.text(), '已勾选 1 / 2')
         self.window.invert_selection_button.click()
-        self.assertEqual(self.window.checked_rows(), [1])
+        self.assertEqual(self.window.checked_rows(), [0])
         self.window.select_all_button.click()
         self.assertEqual(self.window.checked_rows(), [0, 1])
         self.window.invert_selection_button.click()
@@ -1355,6 +1356,10 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
         click(0, main.PART_COLUMN)
         click(1, main.PART_COLUMN, Qt.ShiftModifier)
         self.assertEqual(self.window.checked_rows(), [0, 1])
+        click(0, main.PART_COLUMN)
+        self.assertEqual(self.window.checked_rows(), [0])
+        click(1, main.PART_COLUMN)
+        self.assertEqual(self.window.checked_rows(), [1])
 
     def test_adding_to_queue_preserves_checks_by_part_and_checks_new_parts(self):
         self.window.table.item(1, main.DOWNLOAD_COLUMN).setCheckState(Qt.Unchecked)

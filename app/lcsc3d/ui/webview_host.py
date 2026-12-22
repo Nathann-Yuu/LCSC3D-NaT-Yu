@@ -15,6 +15,7 @@ from pathlib import Path
 import subprocess
 import sys
 import threading
+import time
 import weakref
 from types import SimpleNamespace
 
@@ -33,6 +34,8 @@ HOST_FILES = (HOST_EXECUTABLE, 'Microsoft.Web.WebView2.Core.dll',
               'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll')
 _LEVELS = {'debug': 0, 'log': 0, 'info': 1, 'warn': 1, 'error': 2}
 _LIVE_HOSTS = weakref.WeakSet()
+_HOST_PROCESSES = set()
+_HOST_PROCESSES_LOCK = threading.Lock()
 
 
 def host_directory() -> Path:
@@ -517,6 +520,8 @@ class WebViewWidget(QWidget):
         self._detach_host_window(process)
         if process is None:
             return
+        with _HOST_PROCESSES_LOCK:
+            _HOST_PROCESSES.add(process)
         try:
             if process.stdin is not None:
                 try:
@@ -553,6 +558,9 @@ class WebViewWidget(QWidget):
                         pass
         except OSError:
             pass
+        finally:
+            with _HOST_PROCESSES_LOCK:
+                _HOST_PROCESSES.discard(process)
         for stream in (process.stdin, process.stdout, process.stderr):
             try:
                 if stream is not None:
@@ -572,12 +580,35 @@ class WebViewWidget(QWidget):
             self._capture_waiter.quit()
 
 
+def _wait_for_host_processes(timeout=2.5):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with _HOST_PROCESSES_LOCK:
+            active = [process for process in _HOST_PROCESSES if process.poll() is None]
+        if not active:
+            return
+        time.sleep(0.05)
+    with _HOST_PROCESSES_LOCK:
+        remaining = list(_HOST_PROCESSES)
+    for process in remaining:
+        if process.poll() is None:
+            try:
+                process.kill()
+            except OSError:
+                pass
+        with _HOST_PROCESSES_LOCK:
+            _HOST_PROCESSES.discard(process)
+
+
 def _shutdown_all():
     for view in list(_LIVE_HOSTS):
         try:
             view.shutdown()
         except RuntimeError:
             pass
+    # PyInstaller's bootloader removes the extracted _MEI directory as soon as
+    # Python returns. Wait for helper processes living inside it to exit first.
+    _wait_for_host_processes()
 
 
 atexit.register(_shutdown_all)

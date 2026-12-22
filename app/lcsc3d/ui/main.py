@@ -13,7 +13,7 @@ from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal, QEvent
+from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal, QEvent, QItemSelectionModel
 from PySide6.QtGui import QColor, QCursor, QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QMenu, QProgressBar, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget, QAbstractItemView)
 from lcsc3d.ui.localized_widgets import (QCheckBox, QComboBox, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QTableWidgetItem)
@@ -295,7 +295,8 @@ class LibraryPreviewWorker(QThread):
                         preview = LibraryPreview(preview.title,
                                                  tuple(VectorPreview(svg, name or preview.title, count)
                                                        for name, count, svg in units),
-                                                 preview.footprint, preview.source_url)
+                                                 preview.footprint, preview.source_url,
+                                                 split_applied=True)
                         log_event('INFO', 'preview.symbol_split_applied', units=len(units))
                 except Cancelled:
                     raise
@@ -538,6 +539,8 @@ class MainWindow(FramelessMainWindow):
         self.pdf_pending = None
         self.pdf_revision = 0
         self.symbol_unit_part = ''
+        self.symbol_split_multipart = False
+        self.symbol_split_dialog = None
         self.web = None
         self.web_profile = WebViewProfile(self)
         self.web_profile.setHttpCacheMaximumSize(8 * 1024 * 1024)
@@ -762,7 +765,7 @@ class MainWindow(FramelessMainWindow):
         target_row = row_layout(8)
         target_row.addWidget(self.export_target_box, 0, Qt.AlignVCenter)
         target_row.addSpacing(8)
-        self.split_symbol_box = option_toggle(ui_text('拆分单符号为多部件'))
+        self.split_symbol_box = option_toggle(ui_text('符号拆分'))
         target_row.addWidget(self.split_symbol_box, 0, Qt.AlignVCenter)
         self.split_symbol_edit_button = QPushButton(ui_text('编辑分组…'))
         self.split_symbol_edit_button.setObjectName('compactButton')
@@ -1056,7 +1059,7 @@ class MainWindow(FramelessMainWindow):
             if header_item is not None:
                 header_item.setTextAlignment(Qt.AlignCenter)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setShowGrid(False)
         self.table.setWordWrap(False)
@@ -1080,6 +1083,7 @@ class MainWindow(FramelessMainWindow):
         self.table.setColumnWidth(RESULT_COLUMN, 100)
         self.table.currentCellChanged.connect(self.selection_changed)
         self.table.itemChanged.connect(self.download_selection_changed)
+        self.table.checks_changed.connect(self.download_selection_changed)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.download_context_menu)
         list_layout.addWidget(self.table, 1)
@@ -1707,6 +1711,7 @@ class MainWindow(FramelessMainWindow):
                 self.table.setItem(row, RESULT_COLUMN, result_item)
         finally:
             self.table.blockSignals(False)
+        self.table.sync_selection_from_checks()
         self.ids.extend(parts)
         self.info_rows = {part: row for row, part in enumerate(self.ids)}
 
@@ -1744,7 +1749,7 @@ class MainWindow(FramelessMainWindow):
             self.run_status.setText(ui_message('已添加 {0} 个器件，跳过 {1} 个已有器件；列表共 {2} 个。',
                                                len(new_parts), skipped, len(self.ids)))
         if was_empty or self.table.currentRow() < 0:
-            self.table.selectRow(0)
+            self.table.setCurrentCell(0, PART_COLUMN, QItemSelectionModel.NoUpdate)
         self.request_component_info()
         return True
 
@@ -1871,7 +1876,7 @@ class MainWindow(FramelessMainWindow):
             self.info_revision += 1
             self.request_component_info()
             if self.table.currentRow() < 0:
-                self.table.selectRow(0)
+                self.table.setCurrentCell(0, PART_COLUMN, QItemSelectionModel.NoUpdate)
         added = sum(item['part'] not in existing for item in items)
         status(ui_message('元件导入完成：新增 {0} 个，跳过 {1} 个已有元件；下载列表共 {2} 个。', added, len(items) - added, len(self.ids)), success=True)
         return added
@@ -2021,7 +2026,9 @@ class MainWindow(FramelessMainWindow):
             self.table.clearSelection()
             self.table.setCurrentCell(-1, -1)
             if self.ids:
-                self.table.selectRow(self.ids.index(selected) if selected in self.ids else min(max(old_row, 0), len(self.ids) - 1))
+                target = self.ids.index(selected) if selected in self.ids else min(max(old_row, 0), len(self.ids) - 1)
+                self.table.setCurrentCell(target, PART_COLUMN, QItemSelectionModel.NoUpdate)
+            self.table.sync_selection_from_checks()
         finally:
             self.table.blockSignals(False)
         extra = [part for part in pending if part not in removed and part not in self.ids]
@@ -2084,6 +2091,9 @@ class MainWindow(FramelessMainWindow):
         self.symbol_unit_box.hide()
         self.symbol_unit_box.clear()
         self.symbol_unit_part = ''
+        if self.symbol_split_multipart:
+            self.symbol_split_multipart = False
+            self.update_merge_controls()
         self.reload_button.setEnabled(False)
         self.fit_button.setEnabled(False)
         self.store_button.setEnabled(False)
@@ -2106,6 +2116,7 @@ class MainWindow(FramelessMainWindow):
                 item.setCheckState(Qt.Unchecked if invert and item.checkState() == Qt.Checked else Qt.Checked)
         finally:
             self.table.blockSignals(False)
+        self.table.sync_selection_from_checks()
         self.download_selection_changed()
 
     @traced('settings.choose_export_folder')
@@ -2146,6 +2157,7 @@ class MainWindow(FramelessMainWindow):
                 item.setFlags(item.flags() & ~Qt.ItemIsEnabled if running else item.flags() | Qt.ItemIsEnabled)
         finally:
             self.table.blockSignals(False)
+        self.table.sync_selection_from_checks()
         self.download_selection_changed()
 
     def library_mode(self, target=None):
@@ -2230,8 +2242,13 @@ class MainWindow(FramelessMainWindow):
         self.model_options.setVisible(model_visible)
         self.model_options_label.setVisible(model_visible)
         logo_eligible = self.step_box.isChecked() or (model_visible and self.bind_3d_box.isChecked())
-        self.split_symbol_box.setEnabled(not self.batch_running)
-        self.split_symbol_edit_button.setEnabled(not self.batch_running)
+        split_locked = bool(getattr(self, 'symbol_split_multipart', False))
+        split_enabled = not self.batch_running and not split_locked
+        self.split_symbol_box.setEnabled(split_enabled)
+        self.split_symbol_edit_button.setEnabled(split_enabled)
+        split_tip = ui_text('官方已提供多单元符号，无需拆分；导出时直接使用官方多部件结构。') if split_locked else ''
+        self.split_symbol_box.setToolTip(split_tip)
+        self.split_symbol_edit_button.setToolTip(split_tip)
         self.strip_logo_box.setEnabled(not self.batch_running and logo_eligible)
         if not logo_eligible and self.strip_logo_box.isChecked():
             self.strip_logo_box.setChecked(False)
@@ -2449,6 +2466,11 @@ class MainWindow(FramelessMainWindow):
         part = self.current_preview or self.selected_part()
         if not part:
             notify(self, ui_text('编辑符号分组'), ui_text('请先载入并预览一个器件'), severity='warning')
+            return
+        if getattr(self, 'symbol_split_multipart', False):
+            notify(self, ui_text('符号拆分'),
+                   ui_text('官方已提供多单元符号，无需拆分；导出时直接使用官方多部件结构。'),
+                   severity='warning')
             return
         log_event('INFO', 'symbol_split.dialog_opened', part=safe_part(part))
         dialog = SymbolSplitDialog(part, self)
@@ -3170,6 +3192,10 @@ class MainWindow(FramelessMainWindow):
                 self.start_library_preview(pending)
 
     def display_library_preview(self, part, preview):
+        multipart = bool(getattr(preview, 'official_multipart', False))
+        if multipart != self.symbol_split_multipart:
+            self.symbol_split_multipart = multipart
+            self.update_merge_controls()
         if self.preview_mode == 'symbol':
             if self.symbol_unit_part != part or self.symbol_unit_box.count() != len(preview.symbols):
                 self.symbol_unit_box.blockSignals(True)

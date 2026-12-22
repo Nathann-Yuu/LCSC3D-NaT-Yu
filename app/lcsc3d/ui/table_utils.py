@@ -206,48 +206,139 @@ class CheckSelectionTable(FlexibleTable):
 
 
 class DownloadTable(QTableWidget):
-    """Download list: check cell toggles independently; Ctrl / Shift on other cells checks a range."""
+    """Download queue table using the same row-selection rules as store tables."""
+    checks_changed = Signal()
 
     def __init__(self, *args, check_column=0, **kwargs):
         super().__init__(*args, **kwargs)
         self.check_column = check_column
+        self._updating_checks = False
+        self.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.itemChanged.connect(self._item_check_changed)
+        self.selectionModel().selectionChanged.connect(self._selection_changed)
 
-    def _set_check(self, row, state):
-        item = self.item(row, self.check_column)
-        if item is not None and item.flags() & Qt.ItemIsUserCheckable and item.flags() & Qt.ItemIsEnabled:
-            item.setCheckState(state)
+    def check_cell(self, row):
+        return self.item(row, self.check_column) if 0 <= row < self.rowCount() else None
+
+    def is_checkable(self, row):
+        item = self.check_cell(row)
+        return item is not None and bool(item.flags() & Qt.ItemIsUserCheckable)
+
+    def is_checked(self, row):
+        item = self.check_cell(row)
+        return item is not None and item.checkState() == Qt.Checked
+
+    def _enabled(self, row):
+        item = self.check_cell(row)
+        return item is not None and bool(item.flags() & Qt.ItemIsEnabled)
+
+    def _apply_checks_from_selection(self):
+        model = self.selectionModel()
+        selected = {index.row() for index in model.selectedIndexes()} if model is not None else set()
+        self._updating_checks = True
+        blocked = self.blockSignals(True)
+        try:
+            for row in range(self.rowCount()):
+                if not self.is_checkable(row) or not self._enabled(row):
+                    continue
+                item = self.check_cell(row)
+                state = Qt.Checked if row in selected else Qt.Unchecked
+                if item.checkState() != state:
+                    item.setCheckState(state)
+        finally:
+            self.blockSignals(blocked)
+            self._updating_checks = False
+        self.checks_changed.emit()
+
+    def sync_selection_from_checks(self):
+        model = self.selectionModel()
+        if model is None:
+            return
+        selection = QItemSelection()
+        for row in range(self.rowCount()):
+            if self.is_checked(row):
+                index = self.model().index(row, self.check_column)
+                if index.isValid():
+                    selection.select(index, index)
+        blocked = model.blockSignals(True)
+        try:
+            model.select(selection, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
+        finally:
+            model.blockSignals(blocked)
+
+    def _selection_changed(self, *args):
+        if self._updating_checks:
+            return
+        self._apply_checks_from_selection()
+
+    def _item_check_changed(self, item):
+        if self._updating_checks or item.column() != self.check_column:
+            return
+        row = item.row()
+        if not self.is_checkable(row) or not self._enabled(row):
+            return
+        model = self.selectionModel()
+        if model is None:
+            return
+        index = self.model().index(row, self.check_column)
+        flags = (QItemSelectionModel.Select if item.checkState() == Qt.Checked
+                 else QItemSelectionModel.Deselect) | QItemSelectionModel.Rows
+        blocked = model.blockSignals(True)
+        try:
+            model.select(index, flags)
+        finally:
+            model.blockSignals(blocked)
+
+    def set_checked_rows(self, rows, checked):
+        rows = [row for row in rows if self.is_checkable(row)]
+        if not rows:
+            return
+        model = self.selectionModel()
+        if model is not None:
+            selection = QItemSelection()
+            for row in rows:
+                index = self.model().index(row, self.check_column)
+                if index.isValid():
+                    selection.select(index, index)
+            model.blockSignals(True)
+            try:
+                model.select(selection, (QItemSelectionModel.Select if checked
+                             else QItemSelectionModel.Deselect) | QItemSelectionModel.Rows)
+            finally:
+                model.blockSignals(False)
+        self._apply_checks_from_selection()
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
             index = self.indexAt(event.position().toPoint())
-            if index.isValid():
+            if index.isValid() and index.column() == self.check_column:
                 row = index.row()
-                if index.column() == self.check_column:
-                    item = self.item(row, self.check_column)
-                    if item is not None and item.flags() & Qt.ItemIsUserCheckable and item.flags() & Qt.ItemIsEnabled:
-                        item.setCheckState(Qt.Unchecked if item.checkState() == Qt.Checked else Qt.Checked)
-                    self.setCurrentCell(row, max(self.check_column + 1, 1))
-                    event.accept()
-                    return
-                modifiers = event.modifiers()
-                if modifiers & (Qt.ControlModifier | Qt.ShiftModifier):
-                    if modifiers & Qt.ShiftModifier:
-                        anchor = self.currentRow()
-                        if anchor < 0:
-                            anchor = row
-                        low, high = sorted((anchor, row))
-                        targets, desired = range(low, high + 1), Qt.Checked
-                    else:
-                        item = self.item(row, self.check_column)
-                        targets = (row,)
-                        desired = Qt.Unchecked if item is not None and item.checkState() == Qt.Checked else Qt.Checked
-                    for candidate in targets:
-                        self._set_check(candidate, desired)
-                    self.setCurrentCell(row, max(self.check_column + 1, index.column()))
-                    event.accept()
-                    return
+                if not self.isRowHidden(row) and self.is_checkable(row):
+                    # Checkboxes toggle independently; other cells keep the
+                    # native ExtendedSelection behavior shared with the store.
+                    if self._enabled(row):
+                        self.set_checked_rows([row], not self.is_checked(row))
+                    self.setCurrentCell(row, max(self.check_column + 1, 1),
+                                        QItemSelectionModel.NoUpdate)
+                event.accept()
+                return
         super().mousePressEvent(event)
 
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Space and self.currentRow() >= 0:
+            row = self.currentRow()
+            if self.is_checkable(row) and self._enabled(row):
+                self.set_checked_rows([row], not self.is_checked(row))
+                event.accept()
+                return
+        if event.matches(QKeySequence.SelectAll):
+            rows = [row for row in range(self.rowCount())
+                    if self.is_checkable(row) and self._enabled(row) and not self.isRowHidden(row)]
+            self.set_checked_rows(rows, True)
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
 def native_table(headers, stretch, *, checkable=False):
     cls = CheckSelectionTable if checkable else FlexibleTable

@@ -4,9 +4,9 @@ from __future__ import annotations
 import threading
 
 from PySide6.QtCore import QItemSelectionModel, Qt, QThread, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QInputDialog,
+from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QInputDialog,
                                QListWidget, QListWidgetItem, QSplitter, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout)
+                               QTableWidgetItem, QVBoxLayout, QWidget)
 
 from lcsc3d.core.app_logging import contextual, log_event, new_context, record_error, safe_part
 from lcsc3d.core.errors import Cancelled
@@ -17,6 +17,7 @@ from lcsc3d.eda.symbol_split import (auto_groups, function_group_name, save_spli
 from lcsc3d.services.backend import NetworkApi
 from lcsc3d.ui.localized_widgets import QDialog, QLabel, QPushButton
 from lcsc3d.ui.ui_components import surface
+from lcsc3d.ui.window_chrome import WindowButton
 
 
 class SymbolLoadWorker(QThread):
@@ -43,7 +44,26 @@ class SymbolLoadWorker(QThread):
             self.loaded.emit(None, str(exc))
 
 
+class _SplitHeader(QFrame):
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.setObjectName('settingsHeader')
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self.window().windowHandle():
+            self.window().windowHandle().startSystemMove()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
 class SymbolSplitDialog(QDialog):
+    def initialize_page(self, owner):
+        # Symbol editing stays a standalone popup instead of an embedded page.
+        self._page_owner = owner
+        self._page_host = None
+        self._page_finished = False
+
     def __init__(self, part, parent=None, *, symbol=None):
         super().__init__(parent)
         self.part = str(part or '').strip().upper()
@@ -53,19 +73,44 @@ class SymbolSplitDialog(QDialog):
         self.groups = []
         self.saved = False
         self.worker = None
+        self.unit_buttons = []
+        self.pin_buttons = []
         self.setWindowTitle(ui_message('拆分符号单元 · {0}', self.part))
         self.setWindowModality(Qt.WindowModal)
-        self.resize(900, 620)
+        self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
+        self.setObjectName('symbolSplitDialog')
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.resize(920, 640)
         root = QVBoxLayout(self)
-        root.setContentsMargins(14, 12, 14, 12)
-        root.setSpacing(10)
-        heading = QLabel(ui_message('拆分符号单元 · {0}', self.part))
-        heading.setObjectName('pageTitle')
-        root.addWidget(heading)
+        root.setContentsMargins(1, 1, 1, 1)
+        root.setSpacing(0)
+        shell = QFrame()
+        shell.setObjectName('settingsSurface')
+        root.addWidget(shell)
+        outer = QVBoxLayout(shell)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        header = _SplitHeader(self)
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(22, 6, 0, 6)
+        header_layout.setSpacing(10)
+        self.header_title = QLabel(ui_message('拆分符号单元 · {0}', self.part))
+        self.header_title.setObjectName('settingsTitle')
+        header_layout.addWidget(self.header_title)
+        header_layout.addStretch(1)
+        self.close_button = WindowButton('close', '关闭', header)
+        self.close_button.clicked.connect(self.reject)
+        header_layout.addWidget(self.close_button)
+        outer.addWidget(header)
+        body = QWidget()
+        body_layout = QVBoxLayout(body)
+        body_layout.setContentsMargins(14, 10, 14, 12)
+        body_layout.setSpacing(10)
+        outer.addWidget(body, 1)
         self.hint = QLabel(ui_text('按引脚前缀 / 功能分组；可重命名、合并、拆分引脚与上移 / 下移排序，保存后导出的多部件符号使用此分组。'))
         self.hint.setObjectName('muted')
         self.hint.setWordWrap(True)
-        root.addWidget(self.hint)
+        body_layout.addWidget(self.hint)
         splitter = QSplitter(Qt.Horizontal)
         splitter.setChildrenCollapsible(False)
         splitter.setHandleWidth(8)
@@ -88,6 +133,7 @@ class SymbolSplitDialog(QDialog):
             button = QPushButton(ui_text(label))
             button.setObjectName('compactButton')
             button.clicked.connect(handler)
+            self.unit_buttons.append(button)
             unit_actions.addWidget(button, 0, Qt.AlignVCenter)
         left.addLayout(unit_actions)
         splitter.addWidget(left_card)
@@ -122,6 +168,7 @@ class SymbolSplitDialog(QDialog):
             button = QPushButton(ui_text(label))
             button.setObjectName('compactButton')
             button.clicked.connect(handler)
+            self.pin_buttons.append(button)
             pin_actions.addWidget(button, 0, Qt.AlignVCenter)
         pin_actions.addStretch(1)
         right.addLayout(pin_actions)
@@ -129,11 +176,11 @@ class SymbolSplitDialog(QDialog):
         splitter.setStretchFactor(0, 2)
         splitter.setStretchFactor(1, 5)
         splitter.setSizes([300, 560])
-        root.addWidget(splitter, 1)
+        body_layout.addWidget(splitter, 1)
         self.status = QLabel('')
         self.status.setObjectName('muted')
         self.status.setWordWrap(True)
-        root.addWidget(self.status)
+        body_layout.addWidget(self.status)
         footer = QHBoxLayout()
         footer.addStretch(1)
         self.cancel_button = QPushButton(ui_text('取消'))
@@ -145,7 +192,7 @@ class SymbolSplitDialog(QDialog):
         self.save_button.clicked.connect(self.save)
         self.save_button.setEnabled(False)
         footer.addWidget(self.save_button)
-        root.addLayout(footer)
+        body_layout.addLayout(footer)
         self._set_editing(False)
         if symbol is not None:
             self.set_symbol(symbol)
@@ -168,7 +215,8 @@ class SymbolSplitDialog(QDialog):
         self.set_symbol(symbol)
 
     def _set_editing(self, enabled):
-        for widget in (self.units_list, self.pins_table, self.save_button):
+        for widget in (self.units_list, self.pins_table, self.save_button,
+                       *self.unit_buttons, *self.pin_buttons):
             widget.setEnabled(enabled)
 
     def set_symbol(self, symbol):
