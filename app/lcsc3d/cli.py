@@ -253,7 +253,7 @@ def main():
         window.obj_box.setChecked(True)
         state = {'batch': False, 'preview': False, 'initial_3d_done': False, 'library': False, 'library_started': False,
                  'capture_pending': False, 'step': 0, 'done': False,
-                 'titles_before_download': {},
+                 'titles_before_download': {}, 'download_selection': None,
                  'second_3d_started': False, 'second_3d_done': False, 'second_3d_ready': False}
         preview_timings = {}
         preview_started = time.perf_counter()
@@ -276,8 +276,7 @@ def main():
                 'ids': window.ids, 'preview': window.preview_state,
                 'titles_before_download': state['titles_before_download'],
                 'download_selection': {
-                    'checked_ids': [window.ids[row] for row in window.checked_rows()],
-                    'unchecked_ids': [part for row, part in enumerate(window.ids) if row not in window.checked_rows()],
+                    **(state['download_selection'] or {}),
                     'selected_only': set(window.results) == set(window.batch_ids),
                 },
                 'preview_message': window.preview_status.text(),
@@ -399,6 +398,11 @@ def main():
         window.select_all_button.click()
         assert window.checked_rows() == [0, 1, 2, 3]
         window.table.item(2, DOWNLOAD_COLUMN).setCheckState(Qt.Unchecked)
+        assert window.checked_rows() == [0, 1, 3]
+        state['download_selection'] = {
+            'checked_ids': [window.ids[row] for row in window.checked_rows()],
+            'unchecked_ids': [part for row, part in enumerate(window.ids) if row not in window.checked_rows()],
+        }
 
         def start_download_check():
             if state['done']:
