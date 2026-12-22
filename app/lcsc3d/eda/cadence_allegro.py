@@ -7,6 +7,9 @@ Cadence environment. Version compatibility:
   letters, digits, underscores and hyphens only.
 * SPB 17.2+: STEP models use ``axlStepSet``.
 * Older SPB releases without ``axlStepSet`` fall back to ``step pkg map``.
+* User license hints (``allegro.ini`` and ``license_cache*.txt``) are copied
+  into the isolated HOME so headless launches pick a licensed product instead
+  of blocking on a license dialog.
 """
 from __future__ import annotations
 
@@ -24,6 +27,7 @@ import sys
 import tempfile
 import time
 
+from lcsc3d.core.app_logging import log_event
 from lcsc3d.core.errors import Cancelled, DownloadError, EdaError
 from lcsc3d.eda.eda_ir import (D, Point, Pad, Via, Graphic, check_via, check_extensions,
                                require_domain, decimal, graphic_paths)
@@ -34,6 +38,39 @@ from lcsc3d.eda.cadence_env import (CadenceInstall, cadence_process_env, select_
 _ALLEGRO_TIMEOUT = 90
 _PACKAGE_LEGACY_LIMIT = 31
 _PACKAGE_MODERN_LIMIT = 31
+
+_PREFERRED_LEGACY_16X = (
+    'Allegro_performance', 'Allegro_PCB_Design_GXL', 'PCB_design_expert',
+    'PCB_design_studio', 'Allegro_PCB_Design_XL', 'Allegro_PCB_Design_L',
+    'OrCAD_PCB_Designer', 'orcad_pcb_expert_suite', 'OrCAD_PCB_Designer_PSpice',
+    'OrCAD_PCB_Editor_Basics', 'OrCAD_PCB_Designer_Basics', 'orcad_ee_expert_suite',
+    'PCB_librarian_expert',
+)
+_PREFERRED_MODERN = (
+    'Allegro_X_Platinum_Layout', 'Allegro_X_Professional_Layout',
+    'Allegro_X_Designer_Layout_plus', 'Allegro_X_Designer_Layout',
+    'OrCAD_X_PCB_Professional_Plus', 'OrCAD_X_Professional_Layout',
+    'OrCAD_X_Standard_Layout',
+    'Allegro_Venture_PCB_Designer', 'Allegro_Enterprise_PCB_Designe', 'Allegro_performance',
+    'Allegro_PCB_Designer', 'Allegro_PCB_Performance',
+    'OrCAD_PCB_Designer', 'OrCAD_PCB_Designer_Professional', 'OrCAD_PCB_Designer_Standard',
+    'orcad_pcb_expert_suite', 'OrCAD_PCB_Designer_PSpice',
+    'OrCAD_PCB_Editor_Basics', 'PCB_design_expert', 'PCB_design_studio',
+    'Allegro_PCB_Design_GXL', 'OrCAD_PCB_Designer_Basics', 'orcad_ee_expert_suite',
+    'PCB_librarian_expert',
+)
+_FALLBACK_PROBES_LEGACY_16X = (
+    'Allegro_performance', 'Allegro_PCB_Design_GXL', 'PCB_design_expert',
+    'PCB_design_studio', 'OrCAD_PCB_Designer', 'OrCAD_PCB_Editor_Basics',
+)
+_FALLBACK_PROBES_MODERN = (
+    'Allegro_X_Designer_Layout_plus', 'Allegro_X_Designer_Layout',
+    'Allegro_X_Professional_Layout', 'Allegro_X_Platinum_Layout',
+    'OrCAD_X_PCB_Professional_Plus', 'OrCAD_X_Standard_Layout',
+    'Allegro_Venture_PCB_Designer', 'Allegro_Enterprise_PCB_Designe', 'Allegro_performance',
+    'OrCAD_PCB_Designer', 'OrCAD_PCB_Editor_Basics',
+)
+_LEGACY_TIER_FLAGS = ('-designer', '-expert', '-gxl', '-pcb')
 
 
 @dataclass(frozen=True)
@@ -893,14 +930,23 @@ def _render_batch_skill(pcb_out: Path, step_dir: Path, work_dir: Path,
     lines.append('    when(numberp(maxLen) && maxLen < 255')
     lines.append('      errset(axlDBControl(\'maxNameLength 255))')
     lines.append('    )')
-    lines.append('    padPath = axlGetVariable("PADPATH")')
-    lines.append('    when(stringp(padPath) padPath = parseString(padPath " "))')
+    lines.append('    padPath = car(errset(axlGetVariableList("PADPATH")))')
+    lines.append('    unless(listp(padPath)')
+    lines.append('      padPath = axlGetVariable("PADPATH")')
+    lines.append('      when(stringp(padPath) padPath = parseString(padPath " "))')
+    lines.append('    )')
     lines.append(f'    axlSetVariable("PADPATH" cons({_skill_path_string(pcb_out)} padPath))')
-    lines.append('    psmPath = axlGetVariable("PSMPATH")')
-    lines.append('    when(stringp(psmPath) psmPath = parseString(psmPath " "))')
+    lines.append('    psmPath = car(errset(axlGetVariableList("PSMPATH")))')
+    lines.append('    unless(listp(psmPath)')
+    lines.append('      psmPath = axlGetVariable("PSMPATH")')
+    lines.append('      when(stringp(psmPath) psmPath = parseString(psmPath " "))')
+    lines.append('    )')
     lines.append(f'    axlSetVariable("PSMPATH" cons({_skill_path_string(pcb_out)} psmPath))')
-    lines.append('    stepPath = axlGetVariable("STEPPATH")')
-    lines.append('    when(stringp(stepPath) stepPath = parseString(stepPath " "))')
+    lines.append('    stepPath = car(errset(axlGetVariableList("STEPPATH")))')
+    lines.append('    unless(listp(stepPath)')
+    lines.append('      stepPath = axlGetVariable("STEPPATH")')
+    lines.append('      when(stringp(stepPath) stepPath = parseString(stepPath " "))')
+    lines.append('    )')
     lines.append(f'    axlSetVariable("STEPPATH" cons({_skill_path_string(step_dir)} stepPath))')
     lines.append('  )')
     lines.append(')')
@@ -911,7 +957,7 @@ def _render_batch_skill(pcb_out: Path, step_dir: Path, work_dir: Path,
     lines.append('    unless(r')
     lines.append('      r = errset(axlCompileSymbol(?symbol symName ?type symType ?silent t))')
     lines.append('    )')
-    lines.append('    r')
+    lines.append('    when(r car(r))')
     lines.append('  )')
     lines.append(')')
     lines.append('')
@@ -921,8 +967,13 @@ def _render_batch_skill(pcb_out: Path, step_dir: Path, work_dir: Path,
     lines.append('    unless(r')
     lines.append('      r = errset(axlSaveDesign(?design designPath ?noConfirm t))')
     lines.append('    )')
-    lines.append('    r')
+    lines.append('    when(r car(r))')
     lines.append('  )')
+    lines.append(')')
+    lines.append('')
+    lines.append('procedure( _lcsc3dExit()')
+    lines.append('  when(isCallable(\'axlKillDesign) errset(axlKillDesign()))')
+    lines.append('  t')
     lines.append(')')
     lines.append('')
     lines.append('procedure( _lcsc3dSetupMm(halfW halfH)')
@@ -1005,6 +1056,7 @@ def _render_runner_scr(pcb_out: Path, work_dir: Path, skill_path: Path,
             lines.append('FORM pkgmap3d done')
             lines.append('setwindow pcb')
             lines.append(f'skill lcsc3dFinishPkg_{package.index}()')
+    lines.append('skill errset(_lcsc3dExit())')
     lines.append('exit')
     return '\n'.join(lines) + '\n'
 
@@ -1172,23 +1224,64 @@ def _should_retry(output_code, stdout: str, stderr: str) -> bool:
     return True
 
 
+def _terminate_process_tree(process) -> None:
+    if os.name == 'nt':
+        try:
+            subprocess.run(
+                ['taskkill', '/PID', str(process.pid), '/T', '/F'],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=15,
+                creationflags=subprocess_flags(), check=False)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    else:
+        try:
+            process.terminate()
+        except OSError:
+            pass
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        try:
+            process.kill()
+        except OSError:
+            pass
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
+
 def _run_allegro_attempt(allegro_exe: Path, args_prefix: list[str], work_dir: Path,
                          jrl_path: Path, runner_path: Path, env: dict[str, str], timeout: int):
     command = [str(allegro_exe)] + args_prefix + ['-j', str(jrl_path), '-s', str(runner_path)]
+    stdout_path = jrl_path.with_name('allegro_stdout.log')
+    stderr_path = jrl_path.with_name('allegro_stderr.log')
     try:
-        result = subprocess.run(
-            command, cwd=str(work_dir), env=env, stdin=subprocess.DEVNULL,
-            capture_output=True, text=True, encoding='utf-8', errors='replace',
-            timeout=timeout, creationflags=subprocess_flags(), check=False)
-        return result.returncode, result.stdout or '', result.stderr or '', False
-    except subprocess.TimeoutExpired as exc:
-        def decode(value):
-            if value is None:
-                return ''
-            return value.decode('utf-8', errors='replace') if isinstance(value, bytes) else str(value)
-        return None, decode(exc.stdout), decode(exc.stderr), True
+        with stdout_path.open('wb') as out_stream, stderr_path.open('wb') as err_stream:
+            process = subprocess.Popen(
+                command, cwd=str(work_dir), env=env, stdin=subprocess.DEVNULL,
+                stdout=out_stream, stderr=err_stream, creationflags=subprocess_flags())
     except OSError as exc:
         return None, '', str(exc), False
+    deadline = time.monotonic() + max(1, int(timeout))
+    timed_out = False
+    while process.poll() is None:
+        if time.monotonic() >= deadline:
+            timed_out = True
+            _terminate_process_tree(process)
+            break
+        time.sleep(0.1)
+    if process.poll() is None:
+        _terminate_process_tree(process)
+
+    def read_log(path: Path) -> str:
+        try:
+            return path.read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            return ''
+
+    return process.returncode, read_log(stdout_path), read_log(stderr_path), timed_out
 
 
 _REGISTRY_CADENCE_KEY = r'Software\Cadence Design Systems'
@@ -1309,30 +1402,231 @@ def _restore_registry_tree(snapshot) -> None:
         pass
 
 
-def _launch_plan(install: CadenceInstall) -> list[tuple[str, list[str]]]:
-    legacy = bool(install.legacy_166)
-    if legacy:
-        products = ['Allegro_performance', 'OrCAD_PCB_Designer', 'Allegro_PCB_Design_GXL']
-        flags: list[list[str]] = []
-        for product in products:
-            flags.append(['-safe', '-product', product, '-nographic'])
-        flags.append(['-safe', '-nographic'])
-        flags.append(['-nographic'])
-    else:
-        products = ['Allegro_Venture_PCB_Designer', 'OrCAD_PCB_Designer', 'Allegro_performance']
-        flags = []
-        for product in products:
-            flags.append(['-safe', '-product', product, '-nographic'])
-        flags.append(['-safe', '-nographic'])
-        flags.append(['-nographic'])
-    plan = []
+def _parse_major_minor(text) -> tuple[int, int] | None:
+    match = re.search(r'(?<!\d)(\d{1,2})\.(\d+)(?!\d)', str(text or ''))
+    if not match:
+        return None
+    major, minor = int(match.group(1)), int(match.group(2))
+    if not 10 <= major <= 99:
+        return None
+    return major, minor
+
+
+def _valid_product_name(value) -> bool:
+    return bool(re.fullmatch(r'[A-Za-z][A-Za-z0-9_.-]{0,63}', str(value or '')))
+
+
+def _modern_only_product(name) -> bool:
+    lowered = str(name or '').casefold()
+    return lowered in {
+        'allegro_venture_pcb_designer', 'allegro_enterprise_pcb_designe',
+    } or lowered.startswith(('allegro_x_', 'orcad_x_'))
+
+
+def _parse_allegro_ini(text: str) -> tuple[tuple[int, int] | None, str | None]:
+    version = None
+    base_license = None
+    in_allegro = True
+    for raw in str(text or '').splitlines():
+        line = raw.strip()
+        if not line or line.startswith(('#', ';')):
+            continue
+        if line.startswith('[') and line.endswith(']'):
+            in_allegro = line[1:-1].strip().casefold() == 'allegro'
+            continue
+        if not in_allegro or '=' not in line:
+            continue
+        key, value = (part.strip() for part in line.split('=', 1))
+        if key.casefold() == 'version' and version is None:
+            version = _parse_major_minor(value)
+        elif key.casefold() == 'base_license' and base_license is None and _valid_product_name(value):
+            base_license = value
+    return version, base_license
+
+
+def _parse_license_cache_entries(text: str, legacy: bool) -> tuple[list[str], list[str]]:
+    preferred = _PREFERRED_LEGACY_16X if legacy else _PREFERRED_MODERN
+    available: list[str] = []
+    denied: list[str] = []
+    for raw in str(text or '').splitlines():
+        line = raw.strip()
+        if not line or line.startswith('#'):
+            continue
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        product, flag = parts[0], parts[1].casefold()
+        if flag == 'yes':
+            available.append(product)
+        elif flag == 'no':
+            denied.append(product)
+    ordered = []
     seen = set()
-    for item in flags:
-        key = tuple(item)
-        if key not in seen:
-            seen.add(key)
-            label = ' '.join(item)
-            plan.append((label, item))
+    for preference in preferred:
+        found = next((item for item in available if item.casefold() == preference.casefold()), None)
+        if found and found.casefold() not in seen:
+            seen.add(found.casefold())
+            ordered.append(found)
+    return ordered, denied
+
+
+def _candidate_pcbenv_dirs(install: CadenceInstall, base_env=None) -> list[Path]:
+    env = os.environ if base_env is None else base_env
+    homes: list[Path] = []
+    for key in ('HOME', 'CDSHOME'):
+        value = env.get(key)
+        if value:
+            homes.append(Path(value))
+    root = Path(install.root)
+    if root.parent != root:
+        homes.append(root.parent / 'SPB_Data')
+    if root.anchor:
+        homes.append(Path(root.anchor) / 'SPB_Data')
+    for key in ('USERPROFILE', 'APPDATA', 'LOCALAPPDATA'):
+        value = env.get(key)
+        if value:
+            base = Path(value)
+            homes.append(base)
+            homes.append(base / 'SPB_Data')
+    if env.get('HOMEDRIVE') and env.get('HOMEPATH'):
+        homes.append(Path(str(env['HOMEDRIVE']) + str(env['HOMEPATH'])))
+    dirs: list[Path] = []
+    seen = set()
+    explicit = env.get('ALLEGRO_PCBENV')
+    if explicit:
+        candidate = Path(explicit)
+        if candidate.is_dir():
+            seen.add(os.path.normcase(str(candidate)))
+            dirs.append(candidate)
+    for home in homes:
+        source = home / 'pcbenv'
+        key = os.path.normcase(str(source))
+        if key in seen or not source.is_dir():
+            continue
+        seen.add(key)
+        dirs.append(source)
+    return dirs
+
+
+def _discover_license_hints(pcbenv_dirs: list[Path], install: CadenceInstall):
+    legacy = bool(install.legacy_166)
+    target_version = _parse_major_minor(install.version)
+    matching_ini: Path | None = None
+    ordered_products: list[str] = []
+    seen_products: set[str] = set()
+    version_denied: set[str] = set()
+    caches = []
+    for source in pcbenv_dirs:
+        ini_path = source / 'allegro.ini'
+        if ini_path.is_file():
+            try:
+                parsed_version, base_license = _parse_allegro_ini(
+                    ini_path.read_text(encoding='utf-8', errors='replace'))
+            except OSError:
+                parsed_version, base_license = None, None
+            else:
+                version_ok = not (target_version and parsed_version and target_version != parsed_version)
+                product_ok = not (legacy and parsed_version is None and _modern_only_product(base_license))
+                if version_ok and product_ok:
+                    if matching_ini is None:
+                        matching_ini = ini_path
+                    if base_license:
+                        key = base_license.casefold()
+                        if key not in seen_products:
+                            seen_products.add(key)
+                            ordered_products.append(base_license)
+        try:
+            entries = list(source.iterdir())
+        except OSError:
+            entries = []
+        for path in entries:
+            if not path.is_file():
+                continue
+            lower = path.name.casefold()
+            if lower.startswith('license_cache') and lower.endswith('.txt'):
+                cache_version = _parse_major_minor(lower)
+                caches.append({
+                    'name': path.name,
+                    'path': path,
+                    'version_matches': target_version is not None and cache_version == target_version,
+                    'version_untagged': cache_version is None,
+                    'is_allegro': lower.startswith('license_cache_allegro'),
+                })
+    caches.sort(key=lambda item: (
+        not item['version_matches'], not item['is_allegro'],
+        not item['version_untagged'], item['name'].casefold()))
+    matching_cache_files: list[tuple[str, Path]] = []
+    seen_cache_names: set[str] = set()
+    for cache in caches:
+        if (target_version is None or cache['version_matches'] or cache['version_untagged']) \
+                and cache['name'].casefold() not in seen_cache_names:
+            seen_cache_names.add(cache['name'].casefold())
+            matching_cache_files.append((cache['name'], cache['path']))
+        try:
+            text = cache['path'].read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            continue
+        yes_products, no_products = _parse_license_cache_entries(text, legacy)
+        if cache['version_matches'] and cache['is_allegro']:
+            version_denied.update(item.casefold() for item in no_products)
+        for product in yes_products:
+            if not cache['version_matches'] and (
+                    product.casefold() in version_denied
+                    or (legacy and _modern_only_product(product))):
+                continue
+            key = product.casefold()
+            if key not in seen_products:
+                seen_products.add(key)
+                ordered_products.append(product)
+    return matching_ini, matching_cache_files, ordered_products, version_denied
+
+
+def _append_launch_spec(plan: list[tuple[str, list[str]]], seen: set[tuple[str, ...]],
+                        *, safe: bool, product: str | None = None, flag: str | None = None):
+    args = []
+    if safe:
+        args.append('-safe')
+    if product:
+        args.extend(('-product', product))
+    elif flag:
+        args.append(flag)
+    args.append('-nographic')
+    key = tuple(args)
+    if key in seen:
+        return
+    seen.add(key)
+    plan.append((' '.join(args) or 'default', args))
+
+
+def _seed_isolated_pcbenv_and_plan(isolated_pcbenv: Path, pcbenv_dirs: list[Path],
+                                   install: CadenceInstall) -> list[tuple[str, list[str]]]:
+    legacy = bool(install.legacy_166)
+    matching_ini, cache_files, ordered_products, version_denied = _discover_license_hints(
+        pcbenv_dirs, install)
+    if matching_ini is not None:
+        try:
+            shutil.copyfile(matching_ini, isolated_pcbenv / 'allegro.ini')
+        except OSError:
+            pass
+    for name, path in cache_files:
+        try:
+            shutil.copyfile(path, isolated_pcbenv / name)
+        except OSError:
+            pass
+    plan: list[tuple[str, list[str]]] = []
+    seen: set[tuple[str, ...]] = set()
+    for product in ordered_products:
+        _append_launch_spec(plan, seen, safe=True, product=product)
+    probes = _FALLBACK_PROBES_LEGACY_16X if legacy else _FALLBACK_PROBES_MODERN
+    for product in probes:
+        if product.casefold() not in version_denied:
+            _append_launch_spec(plan, seen, safe=True, product=product)
+    if legacy:
+        for flag in _LEGACY_TIER_FLAGS:
+            _append_launch_spec(plan, seen, safe=True, flag=flag)
+    if ordered_products:
+        _append_launch_spec(plan, seen, safe=False, product=ordered_products[0])
+    _append_launch_spec(plan, seen, safe=False)
     return plan
 
 
@@ -1521,8 +1815,20 @@ def build_allegro_library(components, target_dir, *, install=None, bind_3d=False
     except OSError as exc:
         return AllegroBuildResult(False, (), per_part, tuple(warnings),
                                   '无法创建隔离的 Allegro HOME 目录：' + str(exc))
+    base_pcbenv_dirs = _candidate_pcbenv_dirs(install, os.environ)
+    plan = _seed_isolated_pcbenv_and_plan(isolated_pcbenv, base_pcbenv_dirs, install)
     env = cadence_process_env(install, home=isolated_home, temp_dir=script_dir)
-    plan = _launch_plan(install)
+    env['ALLEGRO_PCBENV'] = str(isolated_pcbenv)
+    env['PADPATH'] = str(staging_pcb)
+    env['PSMPATH'] = str(staging_pcb)
+    env['STEPPATH'] = str(staging_step)
+    log_event('INFO', 'export.cadence_allegro_prepare',
+              pcbenv_sources=len(base_pcbenv_dirs),
+              ini_seeded=(isolated_pcbenv / 'allegro.ini').is_file(),
+              caches_seeded=len(list(isolated_pcbenv.glob('license_cache*.txt'))),
+              candidates=len(plan),
+              products=[args[args.index('-product') + 1] for _, args in plan
+                        if '-product' in args][:8])
     tried: list[str] = []
     output_code = None
     stdout = stderr = ''
@@ -1530,14 +1836,31 @@ def build_allegro_library(components, target_dir, *, install=None, bind_3d=False
     registry_snapshot = _capture_registry_tree()
     try:
         for label, args_prefix in plan:
-            tried.append(label)
-            try:
-                jrl_path.unlink()
-            except OSError:
-                pass
-            output_code, stdout, stderr, timed_out = _run_allegro_attempt(
-                Path(install.allegro_exe), args_prefix, staging_pcb, jrl_path, runner_path,
-                env, _ALLEGRO_TIMEOUT)
+            pending: list[tuple[str, list[str]]] = [(label, list(args_prefix))]
+            while pending:
+                current_label, current_args = pending.pop(0)
+                if current_label in tried:
+                    continue
+                tried.append(current_label)
+                try:
+                    jrl_path.unlink()
+                except OSError:
+                    pass
+                output_code, stdout, stderr, timed_out = _run_allegro_attempt(
+                    Path(install.allegro_exe), current_args, staging_pcb, jrl_path, runner_path,
+                    env, _ALLEGRO_TIMEOUT)
+                if timed_out:
+                    break
+                if '-safe' in current_args:
+                    combined = (stdout + '\n' + stderr).casefold()
+                    if '-safe' in combined and any(
+                            token in combined for token in ('unknown', 'invalid', 'illegal', 'unrecognized')):
+                        no_safe = [item for item in current_args if item != '-safe']
+                        retry_label = ' '.join(no_safe) or 'default'
+                        if retry_label not in tried:
+                            pending.insert(0, (retry_label, no_safe))
+                            continue
+                break
             if timed_out:
                 break
             if not _should_retry(output_code, stdout, stderr):
@@ -1602,6 +1925,13 @@ def build_allegro_library(components, target_dir, *, install=None, bind_3d=False
     if not any_created:
         note = _allegro_failure_message(output_code, stdout, stderr, jrl_errors, tried,
                                         timed_out, _ALLEGRO_TIMEOUT)
+        for value in per_part.values():
+            if value.get('status') == 'failed':
+                value['warning'] = note
+        log_event('WARNING', 'export.cadence_allegro_launch_failed',
+                  exit_code=output_code, timed_out=bool(timed_out), attempts=len(tried),
+                  jrl_error=bool(jrl_errors), receipt_entries=len(receipt_map),
+                  stdout_chars=len(stdout), stderr_chars=len(stderr))
         warnings.append('已保留构建脚本与运行日志供排查：' + str(script_dir))
         error = note + '；' + ('；'.join(failed_parts) if failed_parts else '') if failed_parts else note
         return AllegroBuildResult(False, (), per_part, tuple(warnings), error)

@@ -789,6 +789,140 @@ class AllegroPlanningTests(unittest.TestCase):
             self.assertEqual(result.per_part['C9']['status'], 'failed')
             self.assertIn('C9', result.error)
 
+    def test_license_cache_and_allegro_ini_seed_isolated_pcbenv(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            source = base / 'SPB_Data' / 'pcbenv'
+            isolated = base / 'isolated_home' / 'pcbenv'
+            source.mkdir(parents=True)
+            isolated.mkdir(parents=True)
+            (source / 'allegro.ini').write_text(
+                '[allegro]\nversion=24.1\nbase_license=OrCAD_PCB_Designer\n', encoding='utf-8')
+            (source / 'license_cache_allegro_24.1-2023.txt').write_text(
+                'OrCAD_PCB_Editor_Basics YES\nOrCAD_PCB_Designer YES\n'
+                'Allegro_Venture_PCB_Designer NO\nAllegro_performance NO\n', encoding='utf-8')
+            (source / 'license_cache_allegro_17.2-2016.txt').write_text(
+                'Allegro_Venture_PCB_Designer YES\n', encoding='utf-8')
+            install = CadenceInstall(root=base / 'Cadence' / 'SPB_24.1', version='24.1')
+            plan = cadence_allegro._seed_isolated_pcbenv_and_plan(isolated, [source], install)
+            self.assertTrue((isolated / 'allegro.ini').is_file())
+            self.assertTrue((isolated / 'license_cache_allegro_24.1-2023.txt').is_file())
+            self.assertFalse((isolated / 'license_cache_allegro_17.2-2016.txt').exists())
+            self.assertEqual(plan[0][1], ['-safe', '-product', 'OrCAD_PCB_Designer', '-nographic'])
+            safe_products = [args[2] for _, args in plan if '-safe' in args and '-product' in args]
+            self.assertEqual(safe_products[:2], ['OrCAD_PCB_Designer', 'OrCAD_PCB_Editor_Basics'])
+            self.assertNotIn('Allegro_Venture_PCB_Designer', safe_products)
+            self.assertNotIn('Allegro_performance', safe_products)
+            self.assertTrue(any('-safe' not in args for _, args in plan))
+
+    def test_roaming_spb_data_and_allegro_x_license_cache_are_detected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            appdata = base / 'AppData' / 'Roaming'
+            pcbenv = appdata / 'SPB_Data' / 'pcbenv'
+            isolated = base / 'isolated_home' / 'pcbenv'
+            pcbenv.mkdir(parents=True)
+            isolated.mkdir(parents=True)
+            (pcbenv / 'license_cache_allegro_24.1-2024.txt').write_text(
+                'Allegro_X_Designer_Layout YES\nAllegro_X_Designer_Layout_plus YES\n'
+                'OrCAD_X_PCB_Professional_Plus YES\nAllegro_performance YES\n', encoding='utf-8')
+            install = CadenceInstall(root=base / 'Cadence' / 'SPB_24.1', version='24.1')
+            dirs = cadence_allegro._candidate_pcbenv_dirs(install, {'APPDATA': str(appdata)})
+            self.assertIn(pcbenv, dirs)
+            plan = cadence_allegro._seed_isolated_pcbenv_and_plan(isolated, dirs, install)
+            self.assertTrue((isolated / 'license_cache_allegro_24.1-2024.txt').is_file())
+            self.assertEqual(plan[0][1], ['-safe', '-product', 'Allegro_X_Designer_Layout_plus', '-nographic'])
+            products = [args[args.index('-product') + 1] for _, args in plan if '-product' in args]
+            self.assertIn('Allegro_X_Designer_Layout', products)
+            self.assertIn('OrCAD_X_PCB_Professional_Plus', products)
+
+    def test_legacy_license_plan_skips_foreign_and_denied_products(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            source = base / 'SPB_Data' / 'pcbenv'
+            isolated = base / 'isolated_home' / 'pcbenv'
+            source.mkdir(parents=True)
+            isolated.mkdir(parents=True)
+            (source / 'allegro.ini').write_text(
+                '[allegro]\nversion=17.2\nbase_license=Allegro_Venture_PCB_Designer\n', encoding='utf-8')
+            (source / 'license_cache_allegro_17.2-2016.txt').write_text(
+                'Allegro_Venture_PCB_Designer YES\nAllegro_performance YES\n', encoding='utf-8')
+            (source / 'license_cache_allegro_16.6-2015.txt').write_text(
+                'Allegro_performance NO\nPCB_design_studio YES\nOrCAD_PCB_Designer YES\n'
+                'Allegro_Viewer_Plus YES\n', encoding='utf-8')
+            install = CadenceInstall(root=base / 'Cadence' / 'SPB_16.6', version='16.6', legacy_166=True)
+            plan = cadence_allegro._seed_isolated_pcbenv_and_plan(isolated, [source], install)
+            self.assertFalse((isolated / 'allegro.ini').exists())
+            self.assertFalse((isolated / 'license_cache_allegro_17.2-2016.txt').exists())
+            self.assertTrue((isolated / 'license_cache_allegro_16.6-2015.txt').is_file())
+            products = [args[args.index('-product') + 1] for _, args in plan if '-product' in args]
+            self.assertEqual(products[:2], ['PCB_design_studio', 'OrCAD_PCB_Designer'])
+            for excluded in ('Allegro_Venture_PCB_Designer', 'Allegro_performance',
+                             'Allegro_Viewer_Plus'):
+                self.assertNotIn(excluded, products)
+            self.assertTrue(any('-designer' in args for _, args in plan))
+
+    def test_safe_option_rejection_retries_without_safe(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            exe = base / 'allegro.exe'
+            exe.write_bytes(b'MZ-stub')
+            install = CadenceInstall(root=base, version='24.1', allegro_exe=exe)
+            work = base / 'work'
+            out = base / 'out'
+            calls = []
+            success = self._mock_success_run(work)
+
+            def fake_run(allegro_exe, args_prefix, work_dir, jrl_path, runner_path, env, timeout):
+                calls.append(list(args_prefix))
+                if '-safe' in args_prefix:
+                    return 2, 'allegro: unknown option -safe\n', '', False
+                return success(allegro_exe, args_prefix, work_dir, jrl_path, runner_path, env, timeout)
+
+            with patch.object(cadence_allegro, '_candidate_pcbenv_dirs', return_value=[]), \
+                 patch.object(cadence_allegro, '_run_allegro_attempt', side_effect=fake_run), \
+                 patch.object(cadence_allegro, '_capture_registry_tree', return_value=None):
+                result = build_allegro_library([make_allegro_component()], out,
+                                               install=install, work_dir=work)
+            self.assertTrue(result.success, result.error)
+            self.assertEqual(len(calls), 2)
+            self.assertIn('-safe', calls[0])
+            self.assertNotIn('-safe', calls[1])
+            self.assertEqual(calls[0][1:3], calls[1][0:2])
+
+    def test_launch_timeout_reason_is_exposed_in_part_warning(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            exe = base / 'allegro.exe'
+            exe.write_bytes(b'MZ-stub')
+            install = CadenceInstall(root=base, version='24.1', allegro_exe=exe)
+            with patch.object(cadence_allegro, '_candidate_pcbenv_dirs', return_value=[]), \
+                 patch.object(cadence_allegro, '_run_allegro_attempt',
+                              return_value=(1, 'Cadence Allegro Copyright\n', '', True)), \
+                 patch.object(cadence_allegro, '_capture_registry_tree', return_value=None):
+                result = build_allegro_library([make_allegro_component()], base / 'out',
+                                               install=install, work_dir=base / 'work')
+            self.assertFalse(result.success)
+            warning = result.per_part['C1']['warning']
+            self.assertIn('超时', warning)
+            self.assertIn('90', warning)
+            self.assertEqual(result.error, warning)
+
+    def test_skill_helpers_propagate_results_and_kill_design_before_exit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            work = base / 'work'
+            fake = CadenceInstall(root=base / 'SPB_24.1', version='24.1')
+            build_allegro_library([make_allegro_component()], base / 'out',
+                                  install=fake, work_dir=work)
+            skill = (work / 'build_all.il').read_text(encoding='utf-8')
+            runner = (work / 'runner.scr').read_text(encoding='utf-8')
+            self.assertIn('when(r car(r))', skill)
+            self.assertIn('axlGetVariableList("PADPATH")', skill)
+            self.assertIn('procedure( _lcsc3dExit()', skill)
+            self.assertIn('skill errset(_lcsc3dExit())', runner)
+            self.assertTrue(runner.rstrip().endswith('exit'))
+
     def test_real_spb241_allegro_optional(self):
         if os.environ.get('LCSC3D_TEST_REAL_ALLEGRO') != '1':
             self.skipTest('设置 LCSC3D_TEST_REAL_ALLEGRO=1 后才运行本机 Allegro 实机测试')
