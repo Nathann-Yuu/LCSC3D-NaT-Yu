@@ -929,8 +929,8 @@ class MergedSvgPanel(QWidget):
         painter.drawLine(QPointF(left, bottom), QPointF(left, bottom - corner))
         spread = min(1.0, progress * 1.45)
         center = rect.center()
-        half_w = box.width() * 0.5 * spread
-        half_h = box.height() * 0.5 * spread
+        half_w = max(box.width(), 24.0) * 0.85 * spread
+        half_h = max(box.height(), 24.0) * 0.85 * spread
         halo = QColor(color)
         halo.setAlpha(int(70 * fade))
         painter.setPen(QPen(halo, 4.2, Qt.SolidLine, Qt.RoundCap))

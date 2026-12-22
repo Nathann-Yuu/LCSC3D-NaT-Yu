@@ -523,11 +523,11 @@ class MergedViewTests(unittest.TestCase):
         # Thin base outline stays on the target; brackets expand outside it.
         self.assertGreater(max(y for x, y in points), 126)
         self.assertGreater(max(x for x, y in points), 131)
-        self.assertLess(max(abs(x - 120) for x, y in points), 17)
+        self.assertLess(max(abs(x - 120) for x, y in points), 23)
         corner = [image.pixelColor(x, y).alpha() for x, y in ((105, 108), (105, 112), (108, 105), (112, 105))]
         self.assertGreater(max(corner), 60)
-        # Crosshair arms diffuse outward from the center along both axes.
-        for x, y in ((120, 120), (114, 120), (126, 120), (120, 114), (120, 126)):
+        # Crosshair arms diffuse outward from the center along both axes and extend beyond the brackets.
+        for x, y in ((120, 120), (106, 120), (134, 120), (120, 106), (120, 134)):
             self.assertGreater(image.pixelColor(x, y).alpha(), 80, (x, y))
         for x, y in ((100, 100), (140, 100), (100, 140), (140, 140)):
             self.assertEqual(image.pixelColor(x, y).alpha(), 0)

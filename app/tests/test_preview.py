@@ -184,7 +184,7 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
                           'kicad_library_mode', 'kicad_append_targets', 'keep_kicad_symbols', 'keep_kicad_footprints',
                           'keep_schlib', 'keep_pcblib', 'schlib_target', 'pcblib_target', 'project_path',
                           'library_mode', 'symbol_style', 'keep_individual', 'individual_directory', 'project_model_directory',
-                          'destination_custom', 'bom', 'strip_step_logo',
+                          'destination_custom', 'bom', 'strip_step_logo', 'split_symbols',
                           'cadence_symbol', 'cadence_footprint', 'cadence_library_name', 'cadence_version',
                           'project_schlib_directory', 'project_pcblib_directory', 'project_schlib_name', 'project_pcblib_name',
                           'ai_service_type', 'ai_base_url', 'ai_model', 'ai_api_key', 'ai_thinking_level'})
@@ -1092,7 +1092,7 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
                           'kicad_library_mode', 'kicad_append_targets', 'keep_kicad_symbols', 'keep_kicad_footprints',
                           'keep_schlib', 'keep_pcblib', 'schlib_target', 'pcblib_target', 'project_path',
                           'library_mode', 'symbol_style', 'keep_individual', 'individual_directory', 'project_model_directory',
-                          'destination_custom', 'bom', 'strip_step_logo',
+                          'destination_custom', 'bom', 'strip_step_logo', 'split_symbols',
                           'cadence_symbol', 'cadence_footprint', 'cadence_library_name', 'cadence_version',
                           'project_schlib_directory', 'project_pcblib_directory', 'project_schlib_name', 'project_pcblib_name',
                           'ai_service_type', 'ai_base_url', 'ai_model', 'ai_api_key', 'ai_thinking_level'})
@@ -1327,6 +1327,34 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
         self.window.invert_selection_button.click()
         self.assertEqual(self.window.checked_rows(), [])
         self.assertEqual(self.window.current_preview, 'C20197')
+
+    def test_download_checkbox_column_toggles_independently_and_ctrl_shift_selects_checks(self):
+        self.window.show()
+        self.assertTrue(QTest.qWaitForWindowExposed(self.window, 5000))
+        table = self.window.table
+        table.item(0, main.DOWNLOAD_COLUMN).setCheckState(Qt.Unchecked)
+        table.item(1, main.DOWNLOAD_COLUMN).setCheckState(Qt.Unchecked)
+
+        def click(row, column, modifier=Qt.NoModifier):
+            cell = table.visualItemRect(table.item(row, column))
+            QTest.mouseClick(table.viewport(), Qt.LeftButton, modifier, cell.center())
+            self.app.processEvents()
+
+        click(0, main.DOWNLOAD_COLUMN)
+        self.assertEqual(self.window.checked_rows(), [0])
+        click(1, main.DOWNLOAD_COLUMN)
+        self.assertEqual(self.window.checked_rows(), [0, 1])
+        click(0, main.DOWNLOAD_COLUMN)
+        self.assertEqual(self.window.checked_rows(), [1])
+        table.item(0, main.DOWNLOAD_COLUMN).setCheckState(Qt.Checked)
+        table.item(1, main.DOWNLOAD_COLUMN).setCheckState(Qt.Unchecked)
+        click(1, main.PART_COLUMN, Qt.ControlModifier)
+        self.assertEqual(self.window.checked_rows(), [0, 1])
+        click(1, main.PART_COLUMN, Qt.ControlModifier)
+        self.assertEqual(self.window.checked_rows(), [0])
+        click(0, main.PART_COLUMN)
+        click(1, main.PART_COLUMN, Qt.ShiftModifier)
+        self.assertEqual(self.window.checked_rows(), [0, 1])
 
     def test_adding_to_queue_preserves_checks_by_part_and_checks_new_parts(self):
         self.window.table.item(1, main.DOWNLOAD_COLUMN).setCheckState(Qt.Unchecked)

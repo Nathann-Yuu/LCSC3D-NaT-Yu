@@ -205,6 +205,50 @@ class CheckSelectionTable(FlexibleTable):
         super().keyPressEvent(event)
 
 
+class DownloadTable(QTableWidget):
+    """Download list: check cell toggles independently; Ctrl / Shift on other cells checks a range."""
+
+    def __init__(self, *args, check_column=0, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.check_column = check_column
+
+    def _set_check(self, row, state):
+        item = self.item(row, self.check_column)
+        if item is not None and item.flags() & Qt.ItemIsUserCheckable and item.flags() & Qt.ItemIsEnabled:
+            item.setCheckState(state)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            index = self.indexAt(event.position().toPoint())
+            if index.isValid():
+                row = index.row()
+                if index.column() == self.check_column:
+                    item = self.item(row, self.check_column)
+                    if item is not None and item.flags() & Qt.ItemIsUserCheckable and item.flags() & Qt.ItemIsEnabled:
+                        item.setCheckState(Qt.Unchecked if item.checkState() == Qt.Checked else Qt.Checked)
+                    self.setCurrentCell(row, max(self.check_column + 1, 1))
+                    event.accept()
+                    return
+                modifiers = event.modifiers()
+                if modifiers & (Qt.ControlModifier | Qt.ShiftModifier):
+                    if modifiers & Qt.ShiftModifier:
+                        anchor = self.currentRow()
+                        if anchor < 0:
+                            anchor = row
+                        low, high = sorted((anchor, row))
+                        targets, desired = range(low, high + 1), Qt.Checked
+                    else:
+                        item = self.item(row, self.check_column)
+                        targets = (row,)
+                        desired = Qt.Unchecked if item is not None and item.checkState() == Qt.Checked else Qt.Checked
+                    for candidate in targets:
+                        self._set_check(candidate, desired)
+                    self.setCurrentCell(row, max(self.check_column + 1, index.column()))
+                    event.accept()
+                    return
+        super().mousePressEvent(event)
+
+
 def native_table(headers, stretch, *, checkable=False):
     cls = CheckSelectionTable if checkable else FlexibleTable
     table = cls(0, len(headers), stretch_column=stretch)

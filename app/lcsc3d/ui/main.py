@@ -16,7 +16,8 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal, QEvent
 from PySide6.QtGui import QColor, QCursor, QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QMenu, QProgressBar, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget, QAbstractItemView)
-from lcsc3d.ui.localized_widgets import (QCheckBox, QComboBox, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem)
+from lcsc3d.ui.localized_widgets import (QCheckBox, QComboBox, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QTableWidgetItem)
+from lcsc3d.ui.table_utils import DownloadTable
 from lcsc3d.ui.webview_host import WebViewPage, WebViewProfile, WebViewWidget
 from shiboken6 import isValid
 
@@ -25,7 +26,10 @@ from lcsc3d.services.backend import (Cancelled, DownloadError, NetworkApi, Optio
 from lcsc3d.core.output_transaction import BatchCancellation
 from lcsc3d.models.model3d import model_reference, read_obj
 from lcsc3d.eda.model_check import check_model
-from lcsc3d.ui.library_preview import build_library_preview, styled_symbol, VectorPreviewView, SYMBOL_BACKGROUND, FOOTPRINT_BACKGROUND
+from lcsc3d.ui.library_preview import (LibraryPreview, VectorPreview, build_library_preview,
+                                       styled_symbol, VectorPreviewView, SYMBOL_BACKGROUND, FOOTPRINT_BACKGROUND)
+from lcsc3d.eda.symbol_split import split_groups_for_component, split_preview_symbols
+from lcsc3d.ui.symbol_split_ui import SymbolSplitDialog
 from lcsc3d.eda.symbol_style import SYMBOL_STYLES, normalize_symbol_style
 from lcsc3d.eda.altium import MODEL_LAYERS
 from lcsc3d.eda.kicad import ELECTRICAL_TYPES, ELECTRICAL_POLICIES
@@ -265,10 +269,11 @@ class LibraryPreviewWorker(QThread):
     loaded = Signal(str, object)
     failed = Signal(str, str)
 
-    def __init__(self, part, parent=None):
+    def __init__(self, part, parent=None, *, split_symbols=False):
         super().__init__(parent)
         self.part = part
         self.cancelled = threading.Event()
+        self.split_symbols = bool(split_symbols)
         self.log_context = new_context(feature='preview', part=safe_part(part), viewer='library')
 
     @contextual
@@ -279,6 +284,23 @@ class LibraryPreviewWorker(QThread):
             data = api.get_svg_data_of_component(self.part)
             api.check_cancelled()
             preview = build_library_preview(data, self.part)
+            if self.split_symbols:
+                try:
+                    cad = api.get_cad_data_of_component(self.part)
+                    api.check_cancelled()
+                    component = parse_component(cad, self.part, api.check_cancelled, domains=('symbol',))
+                    groups = split_groups_for_component(self.part, component)
+                    units = split_preview_symbols(component, groups) if groups else []
+                    if units:
+                        preview = LibraryPreview(preview.title,
+                                                 tuple(VectorPreview(svg, name or preview.title, count)
+                                                       for name, count, svg in units),
+                                                 preview.footprint, preview.source_url)
+                        log_event('INFO', 'preview.symbol_split_applied', units=len(units))
+                except Cancelled:
+                    raise
+                except Exception as exc:
+                    record_error(exc, 'preview.symbol_split_failed', level='WARNING')
             api.check_cancelled()
             self.loaded.emit(self.part, preview)
             log_event('DEBUG', 'preview.library_load_completed', symbol_count=len(preview.symbols))
@@ -739,6 +761,14 @@ class MainWindow(FramelessMainWindow):
         self.export_target_box.fit_content_width(minimum=126, maximum=176)
         target_row = row_layout(8)
         target_row.addWidget(self.export_target_box, 0, Qt.AlignVCenter)
+        target_row.addSpacing(8)
+        self.split_symbol_box = option_toggle(ui_text('拆分单符号为多部件'))
+        target_row.addWidget(self.split_symbol_box, 0, Qt.AlignVCenter)
+        self.split_symbol_edit_button = QPushButton(ui_text('编辑分组…'))
+        self.split_symbol_edit_button.setObjectName('compactButton')
+        self.split_symbol_edit_button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.split_symbol_edit_button.clicked.connect(self.edit_symbol_split)
+        target_row.addWidget(self.split_symbol_edit_button, 0, Qt.AlignVCenter)
         target_row.addStretch(1)
         options_grid.addWidget(label(ui_text('导出到'), 'exportLabel'), 0, 0, Qt.AlignVCenter)
         options_grid.addLayout(target_row, 0, 1)
@@ -990,6 +1020,7 @@ class MainWindow(FramelessMainWindow):
         self.lib_append_box.clicked.connect(self.append_clicked)
         self.update_merge_controls()
         self.export_card = output_card
+        self.split_symbol_box.toggled.connect(self.symbol_split_toggled)
 
         self.progress_bar = SmoothProgressBar()
         self.progress_bar.setAccessibleName(ui_text('下载进度'))
@@ -1016,7 +1047,7 @@ class MainWindow(FramelessMainWindow):
         self.summary = label(ui_text('0 个器件'), 'badge')
         list_head.addWidget(self.summary)
         list_layout.addLayout(list_head)
-        self.table = QTableWidget(0, 7)
+        self.table = DownloadTable(0, 7)
         self.table.setObjectName('downloadTable')
         self.table.setHorizontalHeaderLabels([ui_text('下载'), ui_text('器件编号'), ui_text('型号 / 模型'),
                                               ui_text('品牌'), ui_text('库存'), ui_text('单价'), ui_text('结果')])
@@ -1330,6 +1361,9 @@ class MainWindow(FramelessMainWindow):
         self.pdf_box.setChecked(bool(settings.get('pdf')))
         self.bom_box.setChecked(settings.get('bom') is True)
         self.strip_logo_box.setChecked(settings.get('strip_step_logo', True) is not False)
+        self.split_symbol_box.blockSignals(True)
+        self.split_symbol_box.setChecked(settings.get('split_symbols') is True)
+        self.split_symbol_box.blockSignals(False)
         self.schlib_box.setChecked(bool(settings.get('schlib')))
         self.pcblib_box.setChecked(bool(settings.get('pcblib')))
         self.bind_3d_box.setChecked(settings.get('bind_3d_models', True) is not False)
@@ -1425,7 +1459,8 @@ class MainWindow(FramelessMainWindow):
             write_settings(SETTINGS_PATH, {'destination': destination,
                 'destination_custom': destination_custom,
                 'bom': self.bom_box.isChecked(),
-                'strip_step_logo': self.strip_logo_box.isChecked(), 'step': self.step_box.isChecked(),
+                'strip_step_logo': self.strip_logo_box.isChecked(),
+                'split_symbols': self.split_symbol_box.isChecked(), 'step': self.step_box.isChecked(),
                 'obj': self.obj_box.isChecked(), 'pdf': self.pdf_box.isChecked(), 'schlib': self.schlib_box.isChecked(),
                 'pcblib': self.pcblib_box.isChecked(),
                 'bind_3d_models': self.bind_3d_box.isChecked(),
@@ -2195,6 +2230,8 @@ class MainWindow(FramelessMainWindow):
         self.model_options.setVisible(model_visible)
         self.model_options_label.setVisible(model_visible)
         logo_eligible = self.step_box.isChecked() or (model_visible and self.bind_3d_box.isChecked())
+        self.split_symbol_box.setEnabled(not self.batch_running)
+        self.split_symbol_edit_button.setEnabled(not self.batch_running)
         self.strip_logo_box.setEnabled(not self.batch_running and logo_eligible)
         if not logo_eligible and self.strip_logo_box.isChecked():
             self.strip_logo_box.setChecked(False)
@@ -2400,10 +2437,40 @@ class MainWindow(FramelessMainWindow):
             choices += [('SCHLIB', self.schlib_box), ('PCBLIB', self.pcblib_box)]
         return tuple(name for name, box in choices if box.isChecked())
 
+    def symbol_split_toggled(self, checked=False):
+        self.save_settings()
+        if not self.current_preview or not hasattr(self, 'library_cache'):
+            return
+        self.library_cache.clear()
+        if self.preview_mode in ('symbol', 'footprint'):
+            self.show_library_preview(self.current_preview, reload=True)
+
+    def edit_symbol_split(self):
+        part = self.current_preview or self.selected_part()
+        if not part:
+            notify(self, ui_text('编辑符号分组'), ui_text('请先载入并预览一个器件'), severity='warning')
+            return
+        log_event('INFO', 'symbol_split.dialog_opened', part=safe_part(part))
+        dialog = SymbolSplitDialog(part, self)
+        self.symbol_split_dialog = dialog
+        saved = bool(dialog.exec())
+        self.symbol_split_dialog = None
+        dialog.deleteLater()
+        if not saved:
+            return
+        self.split_symbol_box.blockSignals(True)
+        self.split_symbol_box.setChecked(True)
+        self.split_symbol_box.blockSignals(False)
+        self.save_settings()
+        self.library_cache.clear()
+        if self.preview_mode in ('symbol', 'footprint') and self.current_preview:
+            self.show_library_preview(self.current_preview, reload=True)
+
     def export_options(self):
         formats = self.selected_formats()
         common = dict(bom=self.bom_box.isChecked(),
                       strip_step_logo=self.strip_logo_box.isChecked(),
+                      split_symbols=self.split_symbol_box.isChecked(),
                       bom_metadata={part: dict(info) for part, info in self.component_info.items()
                                     if isinstance(info, dict)})
         if formats == ('PDF',):
@@ -3057,7 +3124,7 @@ class MainWindow(FramelessMainWindow):
 
     def start_library_preview(self, part):
         with log_context(getattr(self, 'preview_diagnostic_context', {})):
-            worker = LibraryPreviewWorker(part, self)
+            worker = LibraryPreviewWorker(part, self, split_symbols=self.split_symbol_box.isChecked())
         self.library_worker = worker
         worker.loaded.connect(self.library_preview_loaded)
         worker.failed.connect(self.library_preview_failed)

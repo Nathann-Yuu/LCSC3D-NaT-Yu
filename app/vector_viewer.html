@@ -279,6 +279,7 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
   const scanCtx = scanLayer ? scanLayer.getContext('2d') : null;
   const SCAN_COLORS = {scanning:'#48d7ff', ok:'#34d399', warning:'#fbbf24', error:'#f87171'};
   const SCAN_MIN_MS = 1800, SCAN_HOLD_MS = 1400, SCAN_FADE_MS = 300;
+  const SCAN_PAD_PULSE_MS = 420, SCAN_WAVE_SLANT = 0.85, SCAN_PAD_BAND = 11;
   let scan = null;
   function fitScanText(ctx, text, maxWidth) {
     let value = String(text == null ? '' : text);
@@ -286,12 +287,46 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
     while (value.length > 1 && ctx.measureText(value + '…').width > maxWidth) value = value.slice(0, -1);
     return value + '…';
   }
+  function padScreenBounds(pad) {
+    const rect = pad.getBoundingClientRect();
+    if (rect.width >= 1 && rect.height >= 1) return rect;
+    try {
+      const local = pad.getBBox();
+      const matrix = pad.getScreenCTM();
+      if (matrix && local.width > 0 && local.height > 0) {
+        const corners = [
+          new DOMPoint(local.x, local.y).matrixTransform(matrix),
+          new DOMPoint(local.x + local.width, local.y).matrixTransform(matrix),
+          new DOMPoint(local.x, local.y + local.height).matrixTransform(matrix),
+          new DOMPoint(local.x + local.width, local.y + local.height).matrixTransform(matrix),
+        ];
+        const xs = corners.map(point => point.x), ys = corners.map(point => point.y);
+        const left = Math.min(...xs), top = Math.min(...ys);
+        return {left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top};
+      }
+    } catch (error) {}
+    try {
+      const origin = (pad.getAttribute('c_origin') || '').split(',').map(Number);
+      const width = Math.abs(Number(pad.getAttribute('c_width')));
+      const height = Math.abs(Number(pad.getAttribute('c_height')));
+      const matrix = svg.getScreenCTM();
+      if (origin.length === 2 && origin.every(Number.isFinite) && width > 0 && height > 0 && matrix) {
+        const point = new DOMPoint(origin[0], origin[1]).matrixTransform(matrix);
+        const rawW = width * Math.hypot(matrix.a, matrix.b), rawH = height * Math.hypot(matrix.c, matrix.d);
+        const angle = (Number(pad.getAttribute('c_rotation')) || 0) * Math.PI / 180;
+        const turn = Math.abs(Math.cos(angle)), tilt = Math.abs(Math.sin(angle));
+        const w = rawW * turn + rawH * tilt, h = rawW * tilt + rawH * turn;
+        return {left: point.x - w / 2, top: point.y - h / 2, width: w, height: h};
+      }
+    } catch (error) {}
+    return rect;
+  }
   function scanPads() {
     if (!svg) return [];
     const rect = canvas.getBoundingClientRect(), pads = [];
     for (const pad of svg.querySelectorAll('g[c_partid="part_pad"]')) {
-      const b = pad.getBoundingClientRect();
-      if (b.width < 1 || b.height < 1) continue;
+      const b = padScreenBounds(pad);
+      if (!(b.width >= 1 && b.height >= 1)) continue;
       pads.push({x:b.left-rect.left+b.width/2, y:b.top-rect.top+b.height/2,
                  x0:b.left-rect.left, y0:b.top-rect.top, w:b.width, h:b.height,
                  number:(pad.getAttribute('number') || '').slice(0,4), pulse:-1e9});
@@ -378,6 +413,10 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
   }
   function drawScan(now) {
     if (!scan || !scanLayer || !scanCtx) return;
+    if (!scan.pads.length && now - scan.start < 1500 && now - (scan.padRetryAt || 0) >= 120) {
+      scan.padRetryAt = now;
+      scan.pads = scanPads();
+    }
     const W = Math.max(1, canvas.clientWidth || window.innerWidth);
     const H = Math.max(1, canvas.clientHeight || window.innerHeight);
     const dpr = Math.max(1, window.devicePixelRatio || 1);
@@ -435,39 +474,44 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
     } else {
       ctx.fillStyle = color + '55'; ctx.fillRect(0, Math.max(0, sweepY - 1), W, 2);
     }
-    // pad glow + lock-on brackets
+    // pad glow + lock-on brackets: a slanted scan wave starts pulses in sequence
     for (const pad of scan.pads) {
-      if (scanning && Math.abs(pad.y - sweepY) < 28 && now - pad.pulse > 1200) pad.pulse = now;
+      if (scanning) {
+        const offset = (pad.x / W - 0.5) * H * SCAN_WAVE_SLANT;
+        const wave = ((sweepY + offset) % H + H) % H;
+        const gap = Math.abs(wave - pad.y);
+        if (Math.min(gap, H - gap) < SCAN_PAD_BAND && now - pad.pulse > 900) pad.pulse = now;
+      }
       const age = now - pad.pulse;
       const padColor = scan.resultAt ? color : '#62e7ff';
       if (pad.pulse > -1e8) {
-        if (age >= 0 && age < 900) {
-          const t = age / 900, fade = 1 - t;
+        if (age >= 0 && age < SCAN_PAD_PULSE_MS) {
+          const t = age / SCAN_PAD_PULSE_MS, fade = 1 - t;
           const gx = pad.x0 + pad.w / 2, gy = pad.y0 + pad.h / 2;
-          const radius = Math.max(pad.w, pad.h) * (0.65 + t * 0.65) + 5;
+          const radius = Math.max(pad.w, pad.h) * (0.55 + t * 0.45) + 4;
           const glow = ctx.createRadialGradient(gx, gy, 0, gx, gy, radius);
-          glow.addColorStop(0, padColor + 'cc');
-          glow.addColorStop(.45, padColor + '66');
+          glow.addColorStop(0, padColor + 'aa');
+          glow.addColorStop(.45, padColor + '55');
           glow.addColorStop(1, padColor + '00');
           ctx.save();
           ctx.globalAlpha = alpha * fade;
           ctx.globalCompositeOperation = 'lighter';
           ctx.fillStyle = glow;
-          ctx.fillRect(pad.x0 - 6, pad.y0 - 6, pad.w + 12, pad.h + 12);
+          ctx.fillRect(pad.x0 - 5, pad.y0 - 5, pad.w + 10, pad.h + 10);
           ctx.restore();
         }
         ctx.strokeStyle = padColor + (scan.resultAt ? 'bb' : '66'); ctx.lineWidth = 1;
         ctx.strokeRect(pad.x0 - 2, pad.y0 - 2, pad.w + 4, pad.h + 4);
-        if (age >= 0 && age < 900) {
-          const t = age / 900, grow = 2 + t * 6;
+        if (age >= 0 && age < SCAN_PAD_PULSE_MS) {
+          const t = age / SCAN_PAD_PULSE_MS, grow = 1.5 + t * 4.5;
           const bx = pad.x0 - grow, by = pad.y0 - grow;
           const bw = pad.w + grow * 2, bh = pad.h + grow * 2;
-          ctx.globalAlpha = alpha * (1 - t) * .95;
+          ctx.globalAlpha = alpha * (1 - t) * .88;
           ctx.strokeStyle = padColor;
-          drawScanBrackets(ctx, bx, by, bw, bh, Math.min(9, Math.max(4, Math.min(bw, bh) * .3)), 1.6);
+          drawScanBrackets(ctx, bx, by, bw, bh, Math.min(9, Math.max(4, Math.min(bw, bh) * .3)), 1.5);
           const lineY = by + bh * Math.min(1, t * 1.4);
-          ctx.fillStyle = padColor + 'bb';
-          ctx.fillRect(bx, lineY, bw, 1.4);
+          ctx.fillStyle = padColor + 'aa';
+          ctx.fillRect(bx, lineY, bw, 1.3);
           ctx.globalAlpha = alpha;
         }
       }

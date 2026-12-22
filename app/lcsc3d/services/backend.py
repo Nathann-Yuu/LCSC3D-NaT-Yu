@@ -726,6 +726,7 @@ class Options:
     project_kicad_footprint_name: str = ''
     bom: bool = False
     strip_step_logo: bool = False
+    split_symbols: bool = False
     bom_metadata: dict = field(default_factory=dict)
     cadence_library_name: str = 'LC-Lib Conversion Tools'
     cadence_version: str = ''
@@ -1107,6 +1108,13 @@ def download_part(part: str, options: Options, api: NetworkApi,
     domains = tuple(domain for domain, formats in (('symbol', ('SCHLIB', 'KICAD_SYMBOL', 'ORCAD_OLB')),
                     ('footprint', ('PCBLIB', 'KICAD_FOOTPRINT', 'ALLEGRO_PCB'))) if any(fmt in options.formats for fmt in formats))
     component = parse_component(data, part, api.check_cancelled, domains=domains) if domains else None
+    if component is not None and options.split_symbols and component.symbol is not None:
+        from lcsc3d.eda.symbol_split import apply_symbol_split, split_groups_for_component
+        groups = split_groups_for_component(part, component)
+        if groups:
+            component = apply_symbol_split(component, groups)
+            log_event('INFO', 'export.symbol_split_applied', part=safe_part(part), units=len(groups),
+                      pins=sum(len(group['pins']) for group in groups))
     advance(.15)
     title = str(data.get('title') or '').strip()
     product_id = (data.get('szlcsc') or data.get('lcsc') or {}).get('id')
