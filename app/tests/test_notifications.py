@@ -222,6 +222,69 @@ class NotificationTests(unittest.TestCase):
         self.assertIn(AUTHOR_NOTE_ID, reopened.announcements)
         self.assertEqual(reopened.unread_count, 0)
 
+    def test_general_notices_count_as_unread_until_messages_are_viewed(self):
+        history = self.window.notifications.history
+        self.assertEqual(self.window.messages_button.badge_count, 0)
+        notify(self.window, '下载完成', '完成 · 成功 1 · 部分完成 0 · 失败或无资料 0 · 取消 0',
+               severity='success', details='C34677 · 成功 · 焊盘 1 的铜皮偏移未单独建模')
+        notify(self.window, 'PDF 数据手册缺失', '缺失 1 个元件', severity='warning')
+        self.assertEqual(history.unread_count, 2)
+        self.assertEqual(self.window.messages_button.badge_count, 2)
+        self.assertEqual(NotificationHistory().unread_count, 2)
+        self.window.messages_button.click()
+        self.assertEqual(history.unread_count, 0)
+        self.assertEqual(self.window.messages_button.badge_count, 0)
+        self.assertEqual(NotificationHistory().unread_count, 0)
+        notify(self.window, '实时消息', 'while messages are open', details='C1 · detail')
+        self.assertEqual(history.unread_count, 0)
+        self.assertEqual(self.window.messages_button.badge_count, 0)
+        self.assertEqual(len(history.entries), 3)
+
+    def test_legacy_history_without_unread_state_loads_existing_notices_as_read(self):
+        history = self.window.notifications.history
+        entry = history.add('旧消息', 'legacy notice', 'info')
+        data = json.loads(history.path.read_text('utf-8'))
+        data.pop('unread')
+        history.path.write_text(json.dumps(data), encoding='utf-8')
+        legacy = NotificationHistory()
+        self.assertEqual(legacy.entries, [entry])
+        self.assertEqual(legacy.unread_count, 0)
+
+    def test_long_result_details_are_compacted_in_workspace_and_kept_in_messages(self):
+        from lcsc3d.services.results import Result
+        w = self.window
+        long_message = ('已导出 OrCAD 符号库 → LC-Lib Conversion Tools.olb；已导出 Allegro 封装库（含 STEP 绑定）：'
+                        + '；'.join(f'焊盘 {index} 的铜皮偏移未单独建模，已按钻孔/焊盘中心定位' for index in range(1, 8))
+                        + '；已勾选绑定 3D 模型，但未提供该器件的 STEP 文件，已跳过 3D 绑定')
+        result = Result('C34677', '成功', title='HY951180A', message=long_message)
+        with patch.object(w, 'request_component_info'), patch.object(w, 'show_preview'):
+            w.input.setPlainText('C34677')
+            w.load_queue()
+            w.update_result(0, result)
+        detail = w.detail.text()
+        self.assertIn('C34677', detail)
+        self.assertIn('已导出 OrCAD 符号库', detail)
+        self.assertIn('详情见「消息」', detail)
+        self.assertLess(len(detail), 120)
+        self.assertNotIn('焊盘 1', detail)
+        self.assertEqual(w.detail.toolTip(), '完整说明见「消息」')
+        cell_tip = w.table.item(0, main.RESULT_COLUMN).toolTip()
+        self.assertNotIn('焊盘 1', cell_tip)
+        self.assertLess(len(cell_tip), 120)
+        self.assertIn('完整说明见「消息」', cell_tip)
+        w.complete_batch([result])
+        history = w.notifications.history
+        self.assertEqual(history.unread_count, 1)
+        self.assertEqual(w.messages_button.badge_count, 1)
+        entry = next(item for item in history.entries if item['title'] == '下载完成')
+        self.assertIn('C34677 · 成功 · 已导出 OrCAD 符号库', entry['details'])
+        self.assertIn('焊盘 7 的铜皮偏移未单独建模', entry['details'])
+        w.messages_button.click()
+        page = w.messages_page
+        self.assertEqual(page.details.toPlainText().count('焊盘 7 的铜皮偏移未单独建模'), 1)
+        self.assertEqual(history.unread_count, 0)
+        self.assertEqual(w.messages_button.badge_count, 0)
+
     def test_history_count_and_bytes_are_bounded_and_corrupt_storage_is_reported(self):
         history=self.window.notifications.history
         with patch('lcsc3d.services.notification_history.MAX_MESSAGES',3):

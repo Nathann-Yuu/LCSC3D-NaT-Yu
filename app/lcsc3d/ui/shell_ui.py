@@ -250,7 +250,8 @@ class NotificationCenter(QObject):
             toast.start_timeout(notification_timeout(severity, actions))
         log_event('INFO', 'notification.created', message_id=entry['id'], severity=entry['severity'],
                   title_chars=len(entry['title']), message_chars=len(entry['message']),
-                  action_count=len(actions), persistent=persistent, saved=not self.history.save_failed)
+                  action_count=len(actions), persistent=persistent, saved=not self.history.save_failed,
+                  unread=self.history.unread_count)
         return toast
 
     def remove(self, toast):

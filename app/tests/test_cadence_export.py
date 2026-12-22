@@ -48,6 +48,8 @@ class CadenceExportTests(unittest.TestCase):
             Options(self.output, ('ALLEGRO_PCB',), append_mode=True, bind_3d_models=False)
         with self.assertRaises(DownloadError):
             Options(self.output, ('ORCAD_OLB',), cadence_library_name='bad/name', bind_3d_models=False)
+        with self.assertRaises(DownloadError):
+            Options(self.output, ('ALLEGRO_PCB',), cadence_library_name='bad/name', bind_3d_models=False)
 
     def test_orcad_staging_outputs_are_committed_atomically(self):
         component = make_symbol_component()
@@ -72,10 +74,12 @@ class CadenceExportTests(unittest.TestCase):
         self.assertEqual(seen['name'], 'MySymbols')
         self.assertEqual(seen['target'].name, 'MySymbols.olb')
         self.assertFalse(str(seen['target']).startswith(str(self.output)), 'builder must run in staging')
-        self.assertEqual((self.output / 'MySymbols.olb').read_bytes(), b'OLB-DATA')
-        self.assertEqual((self.output / 'symbols.edf').read_text(encoding='utf-8'), 'EDIF')
+        library_folder = self.output / 'MySymbols'
+        self.assertEqual((library_folder / 'MySymbols.olb').read_bytes(), b'OLB-DATA')
+        self.assertEqual((library_folder / 'symbols.edf').read_text(encoding='utf-8'), 'EDIF')
+        self.assertEqual([item.name for item in self.output.iterdir()], ['MySymbols'])
         self.assertEqual(row.completed_formats, ['ORCAD_OLB'])
-        self.assertEqual(row.folder, str(self.output))
+        self.assertEqual(row.folder, str(library_folder))
         self.assertIn('OrCAD 符号库', row.message)
         self.assertIn('note', row.message)
         self.assertEqual(row.export_errors, [])
@@ -90,8 +94,8 @@ class CadenceExportTests(unittest.TestCase):
         with patch.object(cadence_export, 'select_installation', return_value=None), \
                 patch('lcsc3d.eda.cadence_orcad.select_installation', return_value=None):
             export_batch([row], {'C1': (component, self.output / 'C1', {})}, options)
-        self.assertTrue((self.output / 'Fallback.edf').is_file())
-        self.assertTrue((self.output / 'EDI2CAP.CFG').is_file())
+        self.assertTrue((self.output / 'Fallback' / 'Fallback.edf').is_file())
+        self.assertTrue((self.output / 'Fallback' / 'EDI2CAP.CFG').is_file())
         self.assertEqual(row.completed_formats, ['ORCAD_OLB'])
         self.assertIn('EDIF', row.message)
         self.assertEqual(row.export_errors, [])
@@ -127,16 +131,19 @@ class CadenceExportTests(unittest.TestCase):
             export_batch([row], {'C1': (component, self.output / 'C1', {'m': b'STEP-IN'})}, options)
         self.assertTrue(seen['bind_3d'])
         self.assertEqual(seen['step_bytes'], b'STEP-IN')
-        self.assertTrue((self.output / 'C1.dra').is_file())
-        self.assertTrue((self.output / 'C1.psm').is_file())
-        self.assertTrue((self.output / 'PAD1.pad').is_file())
-        self.assertTrue((self.output / 'SHAPE1.ssm').is_file())
-        self.assertEqual((self.output / 'step' / 'C1.step').read_bytes(), b'STEP-OUT')
+        library_folder = self.output / 'LC-Lib Conversion Tools'
+        self.assertTrue((library_folder / 'C1.dra').is_file())
+        self.assertTrue((library_folder / 'C1.psm').is_file())
+        self.assertTrue((library_folder / 'PAD1.pad').is_file())
+        self.assertTrue((library_folder / 'SHAPE1.ssm').is_file())
+        self.assertEqual((library_folder / 'step' / 'C1.step').read_bytes(), b'STEP-OUT')
         self.assertFalse((self.output / 'out').exists())
+        self.assertEqual([item.name for item in self.output.iterdir()], ['LC-Lib Conversion Tools'])
+        self.assertEqual(row.folder, str(library_folder))
         self.assertEqual(row.completed_formats, ['ALLEGRO_PCB'])
         self.assertIn('含 STEP 绑定', row.message)
-        self.assertIn(str(self.output / 'C1.dra'), row.files)
-        self.assertIn(str(self.output / 'step' / 'C1.step'), row.files)
+        self.assertIn(str(library_folder / 'C1.dra'), row.files)
+        self.assertIn(str(library_folder / 'step' / 'C1.step'), row.files)
         self.assertEqual(row.export_errors, [])
 
     def test_allegro_part_failure_reports_error_without_completed_format(self):
@@ -167,8 +174,8 @@ class CadenceExportTests(unittest.TestCase):
         row = rows[0]
         self.assertEqual(row.status, '成功', row.message)
         self.assertIn('ORCAD_OLB', row.completed_formats)
-        self.assertTrue((self.output / 'BatchLib.edf').is_file())
-        self.assertTrue((self.output / 'EDI2CAP.CFG').is_file())
+        self.assertTrue((self.output / 'BatchLib' / 'BatchLib.edf').is_file())
+        self.assertTrue((self.output / 'BatchLib' / 'EDI2CAP.CFG').is_file())
         self.assertIn('EDIF', row.message)
 
     def test_backend_batch_cancellation_removes_committed_cadence_outputs(self):
@@ -189,7 +196,7 @@ class CadenceExportTests(unittest.TestCase):
                 patch.object(cadence_export, 'build_orcad_library', side_effect=fake_build):
             rows = backend.download_batch(['C1'], options, cancelled, api=FakeApi(), workers=1)
         self.assertEqual(rows[0].status, '已取消')
-        self.assertFalse((self.output / 'CancelLib.olb').exists())
+        self.assertFalse((self.output / 'CancelLib').exists())
         self.assertEqual(rows[0].files, [])
 
 
@@ -316,6 +323,7 @@ class CadenceUiTests(unittest.TestCase):
         w.cadence_footprint_box.setChecked(True)
         self.assertFalse(w.model_options.isHidden())
         self.assertFalse(w.bind_3d_box.isHidden())
+        self.assertTrue(w.cadence_name_input.isEnabled())
 
     def test_cadence_layout_height_matches_other_targets(self):
         w = self.window

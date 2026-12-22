@@ -763,7 +763,7 @@ class Options:
             self.merge_schlib = self.merge_pcblib = False
             self.schlib_target = self.pcblib_target = self.project_path = ''
             self.kicad_symbol_target = self.kicad_footprint_target = ''
-            if 'ORCAD_OLB' in self.formats:
+            if any(fmt in CADENCE_FORMATS for fmt in self.formats):
                 cadence_library_stem(self.cadence_library_name)
             self.cadence_version = str(self.cadence_version or '').strip()
         if self.export_target == 'kicad':

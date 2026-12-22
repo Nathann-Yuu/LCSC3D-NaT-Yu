@@ -89,6 +89,8 @@ def export_batch(results, entries, options, check=lambda: None, *, on_progress=N
               has_orcad=bool(install and install.tclsh_exe and install.db_dll),
               has_allegro=bool(install and install.allegro_exe))
     output_root = options.output_root()
+    library_stem = cadence_library_stem(getattr(options, 'cadence_library_name', ''))
+    cadence_dir = output_root / library_stem
     try:
         output_root.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -107,7 +109,7 @@ def export_batch(results, entries, options, check=lambda: None, *, on_progress=N
             stage = None
             try:
                 check()
-                stem = cadence_library_stem(getattr(options, 'cadence_library_name', ''))
+                stem = library_stem
                 stage = Path(tempfile.mkdtemp(prefix='cadence-orcad-', dir=str(temporary_directory())))
                 target = stage / (stem + '.olb')
                 if on_progress:
@@ -119,7 +121,7 @@ def export_batch(results, entries, options, check=lambda: None, *, on_progress=N
                 check()
                 if not built.success or built.library_path is None:
                     raise DownloadError(built.error or 'OrCAD 符号库导出失败')
-                committed = [path for path in (_commit_output(stage, output_root, source, root=stage)
+                committed = [path for path in (_commit_output(stage, cadence_dir, source, root=stage)
                                                for source in built.files) if path is not None]
                 if not committed:
                     raise DownloadError('OrCAD 符号库未生成可保存的文件')
@@ -130,7 +132,7 @@ def export_batch(results, entries, options, check=lambda: None, *, on_progress=N
                     note += '；' + '；'.join(str(item) for item in built.warnings)
                 for row in orcad_rows:
                     row.files.extend(str(path) for path in committed)
-                    row.folder = str(output_root)
+                    row.folder = str(cadence_dir)
                     if 'ORCAD_OLB' not in row.completed_formats:
                         row.completed_formats.append('ORCAD_OLB')
                     _join_message(row, note)
@@ -188,7 +190,7 @@ def export_batch(results, entries, options, check=lambda: None, *, on_progress=N
                 committed = []
                 for source in built.files:
                     relative = Path(source).resolve().relative_to(target_stage.resolve())
-                    destination = _commit_output(stage, output_root, target_stage / relative,
+                    destination = _commit_output(stage, cadence_dir, target_stage / relative,
                                                   root=target_stage)
                     if destination is not None:
                         committed.append(destination)
@@ -205,7 +207,7 @@ def export_batch(results, entries, options, check=lambda: None, *, on_progress=N
                                     if path.name in own or path.suffix.lower() in ('.pad', '.ssm')
                                     or 'step' in path.parts]
                         row.files.extend(str(path) for path in relevant)
-                        row.folder = str(output_root)
+                        row.folder = str(cadence_dir)
                         if 'ALLEGRO_PCB' not in row.completed_formats:
                             row.completed_formats.append('ALLEGRO_PCB')
                         note = '已导出 Allegro 封装库' + ('（含 STEP 绑定）' if info.get('step_bound') else '')

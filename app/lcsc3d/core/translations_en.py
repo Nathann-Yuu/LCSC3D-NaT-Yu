@@ -190,6 +190,8 @@ ENGLISH = {
     '收藏完成 {0} 项，失败 {1} 项。': 'Saved {0} favorites; {1} failed.',
 
     '消息': 'Messages',
+    '详情见「消息」': 'Details in Messages',
+    '完整说明见「消息」': 'See Messages for full details',
     '作者的话': 'A Note from the Author',
     '感谢大家下载使用 LC-Lib Conversion Tools。岁逢冬至，终藏之气至此而极，阳气自此渐生。愿你在忙碌的设计与调试之余，生活顺心，身体健康，冬至安康！': 'Thank you for downloading and using LC-Lib Conversion Tools. The winter solstice arrives: the year\'s final stillness reaches its peak, and warmth begins to return. Amid your busy design and debugging work, may life go smoothly, your health be strong, and may you have a peaceful winter solstice!',
     '输入需要修正': 'Check input',

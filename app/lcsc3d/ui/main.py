@@ -75,6 +75,33 @@ SETTINGS_PATH = data_directory() / 'LCSC3D-settings.json'
 LEGACY_SETTINGS_PATH = APP_DIR / 'LCSC3D-settings.json'
 
 STYLES = stylesheet(colors())
+DOWNLOAD_SUMMARY_LIMIT = 56
+
+
+def compact_result_summary(message, limit=DOWNLOAD_SUMMARY_LIMIT):
+    text = ' '.join(str(message or '').split())
+    if not text:
+        return ''
+    head = text.split('；', 1)[0].strip()
+    if len(head) > limit:
+        prefix = head.split('：', 1)[0].strip()
+        if len(prefix) >= 4:
+            head = prefix
+        if len(head) > limit:
+            head = head[:limit - 1].rstrip() + '…'
+    return head
+
+
+def download_detail_text(part, message):
+    full = ' '.join(str(message or '').split())
+    summary = compact_result_summary(full)
+    if not summary:
+        return '', False
+    text = part + ' · ' + ui_text(summary)
+    more = full != summary
+    if more:
+        text += ' · ' + ui_text('详情见「消息」')
+    return text, more
 
 
 def format_stock_value(value):
@@ -1628,7 +1655,11 @@ class MainWindow(FramelessMainWindow):
         return deliver_author_note(self.notifications.history)
 
     def _sync_message_badge(self):
-        self.messages_button.set_badge(self.notifications.history.unread_count)
+        history = self.notifications.history
+        if (self.messages_page is not None and self._page_host.current_page() is self.messages_page
+                and history.unread_count):
+            history.mark_all_read()
+        self.messages_button.set_badge(history.unread_count)
 
     def open_messages(self):
         marked_read = self.notifications.history.mark_all_read()
@@ -2314,7 +2345,8 @@ class MainWindow(FramelessMainWindow):
         cadence_enabled = not self.batch_running and cadence
         for widget in (self.cadence_symbol_box, self.cadence_footprint_box):
             widget.setEnabled(cadence_enabled)
-        self.cadence_name_input.setEnabled(cadence_enabled and self.cadence_symbol_box.isChecked())
+        self.cadence_name_input.setEnabled(cadence_enabled and (self.cadence_symbol_box.isChecked()
+                                                                 or self.cadence_footprint_box.isChecked()))
         self.cadence_version_box.setEnabled(cadence_enabled and (self.cadence_symbol_box.isChecked() or self.cadence_footprint_box.isChecked()))
         self.cadence_panel.setVisible(cadence and (self.cadence_symbol_box.isChecked() or self.cadence_footprint_box.isChecked()))
         self.merge_options.setVisible(merging)
@@ -2702,7 +2734,12 @@ class MainWindow(FramelessMainWindow):
         self.results[result.part] = result
         item = self.table.item(row, RESULT_COLUMN)
         item.setText(result.status)
-        item.setToolTip(result.message)
+        summary = compact_result_summary(result.message)
+        if summary:
+            more = ' '.join(str(result.message).split()) != summary
+            item.setToolTip(ui_text(summary) + ('\n' + ui_text('完整说明见「消息」') if more else ''))
+        else:
+            item.setToolTip('')
         role = {ui_text('成功'): 'success', ui_text('部分完成'): 'warning', ui_text('失败'): 'error', ui_text('无模型'): 'warning', ui_text('无数据手册'): 'warning', ui_text('已取消'): 'muted'}.get(result.status, 'text')
         item.setForeground(QColor(theme_manager().tokens[role]))
         if result.model_diagnostics and any(d.get('severity') == 'warning' for d in result.model_diagnostics):
@@ -2830,9 +2867,10 @@ class MainWindow(FramelessMainWindow):
         self.store_button.setEnabled(bool(part or self.current_preview))
         result = self.results.get(part)
         self.part_folder_button.setEnabled(bool(result and result.folder and Path(result.folder).is_dir()))
-        if result and result.message:
-            self.detail.setText(part + ' · ' + ui_text(result.message))
-            self.detail.setToolTip(result.message)
+        text, more = download_detail_text(part, result.message) if result else ('', False)
+        if text:
+            self.detail.setText(text)
+            self.detail.setToolTip(ui_text('完整说明见「消息」') if more else '')
             self.detail.show()
         else:
             self.detail.clear()
