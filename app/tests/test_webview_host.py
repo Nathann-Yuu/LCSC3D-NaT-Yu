@@ -116,6 +116,63 @@ console.log('LCSC3D_STATE:' + JSON.stringify({token: 1, status: 'ready', message
         wait_until(lambda: process.poll() is not None, message='Host process was not reaped', timeout=4)
         view.deleteLater()
 
+    def test_host_cwd_stays_outside_extracted_bundle(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            data = base / 'data'
+            host = base / 'bundle' / 'native' / 'bin'
+            host.mkdir(parents=True)
+            for name in webview_host.HOST_FILES:
+                (host / name).write_bytes(b'stub')
+
+            class DummyProcess:
+                pid = 123456
+                stdin = stdout = stderr = None
+
+                def poll(self):
+                    return 0
+
+                def wait(self, timeout=None):
+                    return 0
+
+            process = DummyProcess()
+            with patch.object(webview_host, 'host_directory', return_value=host), \
+                 patch.object(webview_host, 'data_directory', return_value=data), \
+                 patch.object(webview_host.subprocess, 'Popen', return_value=process) as popen:
+                view = WebViewWidget(self.window)
+                view._start_host()
+                kwargs = popen.call_args.kwargs
+                self.assertEqual(Path(kwargs['cwd']), data / 'webview2')
+                self.assertNotIn('bundle', Path(kwargs['cwd']).parts)
+                self.assertIn(process, webview_host._HOST_PROCESSES)
+                view._process = None
+                with webview_host._HOST_PROCESSES_LOCK:
+                    webview_host._HOST_PROCESSES.discard(process)
+                view.deleteLater()
+
+    @unittest.skipUnless(sys.platform == 'win32', 'Windows taskkill is required')
+    def test_terminate_process_tree_uses_taskkill_tree_and_waits(self):
+        class FakeProcess:
+            pid = 4321
+            waited = False
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                self.waited = True
+                return 0
+
+            def kill(self):
+                pass
+
+        process = FakeProcess()
+        with patch.object(webview_host.subprocess, 'run') as run:
+            webview_host._terminate_process_tree(process)
+        command = run.call_args.args[0]
+        self.assertEqual(command[:5], ['taskkill', '/PID', '4321', '/T', '/F'])
+        self.assertTrue(process.waited)
+
     def test_background_updates_before_content_do_not_spawn_a_host(self):
         self.view.page().setBackgroundColor('#101010')
         values = []

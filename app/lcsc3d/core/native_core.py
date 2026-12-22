@@ -16,6 +16,7 @@ import sys
 import threading
 
 from lcsc3d.core.app_logging import log_event
+from lcsc3d.core.app_paths import temporary_directory
 from lcsc3d.core.assets import RESOURCE_ROOT
 
 EXECUTABLE = 'lcsc3d-core.exe'
@@ -56,7 +57,8 @@ class NativeCoreClient:
         try:
             self._process = subprocess.Popen(
                 [str(executable)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW, cwd=str(executable.parent))
+                stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW,
+                cwd=str(temporary_directory()))
         except OSError as exc:
             self._process = None
             raise NativeCoreError('start_failed', str(exc)) from exc
@@ -96,7 +98,8 @@ class NativeCoreClient:
             except (OSError, subprocess.TimeoutExpired):
                 try:
                     process.kill()
-                except OSError:
+                    process.wait(timeout=1)
+                except (OSError, subprocess.TimeoutExpired):
                     pass
 
     def call(self, method, params=None, timeout=15):
@@ -162,7 +165,8 @@ class NativeCoreClient:
                 except (OSError, subprocess.TimeoutExpired):
                     try:
                         process.kill()
-                    except OSError:
+                        process.wait(timeout=1)
+                    except (OSError, subprocess.TimeoutExpired):
                         pass
 
 

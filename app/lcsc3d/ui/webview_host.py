@@ -38,6 +38,36 @@ _HOST_PROCESSES = set()
 _HOST_PROCESSES_LOCK = threading.Lock()
 
 
+def _terminate_process_tree(process):
+    if process is None:
+        return
+    if process.poll() is None:
+        if sys.platform == 'win32':
+            try:
+                subprocess.run(
+                    ['taskkill', '/PID', str(process.pid), '/T', '/F'],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW,
+                    timeout=8, check=False)
+            except (OSError, subprocess.SubprocessError):
+                try:
+                    process.kill()
+                except OSError:
+                    pass
+        else:
+            try:
+                process.terminate()
+            except OSError:
+                pass
+    try:
+        process.wait(timeout=1)
+    except (OSError, subprocess.TimeoutExpired):
+        try:
+            process.kill()
+        except OSError:
+            pass
+
+
 def host_directory() -> Path:
     override = os.environ.get('LCSC3D_WEBVIEW_HOST_DIR')
     if override:
@@ -231,11 +261,13 @@ class WebViewWidget(QWidget):
             self._process = subprocess.Popen(
                 [str(executable), '--parent', str(int(self.winId())), '--user-data', str(user_data)],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                creationflags=CREATE_NO_WINDOW, cwd=str(directory))
+                creationflags=CREATE_NO_WINDOW, cwd=str(user_data))
         except OSError as exc:
             self._process = None
             self._fail('host_start_failed', str(exc))
             return
+        with _HOST_PROCESSES_LOCK:
+            _HOST_PROCESSES.add(self._process)
         _LIVE_HOSTS.add(self)
         self._reader = threading.Thread(target=self._read_stdout, name='webview-stdout', daemon=True)
         self._reader.start()
@@ -545,17 +577,9 @@ class WebViewWidget(QWidget):
     def _reap_process(process):
         try:
             try:
-                process.wait(timeout=0.6)
+                process.wait(timeout=0.8)
             except subprocess.TimeoutExpired:
-                process.terminate()
-                try:
-                    process.wait(timeout=0.6)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    try:
-                        process.wait(timeout=0.4)
-                    except subprocess.TimeoutExpired:
-                        pass
+                _terminate_process_tree(process)
         except OSError:
             pass
         finally:
@@ -567,6 +591,10 @@ class WebViewWidget(QWidget):
                     stream.close()
             except (OSError, ValueError):
                 pass
+
+    def closeEvent(self, event):
+        self.shutdown()
+        super().closeEvent(event)
 
     def shutdown(self):
         if self._closed:
@@ -591,11 +619,7 @@ def _wait_for_host_processes(timeout=2.5):
     with _HOST_PROCESSES_LOCK:
         remaining = list(_HOST_PROCESSES)
     for process in remaining:
-        if process.poll() is None:
-            try:
-                process.kill()
-            except OSError:
-                pass
+        _terminate_process_tree(process)
         with _HOST_PROCESSES_LOCK:
             _HOST_PROCESSES.discard(process)
 

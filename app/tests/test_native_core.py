@@ -43,6 +43,25 @@ class NativeCoreProtocolTests(unittest.TestCase):
         self.assertEqual((response['id'], response['ok']), (7, True))
         self.assertEqual(response['result']['name'], 'lcsc3d-core')
 
+    def test_working_directory_stays_outside_extracted_bundle(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            exe = base / 'bundle' / 'native' / 'bin' / 'lcsc3d-core.exe'
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b'MZ')
+            temp = base / 'temp'
+            temp.mkdir()
+            client = native_core.NativeCoreClient()
+            with patch.object(native_core, 'native_core_path', return_value=exe), \
+                 patch.object(native_core, 'temporary_directory', return_value=temp), \
+                 patch.object(native_core.subprocess, 'Popen') as popen:
+                popen.return_value.stdout = None
+                client._start()
+            cwd = Path(popen.call_args.kwargs['cwd'])
+            self.assertEqual(cwd, temp)
+            self.assertNotIn('bundle', cwd.parts)
+            client._process = None
+
 
 class NativeCoreParityTests(unittest.TestCase):
     def setUp(self):
