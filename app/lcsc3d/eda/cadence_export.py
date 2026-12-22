@@ -10,7 +10,7 @@ from lcsc3d.core import file_io
 from lcsc3d.core.app_logging import log_event, record_error, safe_part, traced
 from lcsc3d.core.app_paths import temporary_directory
 from lcsc3d.core.errors import Cancelled, DownloadError
-from lcsc3d.eda.cadence_allegro import build_allegro_library
+from lcsc3d.eda.cadence_allegro import allegro_package_names, build_allegro_library
 from lcsc3d.eda.cadence_env import discover_installations, select_installation
 from lcsc3d.eda.cadence_orcad import build_orcad_library
 
@@ -91,6 +91,7 @@ def export_batch(results, entries, options, check=lambda: None, *, on_progress=N
     output_root = options.output_root()
     library_stem = cadence_library_stem(getattr(options, 'cadence_library_name', ''))
     cadence_dir = output_root / library_stem
+    package_names = allegro_package_names([entries[row.part][0] for row in rows])
     try:
         output_root.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -117,7 +118,8 @@ def export_batch(results, entries, options, check=lambda: None, *, on_progress=N
                         on_progress(row.part, .85)
                 components = [entries[row.part][0] for row in orcad_rows]
                 built = build_orcad_library(components, stem, target, install=install,
-                                            append=False, check=check)
+                                            append=False, check=check,
+                                            footprint_names=package_names)
                 check()
                 if not built.success or built.library_path is None:
                     raise DownloadError(built.error or 'OrCAD 符号库导出失败')
@@ -185,7 +187,8 @@ def export_batch(results, entries, options, check=lambda: None, *, on_progress=N
                 components = [entries[row.part][0] for row in allegro_rows]
                 built = build_allegro_library(components, target_stage, install=install,
                                               bind_3d=bool(options.bind_3d_models),
-                                              step_files=step_files or None, check=check)
+                                              step_files=step_files or None, check=check,
+                                              package_names=package_names)
                 check()
                 committed = []
                 for source in built.files:

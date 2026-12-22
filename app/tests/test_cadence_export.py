@@ -59,8 +59,10 @@ class CadenceExportTests(unittest.TestCase):
                           cadence_version='24.1', bind_3d_models=False)
         seen = {}
 
-        def fake_build(components, name, target, *, install=None, append=False, check=lambda: None):
+        def fake_build(components, name, target, *, install=None, append=False, check=lambda: None,
+                       footprint_names=None):
             seen['name'] = name
+            seen['footprint_names'] = footprint_names
             seen['target'] = Path(target)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(b'OLB-DATA')
@@ -85,6 +87,51 @@ class CadenceExportTests(unittest.TestCase):
         self.assertEqual(row.export_errors, [])
         self.assertEqual(list(Path(seen['target']).parent.parent.glob('cadence-orcad-*')), [])
 
+    def test_orcad_and_allegro_share_safe_footprint_package_name(self):
+        raw_name = 'LQFP-100_L14.0-W14.0-P0.50-LS16.0-BL'
+        component = make_allegro_component(part='C730183', footprint_name=raw_name)
+        row = Result('C730183', '等待合并')
+        row.pending_formats.extend(['ORCAD_OLB', 'ALLEGRO_PCB'])
+        options = Options(self.output, ('ORCAD_OLB', 'ALLEGRO_PCB'),
+                          cadence_library_name='STM32H743VGT6', bind_3d_models=False)
+        seen = {}
+
+        def fake_orcad(components, name, target, *, install=None, append=False, check=lambda: None,
+                       footprint_names=None):
+            seen['orcad'] = footprint_names
+            target = Path(target)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b'OLB')
+            return OrcadBuildResult(True, 'olb', target, (target,), ())
+
+        def fake_allegro(components, target_dir, *, install=None, bind_3d=False,
+                         step_files=None, check=lambda: None, package_names=None):
+            seen['allegro'] = package_names
+            target_dir = Path(target_dir)
+            target_dir.mkdir(parents=True, exist_ok=True)
+            package = package_names['C730183']
+            dra, psm = target_dir / (package + '.dra'), target_dir / (package + '.psm')
+            dra.write_bytes(b'DRA')
+            psm.write_bytes(b'PSM')
+            return AllegroBuildResult(
+                True, (dra, psm),
+                {'C730183': {'status': 'created', 'dra': dra, 'psm': psm,
+                             'step_bound': False, 'warning': ''}}, (), '')
+
+        with patch.object(cadence_export, 'select_installation', return_value=None), \
+                patch.object(cadence_export, 'build_orcad_library', side_effect=fake_orcad), \
+                patch.object(cadence_export, 'build_allegro_library', side_effect=fake_allegro):
+            export_batch([row], {'C730183': (component, self.output / 'C730183', {})}, options)
+        package = seen['orcad']['C730183']
+        self.assertEqual(package, seen['allegro']['C730183'])
+        self.assertNotIn('.', package)
+        self.assertLessEqual(len(package), 31)
+        self.assertEqual(row.completed_formats, ['ORCAD_OLB', 'ALLEGRO_PCB'])
+        self.assertEqual(row.status, '等待合并')
+        library_folder = self.output / 'STM32H743VGT6'
+        self.assertTrue((library_folder / (package + '.dra')).is_file())
+        self.assertTrue((library_folder / (package + '.psm')).is_file())
+
     def test_edif_fallback_commits_edf_and_config_and_reports_warning(self):
         component = make_symbol_component()
         row = Result('C1', '等待合并')
@@ -108,7 +155,7 @@ class CadenceExportTests(unittest.TestCase):
         seen = {}
 
         def fake_build(components, target_dir, *, install=None, bind_3d=False,
-                       step_files=None, check=lambda: None):
+                       step_files=None, check=lambda: None, package_names=None):
             target_dir = Path(target_dir)
             dra = target_dir / 'C1.dra'
             psm = target_dir / 'C1.psm'
@@ -274,6 +321,37 @@ class CadenceUiTests(unittest.TestCase):
         self.assertEqual(options.cadence_library_name, 'MyCadence')
         self.assertEqual(options.cadence_version, '17.4')
         self.assertEqual(options.output_root(), Path(restored.path_input.text()).expanduser().resolve())
+
+    def test_cadence_library_name_defaults_to_material_and_manual_name_persists(self):
+        w = self.window
+        w.export_target_box.setCurrentIndex(w.export_target_box.findData('cadence'))
+        w.input.setPlainText('C730183')
+        with patch.object(w, 'request_component_info'), patch.object(w, 'show_preview'):
+            w.load_queue()
+            w.update_component_info(w.info_revision, 'C730183',
+                                    {'title': 'STM32H743VGT6', 'model': 'LQFP-100'}, '')
+            self.assertEqual(w.cadence_name_input.text(), 'STM32H743VGT6')
+            self.assertEqual(w.export_options().cadence_library_name, 'STM32H743VGT6')
+            w.cadence_name_input.setText('MyCadence')
+            w.update_component_info(w.info_revision, 'C730183',
+                                    {'title': 'STM32H743VGT6', 'model': 'LQFP-100'}, '')
+            self.assertEqual(w.cadence_name_input.text(), 'MyCadence')
+            self.assertTrue(w.save_settings())
+            saved = json.loads(self.main.SETTINGS_PATH.read_text(encoding='utf-8'))
+            self.assertTrue(saved['cadence_library_name_custom'])
+            restored = self.create_window()
+            self.assertEqual(restored.cadence_name_input.text(), 'MyCadence')
+            restored.cadence_name_input.clear()
+            self.assertEqual(restored.cadence_name_input.text(), 'LC-Lib Conversion Tools')
+            restored.input.setPlainText('C730183')
+            with patch.object(restored, 'request_component_info'), patch.object(restored, 'show_preview'):
+                restored.load_queue()
+                restored.update_component_info(restored.info_revision, 'C730183',
+                                               {'title': 'STM32H743VGT6'}, '')
+            self.assertEqual(restored.cadence_name_input.text(), 'STM32H743VGT6')
+            self.assertTrue(restored.save_settings())
+            saved = json.loads(self.main.SETTINGS_PATH.read_text(encoding='utf-8'))
+            self.assertFalse(saved['cadence_library_name_custom'])
 
     def test_cadence_version_display_handles_missing_installation(self):
         from PySide6.QtWidgets import QLabel

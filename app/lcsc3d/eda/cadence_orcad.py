@@ -8,7 +8,7 @@ are backed up and restored when anything fails.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, ROUND_HALF_UP
 import hashlib
 import math
@@ -20,6 +20,7 @@ import subprocess
 import tempfile
 import time
 
+from lcsc3d.core.app_logging import log_event
 from lcsc3d.core.errors import Cancelled, DownloadError, EdaError
 from lcsc3d.eda.eda_ir import (D, Point, Pin, Graphic, decimal, rotate, require_domain,
                                check_extensions, graphic_paths)
@@ -1092,7 +1093,8 @@ def _olb_error_hint(detail: str) -> str:
 
 
 def build_orcad_library(components, library_name, target_path, *, install=None,
-                        append=False, work_dir=None, check=lambda: None) -> OrcadBuildResult:
+                        append=False, work_dir=None, check=lambda: None,
+                        footprint_names: dict[str, str] | None = None) -> OrcadBuildResult:
     """Build (or append) an OrCAD Capture .olb, falling back to EDIF when Cadence is absent."""
     target = Path(os.path.abspath(target_path))
     if not str(library_name or '').strip():
@@ -1104,6 +1106,9 @@ def build_orcad_library(components, library_name, target_path, *, install=None,
     components = list(components)
     if not components:
         return OrcadBuildResult(False, 'olb', None, (), (), '没有可导出的器件')
+    if footprint_names:
+        components = [replace(component, footprint_name=footprint_names.get(component.part, component.footprint_name))
+                      for component in components]
     if install is None:
         try:
             install = select_installation()
@@ -1214,7 +1219,10 @@ def build_orcad_library(components, library_name, target_path, *, install=None,
             raise DownloadError('写入目标 .olb 失败，已保持原库不变：' + str(exc)) from exc
         warnings = []
         if recovered:
-            warnings.append('Cadence XMATIC_XML2OLB 在写完 .olb 后未自行退出，已通过 DboSession 校验库内容后终止后台进程。')
+            # SPB 24.1 keeps XMATIC_XML2OLB spinning after writing; the staged
+            # file already passed DboSession verification, so this is routine.
+            log_event('INFO', 'export.cadence_orcad_helper_stopped', packages=len(expected),
+                      verified=True)
         if log_text and ('ERROR' in log_text or 'Error' in log_text) and 'SPSMI-' not in log_text:
             snippet = _compact(log_text, 200)
             warnings.append('XMATIC_XML2OLB 日志包含提示，请检查生成结果：' + snippet)

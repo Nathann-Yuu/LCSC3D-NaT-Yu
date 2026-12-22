@@ -62,6 +62,7 @@ from lcsc3d.ui.branding import BrandLogo
 from lcsc3d.services.international_store import storefront_url
 from lcsc3d.services.announcements import deliver_author_note
 from lcsc3d.core.app_paths import data_directory, configure_runtime_paths, updates_directory, default_download_directory
+from lcsc3d.core.file_io import safe_filename
 from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
@@ -606,6 +607,8 @@ class MainWindow(FramelessMainWindow):
         self.welcome_about_seen = True
         self.welcome_about_count = 0
         self._welcome_checked = False
+        self._cadence_name_auto = True
+        self._updating_cadence_name = False
         self.tray_icon = None
         self.tray_menu = None
         self.tray_show_action = None
@@ -932,7 +935,9 @@ class MainWindow(FramelessMainWindow):
         self.cadence_name_input = QLineEdit('LC-Lib Conversion Tools')
         self.cadence_name_input.setAccessibleName(ui_text('Cadence 库名称'))
         self.cadence_name_input.setPlaceholderText(ui_text('Cadence 库名称'))
+        self.cadence_name_input.setToolTip(ui_text('默认使用当前物料名称；留空可恢复自动名称'))
         self.cadence_name_input.setMaximumWidth(260)
+        self.cadence_name_input.textChanged.connect(self._cadence_name_changed)
         cadence_name_row.addWidget(self.cadence_name_input, 1, Qt.AlignVCenter)
         cadence_name_row.addWidget(label('.olb', 'muted'), 0, Qt.AlignVCenter)
         cadence_name_row.addStretch()
@@ -1441,8 +1446,22 @@ class MainWindow(FramelessMainWindow):
         self.cadence_symbol_box.setChecked(settings.get('cadence_symbol') is True)
         self.cadence_footprint_box.setChecked(settings.get('cadence_footprint') is True)
         cadence_name = settings.get('cadence_library_name')
-        self.cadence_name_input.setText(
-            cadence_name if isinstance(cadence_name, str) and cadence_name.strip() else 'LC-Lib Conversion Tools')
+        cadence_custom = settings.get('cadence_library_name_custom')
+        if cadence_custom is True:
+            self._cadence_name_auto = False
+        elif cadence_custom is False:
+            self._cadence_name_auto = True
+        else:
+            self._cadence_name_auto = not (isinstance(cadence_name, str) and cadence_name.strip()
+                                            and cadence_name.strip() != 'LC-Lib Conversion Tools')
+        self._updating_cadence_name = True
+        try:
+            self.cadence_name_input.setText(
+                cadence_name if not self._cadence_name_auto and isinstance(cadence_name, str) and cadence_name.strip()
+                else 'LC-Lib Conversion Tools')
+        finally:
+            self._updating_cadence_name = False
+        self._refresh_cadence_library_name()
         cadence_version = settings.get('cadence_version')
         self._refresh_cadence_versions(cadence_version if isinstance(cadence_version, str) else '')
         self.kicad_lib_merge_box.blockSignals(True)
@@ -1534,6 +1553,7 @@ class MainWindow(FramelessMainWindow):
                 'cadence_symbol': self.cadence_symbol_box.isChecked(),
                 'cadence_footprint': self.cadence_footprint_box.isChecked(),
                 'cadence_library_name': self.cadence_name_input.text(),
+                'cadence_library_name_custom': not self._cadence_name_auto,
                 'cadence_version': self.cadence_version_box.currentData() or '',
                 'merge_schlib': self.merge_schlib_box.isChecked(), 'merge_pcblib': self.merge_pcblib_box.isChecked(),
                 'schlib_name': self.schlib_name_input.text(), 'pcblib_name': self.pcblib_name_input.text(),
@@ -1653,6 +1673,34 @@ class MainWindow(FramelessMainWindow):
         if not self.settings_enabled:
             return None
         return deliver_author_note(self.notifications.history)
+
+    def _cadence_material_name(self, part):
+        result = self.results.get(part)
+        info = self.component_info.get(part, {})
+        value = ((result.title if result else '') or info.get('title') or info.get('model')
+                 or (result.model if result else '') or part)
+        return safe_filename(str(value)).strip(' .') or str(part)
+
+    def _refresh_cadence_library_name(self):
+        if not hasattr(self, 'cadence_name_input') or not self._cadence_name_auto:
+            return
+        parts = [self.ids[row] for row in self.checked_rows()] if self.ids else []
+        if len(parts) != 1:
+            parts = self.ids if len(self.ids) == 1 else []
+        name = self._cadence_material_name(parts[0]) if parts else 'LC-Lib Conversion Tools'
+        if self.cadence_name_input.text() != name:
+            self._updating_cadence_name = True
+            try:
+                self.cadence_name_input.setText(name)
+            finally:
+                self._updating_cadence_name = False
+
+    def _cadence_name_changed(self, text):
+        if self._updating_cadence_name:
+            return
+        self._cadence_name_auto = not str(text).strip()
+        if self._cadence_name_auto:
+            self._refresh_cadence_library_name()
 
     def _sync_message_badge(self):
         history = self.notifications.history
@@ -2009,6 +2057,7 @@ class MainWindow(FramelessMainWindow):
             if part not in self.component_info and not (result and (result.title or result.model)):
                 item.setText(ui_text('查询失败'))
                 item.setToolTip(error + ui_text('\n点击「载入列表」重试；仍可勾选下载'))
+            self._refresh_cadence_library_name()
             return
         previous = self.component_info.get(part, {})
         def first_value(*values):
@@ -2033,6 +2082,7 @@ class MainWindow(FramelessMainWindow):
         item.setText(display_info.get('title') or display_info.get('model') or ui_text('未提供型号'))
         item.setToolTip(self.component_tooltip(display_info))
         self._update_metadata_items(self.info_rows[part], display_info)
+        self._refresh_cadence_library_name()
 
     def component_info_finished(self):
         worker, self.info_worker = self.info_worker, None
@@ -2056,6 +2106,7 @@ class MainWindow(FramelessMainWindow):
         self.invert_selection_button.setEnabled(enabled)
         self.remove_checked_button.setEnabled(enabled and bool(self.checked_rows()) and not self.close_when_finished)
         self.update_start_button()
+        self._refresh_cadence_library_name()
 
     def update_start_button(self):
         running = self.batch_running
@@ -2765,6 +2816,7 @@ class MainWindow(FramelessMainWindow):
             self.progress_bar.setFraction(sum(part in self.results and self.results[part].status != ui_text('等待合并')
                 for part in parts) / max(1, len(parts)), immediate=True)
         self.selection_changed()
+        self._refresh_cadence_library_name()
 
     def complete_batch(self, results):
         ok = sum(r.status == ui_text('成功') for r in results)
@@ -2855,6 +2907,7 @@ class MainWindow(FramelessMainWindow):
     def selection_changed(self):
         part = self.selected_part()
         self.update_download_detail(part)
+        self._refresh_cadence_library_name()
         if part and part != self.current_preview:
             self.show_preview(part)
 

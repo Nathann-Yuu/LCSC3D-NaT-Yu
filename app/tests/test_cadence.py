@@ -294,6 +294,21 @@ class OrcadXmlTests(unittest.TestCase):
                    for item in physical.findall('PinNumber')]
         self.assertEqual(numbers, [('1', '0'), ('2', '1'), ('3', '2')])
 
+    def test_footprint_names_override_links_orcad_to_sanitized_allegro_package(self):
+        raw_name = 'LQFP-100_L14.0-W14.0-P0.50-LS16.0-BL'
+        component = make_allegro_component(part='C730183', footprint_name=raw_name)
+        safe_name = cadence_allegro.allegro_package_names([component])['C730183']
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            target = base / 'out' / 'STM32H743VGT6.olb'
+            install = CadenceInstall(root=base / 'NoCadence', version='')
+            result = build_orcad_library([component], 'STM32H743VGT6', target, install=install,
+                                         footprint_names={'C730183': safe_name})
+            self.assertTrue(result.success)
+            edif = result.library_path.read_text(encoding='ascii')
+            self.assertIn(safe_name, edif)
+            self.assertNotIn(raw_name, edif)
+
     def test_multi_unit_package_and_cell_names(self):
         component = make_dual_component()
         xml = generate_orcad_xml([component], 'DualLib')
@@ -477,6 +492,23 @@ class OrcadTclMockTests(unittest.TestCase):
         self.assertTrue((target.parent / 'Existing.olb.bak').read_bytes() == b'ORIGINAL-OLB')
         self.assertIn(' 1 "', scripts[0])
 
+    def test_stuck_xmatic_recovery_is_logged_without_scary_user_warning(self):
+        target = self.tmp / 'out' / 'Recovered.olb'
+
+        def fake_xmatic(install, xml_path, working_olb, *args, **kwargs):
+            working_olb.write_bytes(b'RECOVERED-OLB')
+            return True, '', '', True
+
+        with patch.object(cadence_orcad, '_write_olb_via_xmatic', side_effect=fake_xmatic), \
+             patch.object(cadence_orcad, '_list_olb_packages', side_effect=self._fake_list_packages):
+            result = build_orcad_library(
+                [make_symbol_component()], 'Recovered', target, install=self.install,
+                work_dir=self.tmp / 'work')
+        self.assertTrue(result.success, result.error)
+        self.assertEqual(result.mode, 'olb')
+        self.assertEqual(result.warnings, ())
+        self.assertEqual(target.read_bytes(), b'RECOVERED-OLB')
+
     def test_verification_failure_rolls_back_and_reports_error(self):
         target = self.tmp / 'out' / 'Verify.olb'
         target.parent.mkdir(parents=True)
@@ -558,6 +590,77 @@ class AllegroPlanningTests(unittest.TestCase):
                 self.assertTrue(package['dra'].endswith('.dra'))
                 self.assertTrue(package['psm'].endswith('.psm'))
             self.assertTrue((work / 'pcb_out').is_dir())
+
+    def test_dotted_and_long_package_names_use_safe_short_allegro_names(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            raw_name = 'LQFP-100_L14.0-W14.0-P0.50-LS16.0-BL'
+            component = make_allegro_component(footprint_name=raw_name)
+            work = base / 'work'
+            fake = CadenceInstall(root=base / 'SPB_24.1', version='24.1')
+            result = build_allegro_library([component], base / 'out', install=fake, work_dir=work)
+            self.assertFalse(result.success)
+            manifest = json.loads((work / 'manifest.json').read_text(encoding='utf-8'))
+            package = manifest['packages'][0]
+            self.assertRegex(package['name'], r'^[A-Za-z0-9_-]+$')
+            self.assertNotIn('.', package['name'])
+            self.assertLessEqual(len(package['name']), 31)
+            self.assertEqual(package['dra'], package['name'] + '.dra')
+            self.assertEqual(package['psm'], package['name'] + '.psm')
+            skill = (work / 'build_all.il').read_text(encoding='utf-8')
+            runner = (work / 'runner.scr').read_text(encoding='utf-8')
+            self.assertIn(f'_lcsc3dCompileSymbol("{package["name"]}" "package")', skill)
+            self.assertIn('COMPILE:C1=OK', skill)
+            self.assertIn('SAVE:C1=FAIL', skill)
+            self.assertIn(package['name'], runner)
+
+    def test_body_cutout_regions_are_outlined_without_repeated_warnings(self):
+        from dataclasses import replace
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            component = make_allegro_component()
+            cutout = Graphic('region', path='M -2 -2 L -1 -2 L -1 -1 L -2 -1 Z',
+                             layer='top_component_shape', region_type='cutout',
+                             fill='#000000', stroke=Stroke(D('0.1')))
+            component = replace(component, footprint=replace(
+                component.footprint, items=component.footprint.items + (cutout,)))
+            work = base / 'work'
+            fake = CadenceInstall(root=base / 'SPB_24.1', version='24.1')
+            result = build_allegro_library([component], base / 'out', install=fake, work_dir=work)
+            self.assertFalse(result.success)
+            self.assertFalse(any('区域类型' in warning for warning in result.warnings))
+            self.assertEqual(result.per_part['C1']['warning'], '')
+            skill = (work / 'build_all.il').read_text(encoding='utf-8')
+            self.assertIn('axlDBCreatePath(path "PACKAGE GEOMETRY/ASSEMBLY_TOP")', skill)
+
+    def test_missing_psm_reports_compile_failure_and_keeps_partial_dra_out_of_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            exe = base / 'allegro.exe'
+            exe.write_bytes(b'MZ-stub')
+            install = CadenceInstall(root=base, version='24.1', allegro_exe=exe)
+            out = base / 'out'
+
+            def fake_run(allegro_exe, args_prefix, work_dir, jrl_path, runner_path, env, timeout):
+                manifest = json.loads((Path(work_dir).parent / 'manifest.json').read_text(encoding='utf-8'))
+                package = manifest['packages'][0]
+                (Path(work_dir) / package['dra']).write_bytes(b'PARTIAL-DRA')
+                (Path(work_dir).parent / 'allegro_receipt.txt').write_text(
+                    'COMPILE:C1=FAIL\nSAVE:C1=FAIL\nPKG:C1=FAIL\n', encoding='utf-8')
+                return 0, '', '', False
+
+            with patch.object(cadence_allegro, '_run_allegro_attempt', side_effect=fake_run), \
+                 patch.object(cadence_allegro, '_capture_registry_tree', return_value=None):
+                result = build_allegro_library([make_allegro_component()], out,
+                                               install=install, work_dir=base / 'work')
+            self.assertFalse(result.success)
+            self.assertEqual(result.files, ())
+            self.assertFalse(out.exists() and any(out.iterdir()))
+            warning = result.per_part['C1']['warning']
+            self.assertIn('编译封装失败', warning)
+            self.assertIn('未生成 .psm', warning)
+            self.assertIn('未完成中间文件，未导出', warning)
+            self.assertEqual(result.per_part['C1']['dra'], None)
 
     def test_legacy_166_truncates_long_package_names_and_uses_step_form(self):
         with tempfile.TemporaryDirectory() as folder:

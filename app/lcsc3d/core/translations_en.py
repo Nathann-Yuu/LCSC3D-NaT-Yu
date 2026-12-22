@@ -190,6 +190,7 @@ ENGLISH = {
     '收藏完成 {0} 项，失败 {1} 项。': 'Saved {0} favorites; {1} failed.',
 
     '消息': 'Messages',
+    '默认使用当前物料名称；留空可恢复自动名称': 'Uses the current part name by default; clear this field to restore the automatic name',
     '详情见「消息」': 'Details in Messages',
     '完整说明见「消息」': 'See Messages for full details',
     '作者的话': 'A Note from the Author',

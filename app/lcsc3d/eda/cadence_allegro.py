@@ -3,7 +3,8 @@
 Builds a complete SKILL batch and runner script from the EDA IR, then runs
 Allegro PCB Editor headlessly with an isolated HOME/pcbenv and a single-version
 Cadence environment. Version compatibility:
-* SPB 16.6+: package names are limited to 31 characters.
+* All SPB releases: package names are limited to 31 characters and use
+  letters, digits, underscores and hyphens only.
 * SPB 17.2+: STEP models use ``axlStepSet``.
 * Older SPB releases without ``axlStepSet`` fall back to ``step pkg map``.
 """
@@ -32,7 +33,7 @@ from lcsc3d.eda.cadence_env import (CadenceInstall, cadence_process_env, select_
 
 _ALLEGRO_TIMEOUT = 90
 _PACKAGE_LEGACY_LIMIT = 31
-_PACKAGE_MODERN_LIMIT = 100
+_PACKAGE_MODERN_LIMIT = 31
 
 
 @dataclass(frozen=True)
@@ -123,7 +124,7 @@ def _skill_path_string(path: Path) -> str:
 
 
 def _skill_identifier(value, fallback: str = 'part', limit: int = 100) -> str:
-    text = re.sub(r'[^A-Za-z0-9_.\-]+', '_', str(value or '')).strip('._-')
+    text = re.sub(r'[^A-Za-z0-9_\-]+', '_', str(value or '')).strip('._-')
     if not text:
         text = fallback
     if len(text) > limit:
@@ -164,6 +165,37 @@ class _NameRegistry:
                 raise DownloadError('Allegro 名称冲突过多')
         self.names[safe] = signature
         return safe
+
+
+def _package_signature(footprint, raw_name: str, check) -> str:
+    item_signatures = []
+    for item in footprint.items:
+        check()
+        if isinstance(item, Pad):
+            item_signatures.append(('P', item.number, item.shape, item.center, item.copper_center,
+                                    item.size, item.vertices, item.rotation, item.layer, item.drill,
+                                    item.slot_length, item.drill_rotation, item.plated))
+        elif isinstance(item, Via):
+            item_signatures.append(('V', item.center, item.diameter, item.drill))
+        elif isinstance(item, Graphic):
+            item_signatures.append(('G', item.kind, item.layer, item.points, item.text, item.fill))
+    return hashlib.sha1(raw_name.encode('utf-8')).hexdigest() + ':' + repr(item_signatures)
+
+
+def allegro_package_names(components, *, check=lambda: None) -> dict[str, str]:
+    """Plan the same safe package names used for Allegro and OrCAD footprint links."""
+    registry = _NameRegistry(_PACKAGE_MODERN_LIMIT)
+    names: dict[str, str] = {}
+    for index, component in enumerate(components):
+        try:
+            footprint = require_domain(component, 'footprint')
+        except EdaError:
+            continue
+        raw_name = str(footprint.name or component.footprint_name or component.part or f'FOOTPRINT_{index + 1}')
+        part_key = str(component.part or f'PART{index + 1}')
+        names[part_key] = registry.unique(raw_name, _package_signature(footprint, raw_name, check),
+                                          force_shorten=False)
+    return names
 
 
 def _rotate_xy(x: float, y: float, degrees: float) -> tuple[float, float]:
@@ -433,6 +465,9 @@ def _emit_shape(points: list[tuple[float, float]], layer: str) -> list[str]:
     return lines
 
 
+_ALLEGRO_BODY_LAYERS = frozenset({'component_shape', 'top_component_shape', 'top_component_mark'})
+
+
 def _graphics_ops(item: Graphic, check) -> _GraphicsOp:
     check_extensions(item)
     if not item.visible:
@@ -456,7 +491,9 @@ def _graphics_ops(item: Graphic, check) -> _GraphicsOp:
     if layer is None:
         return _GraphicsOp((), warnings=(f'已跳过不支持的 Allegro 图形图层：{item.layer}',))
     warnings = []
-    if item.kind == 'region' and item.region_type in ('cutout', 'npth'):
+    body_cutout = (item.kind == 'region' and item.region_type == 'cutout'
+                   and item.layer in _ALLEGRO_BODY_LAYERS)
+    if item.kind == 'region' and item.region_type in ('cutout', 'npth') and not body_cutout:
         return _GraphicsOp((), warnings=(f'已跳过 Allegro 暂不支持的区域类型：{item.region_type}',))
     contours = _contours(item, check)
     if not contours:
@@ -479,7 +516,9 @@ def _graphics_ops(item: Graphic, check) -> _GraphicsOp:
         warnings.append('Allegro 不支持圆角矩形，已按直角输出')
     for contour in contours:
         all_points.extend(contour)
-        if item.kind in ('polygon', 'region') or filled:
+        if body_cutout:
+            lines.extend(_emit_path(contour, max(width, 0.05), layer, closed=True))
+        elif item.kind in ('polygon', 'region') or filled:
             if item.kind == 'polyline' and not filled:
                 lines.extend(_emit_path(contour, width, layer,
                                         closed=contour[0] == contour[-1]))
@@ -573,23 +612,13 @@ def _plan_component(component, index: int, legacy: bool, shapes: dict[str, _Shap
                     padstacks: dict[str, _PadStackPlan], shape_registry: _NameRegistry,
                     pad_registry: _NameRegistry, package_registry: _NameRegistry,
                     bind_3d: bool, step_files_norm: dict[str, Path], step_dir: Path,
-                    copy_step: bool, warnings: list[str], check) -> _PackagePlan:
+                    copy_step: bool, warnings: list[str], check,
+                    package_name: str | None = None) -> _PackagePlan:
     footprint = require_domain(component, 'footprint')
     raw_name = str(footprint.name or component.footprint_name or component.part or f'FOOTPRINT_{index + 1}')
-    limit = _PACKAGE_LEGACY_LIMIT if legacy else _PACKAGE_MODERN_LIMIT
-    item_signatures = []
-    for item in footprint.items:
-        check()
-        if isinstance(item, Pad):
-            item_signatures.append(('P', item.number, item.shape, item.center, item.copper_center,
-                                    item.size, item.vertices, item.rotation, item.layer, item.drill,
-                                    item.slot_length, item.drill_rotation, item.plated))
-        elif isinstance(item, Via):
-            item_signatures.append(('V', item.center, item.diameter, item.drill))
-        elif isinstance(item, Graphic):
-            item_signatures.append(('G', item.kind, item.layer, item.points, item.text, item.fill))
-    signature = hashlib.sha1(raw_name.encode('utf-8')).hexdigest() + ':' + repr(item_signatures)
-    package_name = package_registry.unique(raw_name, signature, force_shorten=False)
+    if package_name is None:
+        package_name = package_registry.unique(raw_name, _package_signature(footprint, raw_name, check),
+                                               force_shorten=False)
 
     pins: list[dict] = []
     graphics: list[str] = []
@@ -624,7 +653,9 @@ def _plan_component(component, index: int, legacy: bool, shapes: dict[str, _Shap
             op = _graphics_ops(item, check)
             if op.lines:
                 graphics.extend(op.lines)
-            package_warnings.extend(op.warnings)
+            for warning in op.warnings:
+                if warning not in package_warnings:
+                    package_warnings.append(warning)
     if not pads_in_order and not pins:
         raise DownloadError('官方封装没有可导出的焊盘')
 
@@ -806,27 +837,39 @@ def _emit_package_skill(lines: list[str], plan: _PackagePlan, pcb_out: Path, wor
         lines.append(f'      if(stepRes then _lcsc3dLog({_skill_string("STEP:" + part_key + "=OK")}) '
                      f'else _lcsc3dLog({_skill_string("STEP:" + part_key + "=FAIL")}))')
         lines.append('    )')
+    compile_call = f'    compileRes = _lcsc3dCompileSymbol({_skill_string(plan.name)} "package")'
+    save_call = f'    saveRes = _lcsc3dSaveDesign({_skill_path_string(dra_path)})'
+    compile_log = (f'    if(compileRes then _lcsc3dLog({_skill_string("COMPILE:" + part_key + "=OK")}) '
+                   f'else _lcsc3dLog({_skill_string("COMPILE:" + part_key + "=FAIL")}))')
+    save_log = (f'    if(saveRes then _lcsc3dLog({_skill_string("SAVE:" + part_key + "=OK")}) '
+                f'else _lcsc3dLog({_skill_string("SAVE:" + part_key + "=FAIL")}))')
+    package_log = (f'    if(compileRes && saveRes then _lcsc3dLog({_skill_string("PKG:" + part_key + "=DONE")}) '
+                   f'else _lcsc3dLog({_skill_string("PKG:" + part_key + "=FAIL")}))')
     if plan.legacy_step:
         lines.append(f'    _lcsc3dSaveDesign({_skill_path_string(dra_path)})')
         lines.append('  )')
         lines.append(')')
         lines.append('')
         lines.append(f'procedure( lcsc3dFinishPkg_{plan.index}()')
-        lines.append('  let((g)')
+        lines.append('  let((g compileRes saveRes)')
         lines.append('    when(isCallable(\'axlStepGet)')
         lines.append('      g = car(errset(axlStepGet(nil \'primary nil)))')
         lines.append(f'      if(g then _lcsc3dLog({_skill_string("STEP:" + part_key + "=OK")}) '
                      f'else _lcsc3dLog({_skill_string("STEP:" + part_key + "=FAIL")}))')
         lines.append('    )')
-        lines.append(f'    _lcsc3dCompileSymbol({_skill_string(plan.name)} "package")')
-        lines.append(f'    _lcsc3dSaveDesign({_skill_path_string(dra_path)})')
-        lines.append(f'    _lcsc3dLog({_skill_string("PKG:" + part_key + "=DONE")})')
+        lines.append(compile_call)
+        lines.append(compile_log)
+        lines.append(save_call)
+        lines.append(save_log)
+        lines.append(package_log)
         lines.append('  )')
         lines.append(')')
     else:
-        lines.append(f'    _lcsc3dCompileSymbol({_skill_string(plan.name)} "package")')
-        lines.append(f'    _lcsc3dSaveDesign({_skill_path_string(dra_path)})')
-        lines.append(f'    _lcsc3dLog({_skill_string("PKG:" + part_key + "=DONE")})')
+        lines.append(compile_call)
+        lines.append(compile_log)
+        lines.append(save_call)
+        lines.append(save_log)
+        lines.append(package_log)
         lines.append('  )')
         lines.append(')')
     lines.append('')
@@ -1336,7 +1379,8 @@ def _copy_staged_outputs(staging_pcb: Path, staging_root: Path, target_dir: Path
 
 
 def build_allegro_library(components, target_dir, *, install=None, bind_3d=False,
-                          step_files=None, work_dir=None, check=lambda: None) -> AllegroBuildResult:
+                          step_files=None, work_dir=None, check=lambda: None,
+                          package_names: dict[str, str] | None = None) -> AllegroBuildResult:
     """Build Allegro PCB footprints; returns success=False with scripts retained when Cadence is absent."""
     components = list(components)
     if not components:
@@ -1392,10 +1436,11 @@ def build_allegro_library(components, target_dir, *, install=None, bind_3d=False
                         'package': existing.name,
                     }
                     continue
+                override = (package_names or {}).get(str(component.part or f'PART{index + 1}'))
                 plan = _plan_component(
                     component, len(packages), legacy, shapes, padstacks, shape_registry,
                     pad_registry, package_registry, bind_3d, step_files_norm, staging_step,
-                    True, warnings, check)
+                    True, warnings, check, package_name=override)
                 plan.parts = [part_key]
                 packages.append(plan)
                 package_by_footprint[raw_name.casefold()] = plan
@@ -1536,13 +1581,20 @@ def build_allegro_library(components, target_dir, *, install=None, bind_3d=False
                     current = per_part[part_key].get('warning') or ''
                     per_part[part_key]['warning'] = (current + '；' if current else '') + warning_text
         else:
-            any_created = any_created
-            reason = ('仅生成 .dra，未生成 .psm' if dra_ok else '未生成 .dra/.psm 文件')
+            if dra_ok:
+                compile_state = receipt_map.get(f'COMPILE:{first_part}')
+                if compile_state == 'FAIL':
+                    reason = 'Allegro 编译封装失败，未生成 .psm（.dra 为未完成中间文件，未导出）'
+                else:
+                    reason = '仅生成 .dra，未生成 .psm（.dra 为未完成中间文件，未导出）'
+                if jrl_errors:
+                    reason += '；' + _compact(jrl_errors, 180)
+            else:
+                reason = '未生成 .dra/.psm 文件'
             for part_key in package.parts:
                 per_part[part_key].update({
                     'status': 'partial' if dra_ok else 'failed',
-                    'dra': target / package.dra_name if dra_ok else None,
-                    'psm': target / package.psm_name if psm_ok else None,
+                    'dra': None, 'psm': None,
                     'step_bound': False, 'warning': reason,
                 })
             failures.append(f'{package.name}: {reason}')
@@ -1554,8 +1606,13 @@ def build_allegro_library(components, target_dir, *, install=None, bind_3d=False
         error = note + '；' + ('；'.join(failed_parts) if failed_parts else '') if failed_parts else note
         return AllegroBuildResult(False, (), per_part, tuple(warnings), error)
 
+    complete_packages = [
+        package for package in packages
+        if (staging_pcb / package.dra_name).is_file() and (staging_pcb / package.dra_name).stat().st_size > 0
+        and (staging_pcb / package.psm_name).is_file() and (staging_pcb / package.psm_name).stat().st_size > 0
+    ]
     copied_files, missing_files = _copy_staged_outputs(
-        staging_pcb, script_dir, target, packages, shapes, padstacks, staging_step, bind_3d)
+        staging_pcb, script_dir, target, complete_packages, shapes, padstacks, staging_step, bind_3d)
     if missing_files:
         failures.append('缺少或复制失败的文件：' + ', '.join(missing_files[:8]))
     success = not failures and not timed_out and not failed_parts
