@@ -590,7 +590,10 @@ class AllegroPlanningTests(unittest.TestCase):
             self.assertIn('_lcsc3dCompileSymbol', skill)
             self.assertIn('_lcsc3dSaveDesign', skill)
             self.assertIn('setwindow pcb', runner)
-            self.assertIn('newdrawfillin', runner)
+            self.assertIn('_lcsc3dOpenDesign(', runner)
+            self.assertNotIn('newdrawfillin', runner)
+            self.assertIn('axlOpenDesign(?design designPath ?mode "n")', skill)
+            self.assertIn('axlSetSymbolType(designType)', skill)
             self.assertIn('skill load(', runner)
             self.assertTrue(runner.rstrip().endswith('exit'))
             kinds = {pad['kind'] for pad in manifest['padstacks']}
@@ -905,48 +908,6 @@ class AllegroPlanningTests(unittest.TestCase):
             self.assertNotIn('-safe', calls[1])
             self.assertEqual(calls[0][1:3], calls[1][0:2])
 
-    def test_unreachable_license_server_fails_fast_without_launching_allegro(self):
-        with tempfile.TemporaryDirectory() as folder:
-            base = Path(folder)
-            exe = base / 'allegro.exe'
-            exe.write_bytes(b'MZ-stub')
-            license_file = base / 'cadence.lic'
-            license_file.write_text('SERVER localhost ANY 5280\nVENDOR cdslmd\n', encoding='utf-8')
-            install = CadenceInstall(root=base, version='26.1', allegro_exe=exe)
-            with patch.dict(os.environ, {'CDS_LIC_FILE': str(license_file)}, clear=False), \
-                 patch.object(cadence_allegro.socket, 'create_connection',
-                              side_effect=OSError('connection refused')) as connect, \
-                 patch.object(cadence_allegro, '_candidate_pcbenv_dirs', return_value=[]), \
-                 patch.object(cadence_allegro, '_capture_registry_tree', return_value=None), \
-                 patch.object(cadence_allegro.subprocess, 'Popen',
-                              side_effect=AssertionError('Allegro must not launch')), \
-                 patch.object(cadence_allegro, 'log_event') as log_event:
-                result = build_allegro_library([make_allegro_component()], base / 'out',
-                                               install=install, work_dir=base / 'work')
-            self.assertFalse(result.success)
-            self.assertIn('许可证服务器未运行或不可达', result.error)
-            self.assertIn('localhost:5280', result.error)
-            self.assertEqual(result.per_part['C1']['status'], 'failed')
-            self.assertIn('许可证服务器', result.per_part['C1']['warning'])
-            self.assertTrue(connect.called)
-            self.assertTrue(any(call.args[:2] == ('WARNING', 'export.cadence_allegro_license_unreachable')
-                                for call in log_event.call_args_list))
-
-    def test_license_endpoints_parse_files_and_port_at_host_entries(self):
-        with tempfile.TemporaryDirectory() as folder:
-            license_file = Path(folder) / 'server.lic'
-            license_file.write_text('# comment\nSERVER 127.0.0.1 ANY 5280\n', encoding='utf-8')
-            endpoints = cadence_allegro._license_server_endpoints({
-                'CDS_LIC_FILE': str(license_file) + ';27000@license.local',
-                'LM_LICENSE_FILE': '28000@backup.local'})
-            self.assertEqual(endpoints, [('127.0.0.1', 5280), ('license.local', 27000)])
-            self.assertEqual(cadence_allegro._license_server_endpoints(
-                {'LM_LICENSE_FILE': '28000@backup.local'}), [('backup.local', 28000)])
-            with patch.object(cadence_allegro.socket, 'create_connection') as connect:
-                self.assertEqual(cadence_allegro._unreachable_license_servers(
-                    {'CDS_LIC_FILE': '5280@localhost'}), [])
-                connect.assert_called_once()
-
     def test_launch_timeout_reason_is_exposed_in_part_warning(self):
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)
@@ -975,8 +936,10 @@ class AllegroPlanningTests(unittest.TestCase):
             skill = (work / 'build_all.il').read_text(encoding='utf-8')
             runner = (work / 'runner.scr').read_text(encoding='utf-8')
             self.assertIn('when(r car(r))', skill)
+            self.assertIn('procedure( _lcsc3dOpenDesign(', skill)
             self.assertIn('axlGetVariableList("PADPATH")', skill)
             self.assertIn('procedure( _lcsc3dExit()', skill)
+            self.assertIn('errset(_lcsc3dOpenDesign(', runner)
             self.assertIn('skill errset(_lcsc3dExit())', runner)
             self.assertTrue(runner.rstrip().endswith('exit'))
 

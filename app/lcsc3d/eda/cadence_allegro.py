@@ -22,7 +22,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -37,7 +36,6 @@ from lcsc3d.eda.cadence_env import (CadenceInstall, cadence_process_env, select_
 
 
 _ALLEGRO_TIMEOUT = 60
-_LICENSE_PROBE_TIMEOUT = 0.6
 _LICENSE_FAILURE_MARKERS = (
     'no licenses available', 'cannot connect to license server',
     'license server machine is down', 'license file does not exist',
@@ -930,6 +928,18 @@ def _render_batch_skill(pcb_out: Path, step_dir: Path, work_dir: Path,
     lines.append('  )')
     lines.append(')')
     lines.append('')
+    lines.append('procedure( _lcsc3dOpenDesign(designPath designType)')
+    lines.append('  let((opened)')
+    lines.append('    opened = errset(axlOpenDesign(?design designPath ?mode "n"))')
+    lines.append('    when(opened')
+    lines.append('      unless(equal(designType "package")')
+    lines.append('        errset(axlSetSymbolType(designType))')
+    lines.append('      )')
+    lines.append('      t')
+    lines.append('    )')
+    lines.append('  )')
+    lines.append(')')
+    lines.append('')
     lines.append('procedure( _lcsc3dInitEnv()')
     lines.append('  let((padPath psmPath stepPath maxLen)')
     lines.append('    errset(axlSetVariable("allegro_long_name_size" 255))')
@@ -1035,17 +1045,14 @@ def _render_runner_scr(pcb_out: Path, work_dir: Path, skill_path: Path,
              f'skill load({_skill_path_string(skill_path)})']
     for index, shape in enumerate(shapes.values()):
         shape_dra = work_dir / f'shape_{shape.name}.dra'
-        lines.append('new')
-        lines.append(f'newdrawfillin {_skill_path_string(shape_dra)} "Shape symbol"')
+        lines.append(f'skill errset(_lcsc3dOpenDesign({_skill_path_string(shape_dra)} "shape"))')
         lines.append(f'skill lcsc3dBuildShape_{index}()')
     scratch_dra = work_dir / '_lcsc3d_pad_scratch.dra'
-    lines.append('new')
-    lines.append(f'newdrawfillin {_skill_path_string(scratch_dra)} "Package symbol"')
+    lines.append(f'skill errset(_lcsc3dOpenDesign({_skill_path_string(scratch_dra)} "package"))')
     lines.append('skill lcsc3dBuildAllPadstacks()')
     for package in packages:
         dra_path = pcb_out / package.dra_name
-        lines.append('new')
-        lines.append(f'newdrawfillin {_skill_path_string(dra_path)} "Package symbol"')
+        lines.append(f'skill errset(_lcsc3dOpenDesign({_skill_path_string(dra_path)} "package"))')
         lines.append(f'skill lcsc3dBuildPkg_{package.index}()')
         if package.legacy_step and package.step is not None:
             (rx, ry, rz), (ox, oy, oz) = package.step['rotation'], package.step['offset']
@@ -1191,10 +1198,7 @@ def _allegro_failure_message(exit_code, stdout: str, stderr: str, jrl_errors: st
         parts.append(f'Allegro 批处理执行超时（>{timeout} 秒）')
     else:
         parts.append(f'Allegro 执行失败（退出码 {exit_code}）')
-    if 'cadence license server unreachable' in combined:
-        parts.append('Cadence 许可证服务器未运行或不可达，无法启动 Allegro 导出 .dra/.psm；'
-                     '请先启动 Cadence License Manager（许可证服务）或检查 CDS_LIC_FILE 后重试')
-    elif 'no licenses available' in combined or 'license' in combined or exit_code == 2:
+    if 'no licenses available' in combined or 'license' in combined or exit_code == 2:
         parts.append('未检出当前 Cadence 版本可用的 Allegro/OrCAD PCB 许可证；请确认许可证已配置'
                      '（环境变量 CDS_LIC_FILE 或 Cadence License Manager），并能正常启动 Allegro PCB Editor')
     elif timed_out and 'copyright' in combined:
@@ -1262,90 +1266,8 @@ def _terminate_process_tree(process) -> None:
             pass
 
 
-def _license_file_endpoints(path: Path) -> list[tuple[str, int]]:
-    try:
-        text = path.read_text(encoding='utf-8', errors='replace')
-    except OSError:
-        return []
-    endpoints = []
-    for raw in text.splitlines()[:256]:
-        line = raw.strip()
-        if not line.upper().startswith('SERVER '):
-            continue
-        parts = line.split()
-        if len(parts) >= 4 and parts[1] and parts[3].isdigit():
-            port = int(parts[3])
-            if 0 < port < 65536:
-                endpoints.append((parts[1], port))
-    return endpoints
-
-
-def _license_server_endpoints(env: dict[str, str]) -> list[tuple[str, int]]:
-    endpoints: list[tuple[str, int]] = []
-    seen: set[tuple[str, int]] = set()
-    keys = ('CDS_LIC_FILE', 'CADENCE_LIC_FILE')
-    if not any(str(env.get(key) or '').strip() for key in keys):
-        keys = ('LM_LICENSE_FILE',)
-    for key in keys:
-        value = str(env.get(key) or '')
-        for raw in value.split(';'):
-            item = raw.strip().strip('"')
-            if not item:
-                continue
-            match = re.fullmatch(r'(\d{2,5})@([^\s@;]+)', item)
-            candidates = ([(match.group(2), int(match.group(1)))] if match and 0 < int(match.group(1)) < 65536
-                          else _license_file_endpoints(Path(item)))
-            for host, port in candidates:
-                identity = (host.casefold(), port)
-                if identity not in seen:
-                    seen.add(identity)
-                    endpoints.append((host, port))
-    return endpoints
-
-
-def _license_server_reachable(host: str, port: int, timeout: float = _LICENSE_PROBE_TIMEOUT) -> bool:
-    try:
-        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except OSError:
-        infos = []
-    addresses: list[str] = []
-    for info in infos:
-        address = info[4][0]
-        if address not in addresses:
-            addresses.append(address)
-    if host.casefold() in ('localhost', '127.0.0.1', '::1'):
-        try:
-            local = socket.gethostbyname(socket.gethostname())
-            if local not in addresses:
-                addresses.append(local)
-        except OSError:
-            pass
-    for address in addresses:
-        try:
-            with socket.create_connection((address, port), timeout=timeout):
-                return True
-        except OSError:
-            continue
-    return False
-
-
-def _unreachable_license_servers(env: dict[str, str]) -> list[tuple[str, int]]:
-    endpoints = _license_server_endpoints(env)
-    if not endpoints:
-        return []
-    if any(_license_server_reachable(host, port) for host, port in endpoints):
-        return []
-    return endpoints
-
-
 def _run_allegro_attempt(allegro_exe: Path, args_prefix: list[str], work_dir: Path,
                          jrl_path: Path, runner_path: Path, env: dict[str, str], timeout: int):
-    unreachable = _unreachable_license_servers(env)
-    if unreachable:
-        servers = '、'.join(f'{host}:{port}' for host, port in unreachable)
-        log_event('WARNING', 'export.cadence_allegro_license_unreachable',
-                  endpoints=len(unreachable), host=unreachable[0][0][:80], port=unreachable[0][1])
-        return 1, '', f'Cadence license server unreachable: {servers}', False
     command = [str(allegro_exe)] + args_prefix + ['-j', str(jrl_path), '-s', str(runner_path)]
     stdout_path = jrl_path.with_name('allegro_stdout.log')
     stderr_path = jrl_path.with_name('allegro_stderr.log')
