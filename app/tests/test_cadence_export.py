@@ -268,6 +268,28 @@ class CadenceUiTests(unittest.TestCase):
         self.assertEqual(options.cadence_version, '17.4')
         self.assertEqual(options.output_root(), Path(restored.path_input.text()).expanduser().resolve())
 
+    def test_cadence_version_display_handles_missing_installation(self):
+        from PySide6.QtWidgets import QLabel
+        from lcsc3d.core.i18n import text as ui_text
+        w = self.window
+        w.export_target_box.setCurrentIndex(w.export_target_box.findData('cadence'))
+        with patch.object(self.main, 'cadence_installed_versions', return_value=[]):
+            w._refresh_cadence_versions()
+            box = w.cadence_version_box
+            self.assertEqual(box.itemData(0), '')
+            self.assertEqual(box.itemText(0), ui_text('未检测到 Cadence 安装'))
+            self.assertNotIn('自动', box.itemText(0))
+            self.assertIn('EDIF', box.toolTip())
+        w._refresh_cadence_versions()
+        box = w.cadence_version_box
+        self.assertEqual(box.itemData(0), '')
+        self.assertIn('24.1', box.itemText(0))
+        self.assertIn('自动', box.itemText(0))
+        self.assertNotIn('已安装', box.itemText(0))
+        self.assertIn('EDIF', box.toolTip())
+        labels = [label.text() for label in w.findChildren(QLabel)]
+        self.assertFalse(any('cadence16.6' in text or '自动适配' in text for text in labels))
+
     def test_cadence_ignores_ad_append_and_retains_its_own_format_checks(self):
         w = self.window
         w.step_box.setChecked(False)

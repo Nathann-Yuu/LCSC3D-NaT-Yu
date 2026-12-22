@@ -116,29 +116,100 @@ def _read_configs():
     return parts if isinstance(parts, dict) else {}
 
 
+def _entry_parts(entry):
+    if isinstance(entry, dict):
+        groups = entry.get('groups')
+        pin_names = entry.get('pin_names')
+    elif isinstance(entry, list):
+        groups, pin_names = entry, {}
+    else:
+        groups, pin_names = None, {}
+    groups = groups if isinstance(groups, list) else None
+    names = {}
+    if isinstance(pin_names, dict):
+        for number, name in pin_names.items():
+            text = str(name or '').strip()[:160]
+            if str(number) and text:
+                names[str(number)] = text
+    return groups, names
+
+
 def load_split_config(part):
     entry = _read_configs().get(str(part or '').strip().upper())
-    groups = entry.get('groups') if isinstance(entry, dict) else entry
-    return groups if isinstance(groups, list) else None
+    return _entry_parts(entry)[0]
 
 
-def save_split_config(part, groups):
+def load_pin_names(part):
+    entry = _read_configs().get(str(part or '').strip().upper())
+    return _entry_parts(entry)[1]
+
+
+def save_split_config(part, groups, pin_names=None):
     part = str(part or '').strip().upper()
     if not part:
         raise ValueError('part is required')
     parts = dict(_read_configs())
-    parts[part] = {'groups': groups}
+    if pin_names is None:
+        pin_names = _entry_parts(parts.get(part))[1]
+    clean_names = {}
+    if isinstance(pin_names, dict):
+        for number, name in pin_names.items():
+            text = str(name or '').strip()[:160]
+            if str(number) and text:
+                clean_names[str(number)] = text
+    parts[part] = {'groups': groups, 'pin_names': clean_names}
     payload = json.dumps({'version': 1, 'parts': parts}, ensure_ascii=False, indent=2) + '\n'
     atomic_write(_config_path(), payload.encode('utf-8'))
     log_event('INFO', 'symbol_split.saved', part=safe_part(part), units=len(groups),
-              pins=sum(len(group.get('pins') or []) for group in groups if isinstance(group, dict)))
+              pins=sum(len(group.get('pins') or []) for group in groups if isinstance(group, dict)),
+              pin_names=len(clean_names))
+
+
+def valid_pin_names(symbol, pin_names):
+    if symbol is None or not isinstance(pin_names, dict):
+        return {}
+    result = {}
+    for pin in symbol_pins(symbol):
+        original = str(pin.name or '')
+        number = str(pin.number)
+        override = str(pin_names.get(number) or '').strip()[:160]
+        if override and original and override != original and override.startswith(original):
+            result[number] = override
+    return result
+
+
+def apply_pin_name_overrides(component, pin_names):
+    if component is None or component.symbol is None:
+        return component
+    overrides = valid_pin_names(component.symbol, pin_names)
+    if not overrides:
+        return component
+    changed = False
+    units = []
+    for unit in component.symbol.units:
+        items = []
+        for item in unit.items:
+            if isinstance(item, Pin):
+                override = overrides.get(str(item.number))
+                if override and override != item.name:
+                    item = replace(item, name=override)
+                    changed = True
+            items.append(item)
+        units.append(replace(unit, items=tuple(items)))
+    if not changed:
+        return component
+    return replace(component, symbol=replace(component.symbol, units=tuple(units)))
 
 
 def split_groups_for(part, symbol):
     if symbol is None or len(symbol.units) != 1:
         return []
     saved = load_split_config(part)
-    return normalize_groups(symbol, saved) if saved is not None else auto_groups(symbol)
+    if saved is not None:
+        normalized = normalize_groups(symbol, saved)
+        if len(normalized) >= 2:
+            return normalized
+    return auto_groups(symbol)
 
 
 def _frame_style(symbol):
@@ -315,6 +386,14 @@ def _unit_svg(unit):
     parts.append('</svg>')
     return ''.join(parts).encode('utf-8')
 
+
+def single_symbol_preview(component):
+    if component is None or component.symbol is None or len(component.symbol.units) != 1:
+        return None
+    unit = component.symbol.units[0]
+    return sum(isinstance(item, Pin) for item in unit.items), _unit_svg(unit)
+
+
 def split_preview_symbols(component, groups=None):
     if component is None or component.symbol is None or len(component.symbol.units) != 1:
         return []
@@ -326,8 +405,3 @@ def split_preview_symbols(component, groups=None):
     return [(names[index - 1] if index - 1 < len(names) else f'单元 {index}',
              sum(isinstance(item, Pin) for item in unit.items), _unit_svg(unit))
             for index, unit in enumerate(split.symbol.units, 1)]
-
-
-def relayout_units_for_groups(component, groups):
-    """Return a component whose symbol units follow edited groups."""
-    return apply_symbol_split(component, groups)

@@ -187,7 +187,84 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
       parent.insertBefore(rectangle, first);
     }
   }
-  window.showSvgDocument = (encoded, background, revision, symbolStyle = null) => {
+  function parseRgb(value) {
+    const match = String(value || '').match(/^rgba?\(\s*([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)(?:[, /]+([\d.]+))?\s*\)$/i);
+    if (!match) return null;
+    return [Number(match[1]) / 255, Number(match[2]) / 255, Number(match[3]) / 255,
+            match[4] === undefined ? 1 : Number(match[4])];
+  }
+  function darkPreviewColor(value) {
+    const rgba = parseRgb(value);
+    if (!rgba || rgba[3] === 0) return null;
+    let [r, g, b, a] = rgba;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let h = 0, s = 0, l = (max + min) / 2;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h /= 6;
+    }
+    if (l > 0.78) { l = 0.24; s = Math.min(s, 0.35); }
+    else if (l < 0.62) { l = Math.min(0.82, Math.max(0.68, l + 0.38)); s = Math.min(s, 0.85); }
+    else { l = 0.70; s = Math.min(s, 0.8); }
+    const hue = (p, q, t) => {
+      if (t < 0) t += 1; if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    };
+    let nr, ng, nb;
+    if (s === 0) { nr = ng = nb = l; }
+    else {
+      const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+      const p = 2 * l - q;
+      nr = hue(p, q, h + 1 / 3); ng = hue(p, q, h); nb = hue(p, q, h - 1 / 3);
+    }
+    return `rgba(${Math.round(nr * 255)}, ${Math.round(ng * 255)}, ${Math.round(nb * 255)}, ${a})`;
+  }
+  function applyDarkPreview(background, hasPreset) {
+    if (!svg) return;
+    const bounds = svg.viewBox.baseVal;
+    const elements = [...svg.querySelectorAll('rect,circle,ellipse,polyline,line,polygon,path,text,tspan')];
+    const computed = elements.map(node => {
+      const style = getComputedStyle(node);
+      return {node, fill: style.fill, stroke: style.stroke};
+    });
+    let backgroundNode = null;
+    if (bounds && bounds.width > 0 && bounds.height > 0) {
+      for (const {node, stroke} of computed) {
+        if (node.parentElement === svg && node.localName === 'rect' && stroke === 'none'
+            && Math.abs(node.x.baseVal.value - bounds.x) < 0.01
+            && Math.abs(node.y.baseVal.value - bounds.y) < 0.01
+            && Math.abs(node.width.baseVal.value - bounds.width) < 0.01
+            && Math.abs(node.height.baseVal.value - bounds.height) < 0.01) {
+          backgroundNode = node;
+          break;
+        }
+      }
+    }
+    if (backgroundNode) {
+      backgroundNode.style.setProperty('fill', background, 'important');
+      backgroundNode.style.setProperty('stroke', 'none', 'important');
+    }
+    if (hasPreset) return;
+    for (const {node, fill, stroke} of computed) {
+      if (node === backgroundNode) continue;
+      if (fill && fill !== 'none' && !fill.startsWith('rgba(0, 0, 0, 0)')) {
+        const next = darkPreviewColor(fill);
+        if (next) node.style.setProperty('fill', next, 'important');
+      }
+      if (stroke && stroke !== 'none' && !stroke.startsWith('rgba(0, 0, 0, 0)')) {
+        const next = darkPreviewColor(stroke);
+        if (next) node.style.setProperty('stroke', next, 'important');
+      }
+    }
+  }
+  window.showSvgDocument = (encoded, background, revision, symbolStyle = null, dark = false) => {
     token = revision; drag = null; svg = null; content = null; box = null;
     window.stopFootprintScan && window.stopFootprintScan();
     canvas.classList.remove('dragging'); canvas.replaceChildren();
@@ -213,6 +290,7 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
       svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
       canvas.appendChild(svg);
       applySymbolStyle(symbolStyle);
+      if (dark) applyDarkPreview(background, !!symbolStyle);
       const bounds = svg.viewBox.baseVal;
       const b = bounds.width > 0 && bounds.height > 0 ? bounds : svg.getBBox();
       if (![b.x, b.y, b.width, b.height].every(Number.isFinite) || b.width <= 0 || b.height <= 0) {

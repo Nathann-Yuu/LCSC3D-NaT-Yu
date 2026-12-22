@@ -23,6 +23,15 @@ FOOTPRINT_BACKGROUND = '#000000'
 SVG_NAMESPACE = 'http://www.w3.org/2000/svg'
 
 
+def dark_symbol_style(style):
+    if style is None:
+        return None
+    if style.pin_number_text:
+        return replace(style, outline='#f2a0a0', pin='#f2a0a0', text='#86d6d6',
+                       area='#35443a', pin_number_text='#f2a0a0')
+    return replace(style, outline='#ff9c9c', pin='#dce6f2', text='#9bc9ff', area='#33415a')
+
+
 @dataclass(frozen=True)
 class VectorPreview:
     svg: bytes = b''
@@ -124,6 +133,7 @@ class VectorPreviewView(WebViewWidget):
     def __init__(self, background, parent=None, profile=None):
         super().__init__(parent)
         self.background = background
+        self.dark = False
         self.document = None
         self.revision = 0
         self.shell_ready = False
@@ -220,6 +230,16 @@ class VectorPreviewView(WebViewWidget):
         self.shell_ready = False
         self.set_state('error', '预览画布已停止，请重新加载')
 
+    def set_theme_background(self, background, dark=False):
+        background = str(background or '#ffffff')
+        dark = bool(dark)
+        if self.background == background and self.dark == dark:
+            return
+        self.background, self.dark = background, dark
+        self.page().setBackgroundColor(QColor(background))
+        if self.document is not None and self.shell_ready and self.load_state[0] == 'ready':
+            self.load_document()
+
     def show_document(self, document: VectorPreview) -> bool:
         self.diagnostic_context = current_context()
         self.page().diagnostic_context = self.diagnostic_context
@@ -246,8 +266,10 @@ class VectorPreviewView(WebViewWidget):
         encoded = base64.b64encode(self.document.svg).decode('ascii')
         # Pass data after the small shell loads, avoiding setHtml's 2 MB limit.
         style = resolve_symbol_style(self.document.symbol_style)
+        if style is not None and self.dark:
+            style = dark_symbol_style(style)
         args = ','.join(json.dumps(value) for value in (encoded, self.background, self.revision,
-                                                      style.preview() if style else None))
+                                                      style.preview() if style else None, self.dark))
         self.page().runJavaScript(f'window.showSvgDocument({args})')
 
     def fit_content(self):

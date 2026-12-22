@@ -1108,9 +1108,17 @@ def download_part(part: str, options: Options, api: NetworkApi,
     domains = tuple(domain for domain, formats in (('symbol', ('SCHLIB', 'KICAD_SYMBOL', 'ORCAD_OLB')),
                     ('footprint', ('PCBLIB', 'KICAD_FOOTPRINT', 'ALLEGRO_PCB'))) if any(fmt in options.formats for fmt in formats))
     component = parse_component(data, part, api.check_cancelled, domains=domains) if domains else None
-    if component is not None and options.split_symbols and component.symbol is not None:
-        from lcsc3d.eda.symbol_split import apply_symbol_split, split_groups_for_component
-        groups = split_groups_for_component(part, component)
+    if component is not None and component.symbol is not None:
+        from lcsc3d.eda.symbol_split import (apply_pin_name_overrides, apply_symbol_split,
+                                             load_pin_names, split_groups_for_component)
+        groups = split_groups_for_component(part, component) if options.split_symbols else []
+        pin_names = load_pin_names(part)
+        if pin_names:
+            before = component
+            component = apply_pin_name_overrides(component, pin_names)
+            if component is not before:
+                log_event('INFO', 'export.pin_names_applied', part=safe_part(part),
+                          count=len(pin_names))
         if groups:
             component = apply_symbol_split(component, groups)
             log_event('INFO', 'export.symbol_split_applied', part=safe_part(part), units=len(groups),

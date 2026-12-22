@@ -15,9 +15,12 @@ from PySide6.QtWidgets import QApplication
 from lcsc3d.domain import D
 from lcsc3d.eda.eda_ir import Component, Graphic, Pin, Point, Stroke, Symbol, SymbolUnit
 from lcsc3d.eda.kicad import symbol_definition
-from lcsc3d.eda.symbol_split import (apply_symbol_split, auto_groups, function_group_name,
-                                     load_split_config, normalize_groups, save_split_config,
-                                     split_groups_for_component, split_preview_symbols)
+from lcsc3d.eda.symbol_split import (apply_pin_name_overrides, apply_symbol_split, auto_groups,
+                                     function_group_name, load_pin_names, load_split_config,
+                                     natural_key, normalize_groups, save_split_config,
+                                     single_symbol_preview, split_groups_for_component,
+                                     split_preview_symbols, symbol_pins)
+from lcsc3d.core.i18n import text as ui_text
 from lcsc3d.services.backend import Options, download_part
 from lcsc3d.ui.library_preview import LibraryPreview, VectorPreview
 from lcsc3d.ui.symbol_split_ui import SymbolSplitDialog
@@ -133,7 +136,7 @@ class SymbolSplitTests(unittest.TestCase):
                 patch.object(backend, 'parse_component', return_value=make_component()), \
                 patch.object(backend, 'model_reference', return_value=None), \
                 patch.object(backend, 'export_schlib', side_effect=fake_export):
-            save_split_config('C1', groups)
+            save_split_config('C1', groups, {'1': 'PA0/SCL/USB_DP/TIM3_CH1'})
             enabled = download_part('C1', Options(Path(folder), ('SCHLIB',), bind_3d_models=False,
                                                  split_symbols=True), Api())
             disabled = download_part('C1', Options(Path(folder), ('SCHLIB',), bind_3d_models=False,
@@ -142,6 +145,10 @@ class SymbolSplitTests(unittest.TestCase):
         self.assertEqual(disabled.status, '成功')
         self.assertEqual(len(exported[0].symbol.units), 2)
         self.assertEqual(len(exported[1].symbol.units), 1)
+        for snapshot in exported:
+            names = {pin.number: pin.name for pin in symbol_pins(snapshot.symbol)}
+            self.assertEqual(names['1'], 'PA0/SCL/USB_DP/TIM3_CH1')
+            self.assertEqual(names['2'], 'PA1')
 
 
     def test_official_multipart_preview_and_dialog_reject_second_split(self):
@@ -173,11 +180,21 @@ class SymbolSplitTests(unittest.TestCase):
             self.assertTrue(dialog.isWindow())
             self.assertTrue(bool(dialog.windowFlags() & Qt.Dialog))
             self.assertEqual([group['name'] for group in dialog.groups], ['PA', 'PB', '时钟', '电源', '系统'])
+            self.assertEqual(dialog.units_list.count(), 6)
+            self.assertEqual(dialog.units_list.currentRow(), 1)
             dialog.units_list.setCurrentRow(0)
+            self.assertEqual(dialog.pins_table.rowCount(), 10)
+            # Selecting a unit on the left shows only that unit's pins.
+            clock_row = 1 + next(index for index, group in enumerate(dialog.groups) if group['name'] == '时钟')
+            dialog.units_list.setCurrentRow(clock_row)
+            self.assertEqual(dialog.pins_table.rowCount(), 1)
+            self.assertEqual(dialog.pins_table.item(0, 0).text(), '6')
+            dialog.units_list.setCurrentRow(1)
             dialog.move_unit(1)
             self.assertEqual([group['name'] for group in dialog.groups][:2], ['PB', 'PA'])
-            dialog.units_list.setCurrentRow(0)
+            dialog.units_list.setCurrentRow(1)
             dialog.units_list.item(1).setSelected(True)
+            dialog.units_list.item(2).setSelected(True)
             dialog.merge_selected()
             self.assertEqual(len(dialog.groups), 4)
             self.assertIn('1', dialog.groups[0]['pins'])
@@ -188,7 +205,7 @@ class SymbolSplitTests(unittest.TestCase):
                 model.index(0, 0), QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
             moved_pin = dialog.pins_table.item(0, 0).text()
             target = next(index for index, group in enumerate(dialog.groups) if group['name'] == '系统')
-            dialog.units_list.setCurrentRow(target)
+            dialog.units_list.setCurrentRow(target + 1)
             dialog.move_pins_to_current()
             self.assertIn(moved_pin, dialog.groups[target]['pins'])
             dialog.restore_auto()
@@ -203,6 +220,53 @@ class SymbolSplitTests(unittest.TestCase):
             self.assertEqual(len(saved), 6)
             self.assertEqual(sum(len(group['pins']) for group in saved), 10)
             app.processEvents()
+
+    def test_dialog_pin_name_aliases_double_click_rename_and_unchecked_single_group(self):
+        app = QApplication.instance() or QApplication([])
+        component = make_component()
+        all_pins = sorted((str(pin.number) for pin in symbol_pins(component.symbol)), key=natural_key)
+        with tempfile.TemporaryDirectory() as folder, \
+                patch('lcsc3d.eda.symbol_split.data_directory', return_value=Path(folder)):
+            save_split_config('C1', [{'name': 'A', 'pins': ['1', '2']},
+                                     {'name': 'B', 'pins': all_pins[2:]}])
+            dialog = SymbolSplitDialog('C1', symbol=component.symbol, split_active=False)
+            self.addCleanup(dialog.deleteLater)
+            # A previously saved single unit keeps its name; saved multi-groups are ignored.
+            self.assertEqual(dialog.groups, [{'name': '完整符号单元', 'pins': all_pins}])
+            self.assertEqual(dialog.units_list.count(), 1)
+            self.assertEqual(dialog.units_list.currentRow(), 0)
+            self.assertEqual(dialog.units_list.item(0).text(), ui_text('完整符号单元'))
+            self.assertEqual(dialog.pins_table.rowCount(), 10)
+            self.assertFalse(dialog.pins_table.item(0, 0).flags() & Qt.ItemIsEditable)
+            self.assertFalse(dialog.pins_table.item(0, 2).flags() & Qt.ItemIsEditable)
+            name_item = dialog.pins_table.item(0, 1)
+            self.assertTrue(name_item.flags() & Qt.ItemIsEditable)
+            alias = 'PA0/SCL/USB_DP/TIM3_CH1'
+            name_item.setText(alias)
+            self.assertEqual(dialog.pin_names['1'], alias)
+            name_item.setText('SCL')
+            self.assertEqual(name_item.text(), alias)
+            self.assertEqual(dialog.pin_names['1'], alias)
+            self.assertIn('保留原名称', dialog.status.text())
+            self.assertFalse(any('重命名' in button.text() for button in dialog.unit_buttons))
+            self.assertTrue(dialog.pins_table.horizontalHeader().defaultAlignment() & Qt.AlignHCenter)
+            self.assertTrue(dialog.pins_table.item(0, 0).textAlignment() & Qt.AlignHCenter)
+            self.assertTrue(dialog.pins_table.item(0, 2).textAlignment() & Qt.AlignHCenter)
+            self.assertTrue(dialog.pins_table.item(0, 1).textAlignment() & Qt.AlignLeft)
+            with patch('lcsc3d.ui.symbol_split_ui.QInputDialog.getText', return_value=('单组名称', True)):
+                dialog.units_list.itemDoubleClicked.emit(dialog.units_list.item(0))
+            self.assertEqual(dialog.groups[0]['name'], '单组名称')
+            dialog.save()
+            self.assertTrue(dialog.saved)
+            self.assertEqual(load_split_config('C1'), [{'name': '单组名称', 'pins': all_pins}])
+            self.assertEqual(load_pin_names('C1'), {'1': alias})
+            self.assertEqual(split_groups_for_component('C1', component), auto_groups(component.symbol))
+            applied = apply_pin_name_overrides(component, load_pin_names('C1'))
+            self.assertEqual({pin.number: pin.name for pin in symbol_pins(applied.symbol)}['1'], alias)
+            preview = single_symbol_preview(applied)
+            self.assertIsNotNone(preview)
+            self.assertIn(alias.encode('utf-8'), preview[1])
+        app.processEvents()
 
 
 if __name__ == '__main__':

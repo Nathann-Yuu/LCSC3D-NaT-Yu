@@ -212,6 +212,7 @@ QFrame#notification QPushButton#notificationClose:hover { background:%(hover)s; 
 /* Settings dialog: standalone window with sidebar, page header and footer. */
 QDialog#settingsDialog { background:%(window_border)s; border:0; }
 QDialog#appendDialog { background:%(window_border)s; border:0; }
+QDialog#symbolSplitDialog { background:%(window_border)s; border:0; }
 QFrame#settingsSurface { background:%(bg)s; border:0; }
 QFrame#settingsHeader { background:%(surface)s; border:0; border-bottom:1px solid %(border)s; }
 QLabel#settingsTitle { font-size:%(title_font_size)spx; font-weight:700; }

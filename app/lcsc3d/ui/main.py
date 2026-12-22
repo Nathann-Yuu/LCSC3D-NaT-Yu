@@ -284,20 +284,35 @@ class LibraryPreviewWorker(QThread):
             data = api.get_svg_data_of_component(self.part)
             api.check_cancelled()
             preview = build_library_preview(data, self.part)
-            if self.split_symbols:
+            from lcsc3d.eda.symbol_split import (apply_pin_name_overrides, load_pin_names,
+                                                 single_symbol_preview)
+            pin_names = load_pin_names(self.part)
+            if self.split_symbols or pin_names:
                 try:
                     cad = api.get_cad_data_of_component(self.part)
                     api.check_cancelled()
                     component = parse_component(cad, self.part, api.check_cancelled, domains=('symbol',))
-                    groups = split_groups_for_component(self.part, component)
-                    units = split_preview_symbols(component, groups) if groups else []
+                    groups = split_groups_for_component(self.part, component) if self.split_symbols else []
+                    if pin_names:
+                        component = apply_pin_name_overrides(component, pin_names)
+                    if groups:
+                        units = split_preview_symbols(component, groups)
+                    elif pin_names:
+                        single = single_symbol_preview(component)
+                        units = [(preview.title, single[0], single[1])] if single else []
+                    else:
+                        units = []
                     if units:
                         preview = LibraryPreview(preview.title,
                                                  tuple(VectorPreview(svg, name or preview.title, count)
                                                        for name, count, svg in units),
                                                  preview.footprint, preview.source_url,
-                                                 split_applied=True)
-                        log_event('INFO', 'preview.symbol_split_applied', units=len(units))
+                                                 split_applied=bool(groups))
+                        if groups:
+                            log_event('INFO', 'preview.symbol_split_applied', units=len(units),
+                                      pin_names=len(pin_names))
+                        else:
+                            log_event('INFO', 'preview.pin_names_applied', pin_names=len(pin_names))
                 except Cancelled:
                     raise
                 except Exception as exc:
@@ -893,15 +908,11 @@ class MainWindow(FramelessMainWindow):
         cadence_version_row.addWidget(label(ui_text('Cadence 版本'), 'muted'), 0, Qt.AlignVCenter)
         self.cadence_version_box = QComboBox()
         self.cadence_version_box.setAccessibleName(ui_text('Cadence 版本'))
-        self.cadence_version_box.addItem(ui_text('自动（最新已安装）'), '')
+        self.cadence_version_box.addItem(ui_text('自动'), '')
         self.cadence_version_box.fit_content_width(minimum=130, maximum=230)
         cadence_version_row.addWidget(self.cadence_version_box, 0, Qt.AlignVCenter)
         cadence_version_row.addStretch()
         cadence_panel_layout.addLayout(cadence_version_row)
-        cadence_hint = label(ui_text(
-            'Cadence 16.6 / 17.2–24.x 自动适配；未安装 OrCAD 时符号库降级为 EDIF。'), 'muted')
-        cadence_hint.setWordWrap(True)
-        cadence_panel_layout.addWidget(cadence_hint)
         cadence_layout.addWidget(self.cadence_panel)
 
         self.model_options = QWidget()
@@ -1260,6 +1271,9 @@ class MainWindow(FramelessMainWindow):
         self.preview_empty = empty
         self.preview_hint = hint
         self.symbol_view = VectorPreviewView(SYMBOL_BACKGROUND, profile=self.web_profile)
+        tokens = theme_manager().tokens
+        self.symbol_view.set_theme_background(tokens['field'] if theme_manager().dark else SYMBOL_BACKGROUND,
+                                              theme_manager().dark)
         self.footprint_view = VectorPreviewView(FOOTPRINT_BACKGROUND, profile=self.web_profile)
         for view in (self.symbol_view, self.footprint_view):
             view.state.connect(lambda status, message, canvas=view: self.on_vector_preview_state(canvas, status, message))
@@ -1589,6 +1603,9 @@ class MainWindow(FramelessMainWindow):
         self.table.setColumnWidth(STOCK_COLUMN, round(64 * scale))
         self.table.setColumnWidth(PRICE_COLUMN, round(84 * scale))
         self.table.setColumnWidth(RESULT_COLUMN, round((112 if self.preferences.language == 'en_US' else 100) * scale))
+        if self.symbol_view is not None:
+            self.symbol_view.set_theme_background(
+                tokens['field'] if theme_manager().dark else SYMBOL_BACKGROUND, theme_manager().dark)
         if self.web is not None:
             self.web.page().setBackgroundColor(QColor(tokens['field']))
             self.update_viewer_appearance()
@@ -2473,15 +2490,18 @@ class MainWindow(FramelessMainWindow):
                    severity='warning')
             return
         log_event('INFO', 'symbol_split.dialog_opened', part=safe_part(part))
-        dialog = SymbolSplitDialog(part, self)
+        was_split = self.split_symbol_box.isChecked()
+        dialog = SymbolSplitDialog(part, self, split_active=was_split)
         self.symbol_split_dialog = dialog
         saved = bool(dialog.exec())
         self.symbol_split_dialog = None
+        split_ready = bool(dialog.groups) and len(dialog.groups) >= 2 and all(
+            group.get('pins') for group in dialog.groups)
         dialog.deleteLater()
         if not saved:
             return
         self.split_symbol_box.blockSignals(True)
-        self.split_symbol_box.setChecked(True)
+        self.split_symbol_box.setChecked(split_ready)
         self.split_symbol_box.blockSignals(False)
         self.save_settings()
         self.library_cache.clear()
@@ -4145,7 +4165,12 @@ class MainWindow(FramelessMainWindow):
         box = self.cadence_version_box
         box.blockSignals(True)
         box.clear()
-        box.addItem(ui_text('自动（最新已安装）'), '')
+        if versions:
+            box.addItem(ui_message('自动（最新：{0}）', versions[0]), '')
+            box.setToolTip(ui_text('自动匹配已安装的 Cadence 版本；未安装 OrCAD 时符号库降级为 EDIF。'))
+        else:
+            box.addItem(ui_text('未检测到 Cadence 安装'), '')
+            box.setToolTip(ui_text('本机未检测到 Cadence：OrCAD 符号库将降级为 EDIF，Allegro 封装库需要本机安装及许可证。'))
         for version in versions:
             box.addItem(version, version)
         if current and current not in versions:
