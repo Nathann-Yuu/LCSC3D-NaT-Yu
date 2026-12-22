@@ -66,6 +66,7 @@ class SponsorQrPopup(AnchoredPanel):
     IMAGE_WIDTH = 464
     IMAGE_HEIGHT = 252
     dismissed = Signal()
+    escape_pressed = Signal()
     _shown = False
 
     def __init__(self, anchor):
@@ -155,6 +156,13 @@ class SponsorQrPopup(AnchoredPanel):
         self.raise_()
         log_event('DEBUG', 'navigation.sponsor_qr_shown', trigger=trigger,
                   has_image=self._has_image, pinned=self.pinned)
+
+    def eventFilter(self, watched, event):
+        if self.isVisible() and event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape:
+            self.escape_pressed.emit()
+            self.hide()
+            return True
+        return super().eventFilter(watched, event)
 
     def hideEvent(self, event):
         was_shown, self._shown = getattr(self, '_shown', False), False
@@ -641,6 +649,7 @@ class SettingsDialog(QDialog):
         page_layouts[4].addWidget(support_group)
         self.sponsor_popup = SponsorQrPopup(self.sponsor_button)
         self.sponsor_popup.dismissed.connect(self._sponsor_dismissed)
+        self.sponsor_popup.escape_pressed.connect(self._escape_from_support_popup)
         credit = QLabel(APP_NAME + ' · AGPL-3.0 · Based on <a href="' + UPSTREAM_URL + '">Travelerrrrrr/LCSC3D</a>'
                         '<br>UI: <a href="https://github.com/UN-GCPDS/qt-material">UN-GCPDS / qt-material</a> · BSD-2-Clause')
         credit.setObjectName('muted')
@@ -737,9 +746,9 @@ class SettingsDialog(QDialog):
             return
         self._startup_support = False
         log_event('INFO', 'navigation.startup_support_dismissed')
-        QTimer.singleShot(0, self._close_after_startup_support)
 
-    def _close_after_startup_support(self):
+    def _escape_from_support_popup(self):
+        log_event('DEBUG', 'navigation.settings_closed_escape')
         if isValid(self) and self.isVisible():
             self.close()
 

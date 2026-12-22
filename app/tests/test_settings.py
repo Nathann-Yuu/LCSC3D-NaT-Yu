@@ -22,7 +22,7 @@ from lcsc3d.core.app_paths import data_directory, default_download_directory, te
 from lcsc3d.services.store_session import SessionVault
 from lcsc3d.services.store import MemorySession
 from lcsc3d.core import file_io
-from PySide6.QtCore import QEvent, Qt
+from PySide6.QtCore import QEvent, QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 from qt_wait import wait_until
@@ -363,7 +363,7 @@ class SettingsWindowTests(PreferencesTestCase):
         self.assertFalse(w.settings_button.isChecked())
         self.assertTrue(w.workspace_button.isChecked())
 
-    def test_startup_opens_support_popup_every_launch_and_esc_returns_to_workspace(self):
+    def test_startup_opens_support_popup_and_escape_or_close_exits_settings(self):
         self.window.settings_dialog = None
         self.window.welcome_about_seen = False
         self.window._welcome_checked = False
@@ -381,29 +381,49 @@ class SettingsWindowTests(PreferencesTestCase):
         self.assertTrue(dialog.sponsor_popup.isVisible())
         self.assertIn('navigation.welcome_about_shown', [row['event'] for row in self.log_entries()])
         self.assertIn('navigation.startup_support_shown', [row['event'] for row in self.log_entries()])
+        # Clicking outside the QR card only hides it and keeps the settings page open.
+        QTest.mouseClick(dialog, Qt.LeftButton, pos=QPoint(210, 500))
+        wait_until(lambda: not dialog.sponsor_popup.isVisible(),
+                   message=lambda: 'clicking outside did not hide the QR card')
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(dialog.pages.currentIndex(), 4)
+        # Clicking another sidebar section hides the QR card and switches pages normally.
+        dialog.show_startup_support()
+        self.assertTrue(dialog.sponsor_popup.isVisible())
+        QTest.mouseClick(dialog.section_buttons[0], Qt.LeftButton)
+        wait_until(lambda: not dialog.sponsor_popup.isVisible(),
+                   message=lambda: 'sidebar click did not hide the QR card')
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(dialog.pages.currentIndex(), 0)
+        # Esc with the QR card visible exits the settings page and reveals the workspace.
+        dialog.show_startup_support()
+        self.assertTrue(dialog.sponsor_popup.isVisible())
         QTest.keyClick(dialog.sponsor_popup, Qt.Key_Escape)
-        wait_until(lambda: not self.window.settings_dialog.isVisible(),
-                   message='Esc did not dismiss the startup support dialog')
+        wait_until(lambda: not dialog.isVisible(), timeout=10, message=lambda: 'Esc did not dismiss the settings dialog')
         self.app.processEvents()
         self.assertTrue(self.window.isVisible())
-        self.window.hide()
-        self.window.show()
-        self.app.processEvents()
-        self.assertFalse(dialog.isVisible())
-        # A new launch shows the support popup again even though the previous launch saved settings.
+        self.assertIn('navigation.settings_closed_escape', [row['event'] for row in self.log_entries()])
+        # Esc with the QR card hidden also closes settings through the normal dialog path.
+        self.window.open_settings()
+        wait_until(lambda: self.window.settings_dialog is not None and self.window.settings_dialog.isVisible(), message=lambda: 'settings did not reopen')
+        current = self.window.settings_dialog
+        QTest.keyClick(current, Qt.Key_Escape)
+        wait_until(lambda: not current.isVisible(), timeout=10, message=lambda: 'Esc did not close settings without the QR card')
+        self.assertTrue(self.window.isVisible())
+        # A new launch shows the support popup again; the close button exits settings.
         self.window.settings_dialog = None
         self.window.welcome_about_seen = False
         self.window._welcome_checked = False
         self.window.hide()
         self.window.show()
         wait_until(lambda: self.window.settings_dialog is not None and self.window.settings_dialog.isVisible()
-                   and self.window.settings_dialog.sponsor_popup.isVisible(),
-                   message='support popup did not reappear on the next launch')
+                   and self.window.settings_dialog.sponsor_popup.isVisible(), timeout=10,
+                   message=lambda: 'support popup did not reappear on the next launch')
         again = self.window.settings_dialog
         self.assertIsNot(again, dialog)
         self.assertTrue(again.sponsor_popup.isVisible())
         again.close_button.click()
-        wait_until(lambda: not again.isVisible(), message='manual close did not dismiss the startup support dialog')
+        wait_until(lambda: not again.isVisible(), timeout=10, message=lambda: 'close button did not dismiss settings')
         self.app.processEvents()
         self.assertTrue(self.window.isVisible())
 

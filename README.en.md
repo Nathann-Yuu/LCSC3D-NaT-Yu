@@ -110,7 +110,7 @@ Run the single-file `LC-Lib.Conversion.Tools.exe` directly, or extract `LC-Lib.C
   <img src="docs/images/readme/support-popup.png" alt="Sponsor QR popup shown at startup" width="70%">
 </p>
 
-<p align="center"><sub>Each launch shows the sponsor QR popup; click outside, close it or press Esc to return to the workspace.</sub></p>
+<p align="center"><sub>Each launch shows the sponsor QR popup; clicking outside only hides the QR card, sidebar sections switch normally, and the top-right close button or Esc exits settings.</sub></p>
 
 ### Merged view · Pin / pad tracking
 
@@ -155,7 +155,7 @@ Run the single-file `LC-Lib.Conversion.Tools.exe` directly, or extract `LC-Lib.C
 ### Interface and interaction
 
 - **Unified card UI**: light and dark themes; the symbol preview keeps a white canvas so each software symbol style has accurate colors; the preview header uses one consistent row of status chips for Footprint check, 3D check and Datasheet check — click a chip to re-run a check or open the datasheet review dialog.
-- **Settings hub**: organized into Appearance & network, AI service, Logs & diagnostics, Help and About & support, with changes applied immediately and About & support plus the sponsor QR popup shown on every launch, dismissed by clicking outside, closing or pressing Esc; Appearance & network fits without a right-hand scrollbar, and the sidebar version label displays completely on two lines.
+- **Settings hub**: organized into Appearance & network, AI service, Logs & diagnostics, Help and About & support, with changes applied immediately and About & support plus the sponsor QR popup shown on every launch — clicking outside hides the QR card, sidebar sections switch normally, and the close button or Esc exits settings; Appearance & network fits without a right-hand scrollbar, and the sidebar version label displays completely on two lines.
 - **Window and layout**: the download/preview divider is draggable and restores its default proportion on double-click; preview content keeps a stable canvas size when switching views; tray restore by double-click or context menu; key order columns and download-list headers/cells are centered, and the detail preview scales with the window.
 
 ### Parts and download list
@@ -219,7 +219,7 @@ See the [user guide (Chinese)](app/README.md) for usage and the [contribution gu
   <br><br>
   <a href="app/assets/branding/sponsor-qr.png"><img src="docs/images/readme/button-sponsor-en.svg" height="32" alt="Buy the author some Tokens~"></a>
   <br><br>
-  <sub>Thank you for supporting LC-Lib Conversion Tools! · Alipay / WeChat Pay<br>The support popup also appears at every launch; click outside or press Esc to dismiss.<br>You may also sponsor and support the original author directly. Many thanks to the original author for their work: <a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
+  <sub>Thank you for supporting LC-Lib Conversion Tools! · Alipay / WeChat Pay<br>The support popup also appears at every launch; clicking outside hides the QR card, while closing or pressing Esc exits settings.<br>You may also sponsor and support the original author directly. Many thanks to the original author for their work: <a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
 </p>
 
 ## License and credits
