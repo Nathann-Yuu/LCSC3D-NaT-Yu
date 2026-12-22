@@ -23,7 +23,7 @@ import zlib
 
 from lcsc3d.services.http import shared_ssl_context
 from lcsc3d.services.store_common import (StoreError, SessionExpired, CaptchaRequired, CustomerCodeRequired,
-                                             check_cancelled, text, product_id, decimal_number, quantity)
+                                             check_cancelled, text, product_id, decimal_number, quantity, PART, public_url)
 from lcsc3d.services.pooled_http import PooledHandler
 from lcsc3d.services.response_data import decompress_gzip, ResponseTooLarge
 from lcsc3d.core.errors import Cancelled
@@ -54,7 +54,6 @@ SEARCH_PAGE_SIZE = 20
 USER_AGENT = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
               '(KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36')
 MAX_PARTS, MAX_PAGES = 10000, 200
-PART = re.compile(r'C[0-9]{1,18}\Z', re.I)
 
 
 class _SearchAuthRequired(StoreError):
@@ -69,19 +68,6 @@ def is_favorites_url(url):
                 and p.path.rstrip('/') == '/member/favorite.html')
     except ValueError:
         return False
-
-
-def public_url(url):
-    """Discard non-web URLs before opening catalog links or loading images."""
-    if not isinstance(url, str):
-        return ''
-    if url.startswith('//'):
-        url = 'https:' + url
-    try:
-        p = urlsplit(url)
-        return url if p.scheme == 'https' and p.hostname and not p.username and not p.password else ''
-    except ValueError:
-        return ''
 
 
 def normalize_items(items):
@@ -1244,7 +1230,7 @@ class StoreClient:
         raw = self._international_product_page(part, cancelled)
         if raw is None:
             return None
-        from lcsc3d.services.international_store import international_product
+        from lcsc3d.services.international_product import international_product
         try:
             product = international_product(raw)
         except StoreError:

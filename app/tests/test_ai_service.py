@@ -537,12 +537,14 @@ class FootprintCheckUiTests(ServiceTestCase):
         self.assertIn('缺失', window.footprint_check_chip.text())
         self.assertIn('未提供该器件的封装数据', window.footprint_check_chip.toolTip())
 
-    def test_footprint_scan_uses_bracket_lock_effect_instead_of_old_circles(self):
+    def test_footprint_scan_keeps_pad_glow_with_bracket_lock_effect(self):
         script = (Path(__file__).resolve().parents[1] / 'vector_viewer.html').read_text('utf-8')
         self.assertIn('function drawScanBrackets', script)
         self.assertNotIn('ctx.arc(pad.x, pad.y', script)
         self.assertNotIn('arc(cx, cy, 28 + ringT', script)
-        self.assertIn('pad lock-on brackets', script)
+        self.assertIn('pad glow + lock-on brackets', script)
+        self.assertIn('ctx.createRadialGradient(gx, gy, 0, gx, gy, radius)', script)
+        self.assertIn("ctx.globalCompositeOperation = 'lighter'", script)
         self.assertIn('rotating corner-lock reticle', script)
 
     def test_download_table_headers_and_cells_are_centered(self):

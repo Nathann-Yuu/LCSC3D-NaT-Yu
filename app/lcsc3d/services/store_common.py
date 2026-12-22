@@ -1,7 +1,24 @@
 """Storefront errors and small value parsers shared without client coupling."""
 from decimal import Decimal, InvalidOperation
+import re
+from urllib.parse import urlsplit
 
 from lcsc3d.core.errors import Cancelled
+
+PART = re.compile(r'C[0-9]{1,18}\Z', re.I)
+
+
+def public_url(url):
+    """Discard non-web URLs before opening catalog links or loading images."""
+    if not isinstance(url, str):
+        return ''
+    if url.startswith('//'):
+        url = 'https:' + url
+    try:
+        p = urlsplit(url)
+        return url if p.scheme == 'https' and p.hostname and not p.username and not p.password else ''
+    except ValueError:
+        return ''
 
 
 class StoreError(ValueError):
