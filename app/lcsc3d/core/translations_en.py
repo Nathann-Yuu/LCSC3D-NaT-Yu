@@ -1632,6 +1632,8 @@ ENGLISH.update({
     "所有IO": "All IO",
     "全部引脚": "All pins",
     "完整符号单元": "Complete symbol unit",
+    "完整符号单元 · {0}": "Complete symbol unit · {0}",
+    "{0}（{1} 引脚）": "{0} ({1} pins)",
     "{0} 引脚": "{0} pins",
     "所有IO（{0} 引脚）": "All IO ({0} pins)",
     "按引脚前缀 / 功能分组；双击单元可重命名，双击引脚名称可追加别名并保留原名；保存后导出的多部件符号使用此分组。": "Groups pins by prefix / function; double-click a unit to rename it and double-click a pin name to append aliases while keeping the original name; exports use this grouping after saving.",

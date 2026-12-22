@@ -15,7 +15,7 @@ from lcsc3d.ui import main
 from lcsc3d import cli
 from lcsc3d.services.backend import DownloadError
 from PySide6.QtCore import QEvent, QObject, Qt, QPoint, QPointF
-from PySide6.QtGui import QColor, QWheelEvent
+from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QSizePolicy
 from qt_wait import wait_until
@@ -427,11 +427,11 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
         self.assertEqual(self.evaluate(self.window.symbol_view,
             "getComputedStyle(document.getElementById('hidden').parentElement).display"), 'none')
 
-    def test_symbol_preview_background_follows_theme_and_keeps_artwork_readable(self):
+    def test_symbol_preview_stays_white_and_keeps_style_colors_in_dark_theme(self):
         from lcsc3d.core.app_settings import Preferences
-        from lcsc3d.ui.app_theme import colors, theme_manager
+        from lcsc3d.ui.app_theme import theme_manager
         api = SimpleNamespace(get_svg_data_of_component=lambda part: fixture('C163691'), check_cancelled=lambda: None)
-        theme_manager().apply(Preferences(theme_mode='light'))
+        theme_manager().apply(Preferences(theme_mode='dark'))
         self.window.show()
         self.window.input.setPlainText('C163691')
         self.window.load_queue()
@@ -440,30 +440,21 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
             "(() => { const r=document.querySelector('#canvas svg > rect');"
             " return r ? getComputedStyle(r).fill : null; })()")
         pin_script = "getComputedStyle(document.querySelector('g[c_partid=part_pin] path')).stroke"
-        with patch('lcsc3d.ui.main.NetworkApi', return_value=api):
-            self.window.preview_mode_buttons['symbol'].click()
-            self.wait_for_library()
-            self.assertEqual(self.evaluate(self.window.symbol_view, background_script), 'rgb(255, 255, 255)')
-            try:
-                theme_manager().apply(Preferences(theme_mode='dark'))
-                expected = QColor(colors(dark=True)['field'])
-                dark_rgb = f'rgb({expected.red()}, {expected.green()}, {expected.blue()})'
-                wait_until(lambda: self.window.symbol_view.dark, message='Symbol view did not switch to dark background')
-                QTest.qWait(180)
-                self.assertEqual(self.evaluate(self.window.symbol_view, background_script), dark_rgb)
-                self.assertNotEqual(self.evaluate(self.window.symbol_view, pin_script), 'rgb(136, 0, 0)')
+        try:
+            with patch('lcsc3d.ui.main.NetworkApi', return_value=api):
+                self.window.preview_mode_buttons['symbol'].click()
+                self.wait_for_library()
+                QTest.qWait(120)
+                self.assertEqual(self.window.symbol_view.background, '#ffffff')
+                self.assertEqual(self.evaluate(self.window.symbol_view, background_script), 'rgb(255, 255, 255)')
+                self.assertEqual(self.evaluate(self.window.symbol_view, pin_script), 'rgb(136, 0, 0)')
                 self.window.symbol_style_box.setCurrentIndex(1)
                 self.wait_for_library()
                 QTest.qWait(120)
-                self.assertEqual(self.evaluate(self.window.symbol_view, background_script), dark_rgb)
-                self.assertEqual(self.evaluate(self.window.symbol_view, pin_script), 'rgb(220, 230, 242)')
-            finally:
-                theme_manager().apply(Preferences(theme_mode='light'))
-            wait_until(lambda: not self.window.symbol_view.dark, message='Symbol view did not restore light background')
-            self.window.symbol_style_box.setCurrentIndex(0)
-            self.wait_for_library()
-            QTest.qWait(120)
-            self.assertEqual(self.evaluate(self.window.symbol_view, background_script), 'rgb(255, 255, 255)')
+                self.assertEqual(self.evaluate(self.window.symbol_view, background_script), 'rgb(255, 255, 255)')
+                self.assertEqual(self.evaluate(self.window.symbol_view, pin_script), 'rgb(0, 0, 0)')
+        finally:
+            theme_manager().apply(Preferences(theme_mode='light'))
 
     def test_real_inductor_fractional_svg_background_stays_white_in_both_styles(self):
         api = SimpleNamespace(get_svg_data_of_component=lambda part: fixture('C163691'), check_cancelled=lambda: None)

@@ -12,9 +12,8 @@ from lcsc3d.core.app_logging import contextual, log_event, new_context, record_e
 from lcsc3d.core.errors import Cancelled
 from lcsc3d.core.i18n import message as ui_message, text as ui_text
 from lcsc3d.eda.easyeda_import import parse_component
-from lcsc3d.eda.symbol_split import (auto_groups, function_group_name, load_pin_names, load_split_config,
-                                     natural_key, normalize_groups, save_split_config, split_groups_for,
-                                     symbol_pins, valid_pin_names)
+from lcsc3d.eda.symbol_split import (auto_groups, function_group_name, load_pin_names, natural_key,
+                                     save_split_config, split_groups_for, symbol_pins, valid_pin_names)
 from lcsc3d.services.backend import NetworkApi
 from lcsc3d.ui.localized_widgets import QDialog, QLabel, QPushButton
 from lcsc3d.ui.ui_components import surface
@@ -81,7 +80,9 @@ class SymbolSplitDialog(QDialog):
         self.worker = None
         self.unit_buttons = []
         self.pin_buttons = []
-        self.setWindowTitle(ui_message('拆分符号单元 · {0}', self.part))
+        self.dialog_title = ui_message(
+            '拆分符号单元 · {0}' if self.split_active else '完整符号单元 · {0}', self.part)
+        self.setWindowTitle(self.dialog_title)
         self.setWindowModality(Qt.WindowModal)
         self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
         self.setObjectName('symbolSplitDialog')
@@ -100,7 +101,7 @@ class SymbolSplitDialog(QDialog):
         header_layout = QHBoxLayout(header)
         header_layout.setContentsMargins(22, 6, 0, 6)
         header_layout.setSpacing(10)
-        self.header_title = QLabel(ui_message('拆分符号单元 · {0}', self.part))
+        self.header_title = QLabel(self.dialog_title)
         self.header_title.setObjectName('settingsTitle')
         header_layout.addWidget(self.header_title)
         header_layout.addStretch(1)
@@ -254,12 +255,8 @@ class SymbolSplitDialog(QDialog):
         if self.split_active:
             self.groups = split_groups_for(self.part, symbol)
         else:
-            saved = normalize_groups(symbol, load_split_config(self.part))
-            if len(saved) == 1 and len(saved[0]['pins']) == len(self.original_names):
-                self.groups = saved
-            else:
-                self.groups = [{'name': '完整符号单元',
-                                'pins': sorted(self.original_names, key=natural_key)}]
+            self.groups = [{'name': '所有IO',
+                            'pins': sorted(self.original_names, key=natural_key)}]
         self._set_editing(True)
         self._refresh_all(select=0)
         log_event('INFO', 'symbol_split.dialog_loaded', part=safe_part(self.part), pins=len(self.pins),
@@ -317,7 +314,7 @@ class SymbolSplitDialog(QDialog):
                 if show_all:
                     label = f"{index + 1}. {ui_text(group['name'])}（{len(group['pins'])} 引脚）"
                 else:
-                    label = ui_text(group['name'])
+                    label = ui_message('{0}（{1} 引脚）', ui_text(group['name']), len(group['pins']))
                 item = QListWidgetItem(label)
                 item.setToolTip(ui_message('{0} 引脚', len(group['pins'])))
                 item.setData(Qt.UserRole, index)

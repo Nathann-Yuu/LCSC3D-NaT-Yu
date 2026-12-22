@@ -1271,9 +1271,6 @@ class MainWindow(FramelessMainWindow):
         self.preview_empty = empty
         self.preview_hint = hint
         self.symbol_view = VectorPreviewView(SYMBOL_BACKGROUND, profile=self.web_profile)
-        tokens = theme_manager().tokens
-        self.symbol_view.set_theme_background(tokens['field'] if theme_manager().dark else SYMBOL_BACKGROUND,
-                                              theme_manager().dark)
         self.footprint_view = VectorPreviewView(FOOTPRINT_BACKGROUND, profile=self.web_profile)
         for view in (self.symbol_view, self.footprint_view):
             view.state.connect(lambda status, message, canvas=view: self.on_vector_preview_state(canvas, status, message))
@@ -1603,9 +1600,6 @@ class MainWindow(FramelessMainWindow):
         self.table.setColumnWidth(STOCK_COLUMN, round(64 * scale))
         self.table.setColumnWidth(PRICE_COLUMN, round(84 * scale))
         self.table.setColumnWidth(RESULT_COLUMN, round((112 if self.preferences.language == 'en_US' else 100) * scale))
-        if self.symbol_view is not None:
-            self.symbol_view.set_theme_background(
-                tokens['field'] if theme_manager().dark else SYMBOL_BACKGROUND, theme_manager().dark)
         if self.web is not None:
             self.web.page().setBackgroundColor(QColor(tokens['field']))
             self.update_viewer_appearance()

@@ -20,7 +20,7 @@ from lcsc3d.eda.symbol_split import (apply_pin_name_overrides, apply_symbol_spli
                                      natural_key, normalize_groups, save_split_config,
                                      single_symbol_preview, split_groups_for_component,
                                      split_preview_symbols, symbol_pins)
-from lcsc3d.core.i18n import text as ui_text
+from lcsc3d.core.i18n import message as ui_message, text as ui_text
 from lcsc3d.services.backend import Options, download_part
 from lcsc3d.ui.library_preview import LibraryPreview, VectorPreview
 from lcsc3d.ui.symbol_split_ui import SymbolSplitDialog
@@ -232,10 +232,10 @@ class SymbolSplitTests(unittest.TestCase):
             dialog = SymbolSplitDialog('C1', symbol=component.symbol, split_active=False)
             self.addCleanup(dialog.deleteLater)
             # A previously saved single unit keeps its name; saved multi-groups are ignored.
-            self.assertEqual(dialog.groups, [{'name': '完整符号单元', 'pins': all_pins}])
+            self.assertEqual(dialog.groups, [{'name': '所有IO', 'pins': all_pins}])
             self.assertEqual(dialog.units_list.count(), 1)
             self.assertEqual(dialog.units_list.currentRow(), 0)
-            self.assertEqual(dialog.units_list.item(0).text(), ui_text('完整符号单元'))
+            self.assertEqual(dialog.units_list.item(0).text(), ui_message('{0}（{1} 引脚）', ui_text('所有IO'), 10))
             self.assertEqual(dialog.pins_table.rowCount(), 10)
             self.assertFalse(dialog.pins_table.item(0, 0).flags() & Qt.ItemIsEditable)
             self.assertFalse(dialog.pins_table.item(0, 2).flags() & Qt.ItemIsEditable)
