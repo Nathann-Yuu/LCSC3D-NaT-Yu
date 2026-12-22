@@ -65,7 +65,7 @@
 - **预览与符号拆分**：预览符号、封装、3D 模型、商品图片与内嵌 PDF 数据手册；支持合并视图引脚 / 焊盘联动追踪；符号可按引脚前缀或功能拆分为多单元并追加引脚别名。
 - **校对与手册核对**：提供封装几何与 IPC-7351 检查、3D 模型尺寸 / 位置校对，以及内嵌 PDF 手册核对；候选尺寸须人工对照原文确认后保存基准。
 - **元件库导出**：支持 Altium Designer、KiCad 8 / 9 / 10、Cadence OrCAD `.olb` 与 Allegro 封装库，支持合并、追加、工程库导入和去除 STEP Logo，并可生成 Excel BOM。
-- **界面与消息**：浅色 / 深色主题与独立设置中心；启动支持弹窗前 7 次自动显示，之后可在「关于与支持」手动打开；消息页推送「作者的话」并在消息栏显示未读角标，阅读后清除。
+- **界面与设置**：提供浅色 / 深色主题、独立设置中心、下载列表与预览分栏，以及系统托盘与日志诊断。
 
 ## 快速开始
 
@@ -80,7 +80,7 @@
   <br><br>
   <a href="app/assets/branding/sponsor-qr.png"><img src="docs/images/readme/button-sponsor.svg" height="32" alt="帮作者喂点Token~"></a>
   <br><br>
-  <sub>感谢你支持 LC-Lib Conversion Tools 的开发与维护！ · 支付宝 / 微信<br>前 7 次启动自动显示支持弹窗，之后可在「关于与支持」手动查看。<br>您也可以选择直接赞助和支持原作者，在此再次感谢原作者的付出：<a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
+  <sub>感谢你支持 LC-Lib Conversion Tools 的开发与维护！ · 支付宝 / 微信<br>您也可以选择直接赞助和支持原作者，在此再次感谢原作者的付出：<a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
 </p>
 
 ## 来源与许可

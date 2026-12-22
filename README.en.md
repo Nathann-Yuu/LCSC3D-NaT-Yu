@@ -65,7 +65,7 @@ Built-in footprint geometry and IPC-7351 checks, 3D model verification, and embe
 - **Previews and symbol split**: preview symbols, footprints, 3D models, product photos and embedded PDF datasheets; merged view links pin and pad highlighting; symbols can be split into units by pin prefix or function with pin aliases.
 - **Checks and datasheet review**: footprint geometry and IPC-7351 checks, 3D model size / alignment verification, and embedded PDF datasheet review; candidate dimensions require manual confirmation before saving a baseline.
 - **Library export**: Altium Designer, KiCad 8 / 9 / 10, Cadence OrCAD `.olb` and Allegro footprint libraries, with merge, append, project-library import and STEP logo removal, plus optional Excel BOM export.
-- **Interface and messages**: light / dark themes and a dedicated settings hub; the startup support popup opens automatically for the first 7 launches and remains available from About & support; the Messages page delivers an author note with an unread nav badge that clears after reading.
+- **Interface and settings**: light / dark themes, a dedicated settings hub, a draggable download/preview splitter, system tray support and log diagnostics.
 
 ## Quick start
 
@@ -80,7 +80,7 @@ The single-file EXE supports self-updating; downloads, the storefront and online
   <br><br>
   <a href="app/assets/branding/sponsor-qr.png"><img src="docs/images/readme/button-sponsor-en.svg" height="32" alt="Buy the author some Tokens~"></a>
   <br><br>
-  <sub>Thank you for supporting LC-Lib Conversion Tools! · Alipay / WeChat Pay<br>The support popup opens automatically on the first 7 launches and remains available from About &amp; support.<br>You may also sponsor and support the original author directly. Many thanks to the original author for their work: <a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
+  <sub>Thank you for supporting LC-Lib Conversion Tools! · Alipay / WeChat Pay<br>You may also sponsor and support the original author directly. Many thanks to the original author for their work: <a href="https://github.com/Travelerrrrrr/LCSC3D">github.com/Travelerrrrrr/LCSC3D</a></sub>
 </p>
 
 ## License and credits
