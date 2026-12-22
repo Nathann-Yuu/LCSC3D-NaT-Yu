@@ -291,6 +291,17 @@ class CadenceUiTests(unittest.TestCase):
             window.deleteLater()
         self.app.sendPostedEvents(None, self.main.QEvent.DeferredDelete)
 
+    def test_version_selector_labels_highest_installed_not_latest(self):
+        w = self.window
+        w.export_target_box.setCurrentIndex(w.export_target_box.findData('cadence'))
+        self.assertEqual(w.cadence_version_box.itemText(0), '自动（本机最高：24.1）')
+        self.assertNotIn('最新', w.cadence_version_box.itemText(0))
+        with patch.object(self.main, 'cadence_installed_versions', return_value=['26.1', '24.1']):
+            w._refresh_cadence_versions()
+        self.assertEqual(w.cadence_version_box.itemText(0), '自动（本机最高：26.1）')
+        self.assertEqual([w.cadence_version_box.itemData(i) for i in range(w.cadence_version_box.count())],
+                         ['', '26.1', '24.1'])
+
     def test_cadence_target_controls_preview_options_and_persistence(self):
         w = self.window
         target = w.export_target_box.findData('cadence')

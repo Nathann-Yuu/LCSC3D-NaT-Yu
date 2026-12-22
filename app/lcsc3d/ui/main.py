@@ -67,7 +67,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.13.12'
+VERSION = '2.13.13'
 WELCOME_ABOUT_SHOW_LIMIT = 7
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
@@ -4281,7 +4281,7 @@ class MainWindow(FramelessMainWindow):
         box.blockSignals(True)
         box.clear()
         if versions:
-            box.addItem(ui_message('自动（最新：{0}）', versions[0]), '')
+            box.addItem(ui_message('自动（本机最高：{0}）', versions[0]), '')
             box.setToolTip(ui_text('自动匹配已安装的 Cadence 版本；未安装 OrCAD 时符号库降级为 EDIF。'))
         else:
             box.addItem(ui_text('未检测到 Cadence 安装'), '')

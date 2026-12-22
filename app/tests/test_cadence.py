@@ -195,6 +195,21 @@ class CadenceEnvTests(unittest.TestCase):
                 self.assertIs(select_installation('99.0', environ={'PATH': ''},
                                                   extra_paths=[str(base)]), None)
 
+    def test_cadence_26_is_detected_as_modern_version(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder) / 'Cadence'
+            new = base / 'SPB_26.1' / 'tools' / 'bin'
+            new.mkdir(parents=True)
+            (new / 'tclsh.exe').write_bytes(pe_bytes(0x8664))
+            (new / 'orDb_Dll_Tcl64.dll').write_bytes(pe_bytes(0x8664))
+            (new / 'allegro.exe').write_bytes(b'MZ-stub')
+            with patch.object(cadence_env, '_common_roots', return_value=[]), \
+                 patch.object(cadence_env, '_registry_roots', return_value=[]):
+                installs = discover_installations(environ={'PATH': ''}, extra_paths=[str(base)])
+            self.assertEqual([item.version for item in installs], ['26.1'])
+            self.assertFalse(installs[0].legacy_166)
+            self.assertEqual(installs[0].allegro_exe, new / 'allegro.exe')
+
     def test_no_install_returns_empty_and_select_none(self):
         with tempfile.TemporaryDirectory() as folder:
             with patch.object(cadence_env, '_common_roots', return_value=[]), \
@@ -890,6 +905,48 @@ class AllegroPlanningTests(unittest.TestCase):
             self.assertNotIn('-safe', calls[1])
             self.assertEqual(calls[0][1:3], calls[1][0:2])
 
+    def test_unreachable_license_server_fails_fast_without_launching_allegro(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            exe = base / 'allegro.exe'
+            exe.write_bytes(b'MZ-stub')
+            license_file = base / 'cadence.lic'
+            license_file.write_text('SERVER localhost ANY 5280\nVENDOR cdslmd\n', encoding='utf-8')
+            install = CadenceInstall(root=base, version='26.1', allegro_exe=exe)
+            with patch.dict(os.environ, {'CDS_LIC_FILE': str(license_file)}, clear=False), \
+                 patch.object(cadence_allegro.socket, 'create_connection',
+                              side_effect=OSError('connection refused')) as connect, \
+                 patch.object(cadence_allegro, '_candidate_pcbenv_dirs', return_value=[]), \
+                 patch.object(cadence_allegro, '_capture_registry_tree', return_value=None), \
+                 patch.object(cadence_allegro.subprocess, 'Popen',
+                              side_effect=AssertionError('Allegro must not launch')), \
+                 patch.object(cadence_allegro, 'log_event') as log_event:
+                result = build_allegro_library([make_allegro_component()], base / 'out',
+                                               install=install, work_dir=base / 'work')
+            self.assertFalse(result.success)
+            self.assertIn('许可证服务器未运行或不可达', result.error)
+            self.assertIn('localhost:5280', result.error)
+            self.assertEqual(result.per_part['C1']['status'], 'failed')
+            self.assertIn('许可证服务器', result.per_part['C1']['warning'])
+            self.assertTrue(connect.called)
+            self.assertTrue(any(call.args[:2] == ('WARNING', 'export.cadence_allegro_license_unreachable')
+                                for call in log_event.call_args_list))
+
+    def test_license_endpoints_parse_files_and_port_at_host_entries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            license_file = Path(folder) / 'server.lic'
+            license_file.write_text('# comment\nSERVER 127.0.0.1 ANY 5280\n', encoding='utf-8')
+            endpoints = cadence_allegro._license_server_endpoints({
+                'CDS_LIC_FILE': str(license_file) + ';27000@license.local',
+                'LM_LICENSE_FILE': '28000@backup.local'})
+            self.assertEqual(endpoints, [('127.0.0.1', 5280), ('license.local', 27000)])
+            self.assertEqual(cadence_allegro._license_server_endpoints(
+                {'LM_LICENSE_FILE': '28000@backup.local'}), [('backup.local', 28000)])
+            with patch.object(cadence_allegro.socket, 'create_connection') as connect:
+                self.assertEqual(cadence_allegro._unreachable_license_servers(
+                    {'CDS_LIC_FILE': '5280@localhost'}), [])
+                connect.assert_called_once()
+
     def test_launch_timeout_reason_is_exposed_in_part_warning(self):
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)
@@ -905,7 +962,7 @@ class AllegroPlanningTests(unittest.TestCase):
             self.assertFalse(result.success)
             warning = result.per_part['C1']['warning']
             self.assertIn('超时', warning)
-            self.assertIn('90', warning)
+            self.assertIn(str(cadence_allegro._ALLEGRO_TIMEOUT), warning)
             self.assertEqual(result.error, warning)
 
     def test_skill_helpers_propagate_results_and_kill_design_before_exit(self):

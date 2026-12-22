@@ -1581,6 +1581,7 @@ ENGLISH.update({
     "自动选择已安装的最新 Cadence 版本并自动匹配 16.6（32 位）或 17.2+（64 位）工具链": "Automatically select the newest installed Cadence version and match the 16.6 (32-bit) or 17.2+ (64-bit) toolchain",
     "自动（最新已安装）": "Auto (newest installed)",
     "自动": "Auto",
+    "自动（本机最高：{0}）": "Auto (highest installed: {0})",
     "自动（最新：{0}）": "Auto (latest: {0})",
     "未检测到 Cadence 安装": "No Cadence installation detected",
     "自动匹配已安装的 Cadence 版本；未安装 OrCAD 时符号库降级为 EDIF。": "Matches the installed Cadence version automatically; falls back to EDIF when OrCAD is not installed.",

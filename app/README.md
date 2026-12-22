@@ -60,7 +60,7 @@ LC-Lib Conversion Tools 是面向硬件开发与 PCB 设计的 Windows 便携工
 
 - **Altium Designer**：导出原生 `.SchLib` / `.PcbLib`；勾选 **封装关联 3D 模型** 时默认将 STEP 内嵌到封装，可选模型机械层 Mechanical 1–32。
 - **KiCad 8 / 9 / 10**：导出 `.kicad_sym` 与 `.pretty` 内的 `.kicad_mod`；KiCad 9/10 默认内嵌 STEP，KiCad 8 选择外置模型并整体保留 `.pretty` 文件夹。添加封装库时，库昵称须与导出库名一致。
-- **Cadence**：OrCAD 符号库导出 `.olb`（未安装 OrCAD 时自动降级为 EDIF `.edf` + `EDI2CAP.CFG`），Allegro 封装库导出 `.dra` / `.psm` / `.pad` / `.ssm` 并可选择绑定 STEP 模型；自动识别本机 SPB / OrCAD 16.6（32 位）与 17.2–24.x（64 位）工具链，也可手动选择指定版本；版本选择框在已安装时显示「自动（最新：版本）」，未安装时显示「未检测到 Cadence 安装」，兼容说明以悬停提示展示。Allegro 导出需要本机安装并具备可用许可证；不支持追加到已有 Cadence 库；Cadence 输出统一保存在所选导出目录下以库名称命名的独立文件夹中（如 `LC-Lib Conversion Tools\`），包含符号库、Allegro 封装文件与 `step` 子文件夹；库名称默认跟随当前下载物料名称，可手动修改。OrCAD `.olb` 仅包含原理图符号，Allegro 封装需勾选「Allegro 封装库」并成功生成 `.dra` / `.psm` 后使用，`.dra` 仅为未完成中间文件时不会写入导出目录。
+- **Cadence**：OrCAD 符号库导出 `.olb`（未安装 OrCAD 时自动降级为 EDIF `.edf` + `EDI2CAP.CFG`），Allegro 封装库导出 `.dra` / `.psm` / `.pad` / `.ssm` 并可选择绑定 STEP 模型；自动识别本机 SPB / OrCAD 16.6（32 位）与 17.2 及以上（含 24.x / 26.x，64 位）工具链，也可手动选择指定版本；版本选择框按本机已安装版本显示「自动（本机最高：版本）」而非官方最新版，未安装时显示「未检测到 Cadence 安装」。Allegro 导出需要本机安装并具备可用许可证，许可证服务器未运行时会快速提示原因而非长时间等待；不支持追加到已有 Cadence 库；Cadence 输出统一保存在所选导出目录下以库名称命名的独立文件夹中（如 `LC-Lib Conversion Tools\`），包含符号库、Allegro 封装文件与 `step` 子文件夹；库名称默认跟随当前下载物料名称，可手动修改。OrCAD `.olb` 仅包含原理图符号，Allegro 封装需勾选「Allegro 封装库」并成功生成 `.dra` / `.psm` 后使用，`.dra` 仅为未完成中间文件时不会写入导出目录。
 - 独立与合并：符号和封装可分别设置是否合并、库名及是否保留单器件副本；相同封装会复用，同名不同内容会加序号区分。
 - **追加**：可将新元件追加到已有 AD / KiCad 库，配置工程配套目录和库名，或将指定库导入 `.PrjPcb` / `.kicad_pro` 工程库表；追加配置以独立无边框设置弹窗打开。修改已有库或工程表前会保留原文件副本。
 - **BOM 与 STEP Logo**：可勾选生成 Excel BOM 清单（`.xlsx`），记录物料编号、型号、品牌、封装、库存、单价、简介、状态与备注，支持仅生成 BOM 或与其他格式一起批量导出；可勾选去除 STEP Logo（仅勾选 STEP，或勾选对应封装库并启用「封装关联 3D 模型」时可用），自动剥离官方模型中的薄片 Logo 几何并保留模型本体。
