@@ -427,6 +427,37 @@ class SettingsWindowTests(PreferencesTestCase):
         self.app.processEvents()
         self.assertTrue(self.window.isVisible())
 
+    def test_startup_popup_auto_opens_seven_times_then_stays_closed(self):
+        self.window.settings_dialog = None
+        self.window.welcome_about_count = 6
+        self.window.welcome_about_seen = False
+        self.window._welcome_checked = False
+        self.window.hide()
+        self.window.show()
+        wait_until(lambda: self.window.settings_dialog is not None and self.window.settings_dialog.isVisible()
+                   and self.window.settings_dialog.sponsor_popup.isVisible(),
+                   message=lambda: 'seventh startup popup did not open')
+        self.assertEqual(self.window.welcome_about_count, 7)
+        self.assertEqual(json.loads(self.settings_path.read_text(encoding='utf-8'))['welcome_about_count'], 7)
+        dialog = self.window.settings_dialog
+        shown = [row for row in self.log_entries() if row['event'] == 'navigation.welcome_about_shown']
+        self.assertEqual(shown[-1]['count'], 7)
+        self.assertEqual(shown[-1]['limit'], 7)
+        dialog.close_button.click()
+        wait_until(lambda: not dialog.isVisible(), timeout=10, message=lambda: 'seventh popup did not close')
+
+        self.window.settings_dialog = None
+        self.window._restore_settings()
+        self.assertEqual(self.window.welcome_about_count, 7)
+        self.assertTrue(self.window.welcome_about_seen)
+        self.window._welcome_checked = False
+        self.window.hide()
+        self.window.show()
+        QTest.qWait(250)
+        self.app.processEvents()
+        self.assertIsNone(self.window.settings_dialog)
+        self.assertTrue(self.window.isVisible())
+
     def test_saved_preferences_are_live_and_restore_with_existing_download_settings(self):
         self.window.path_input.setText(str(self.folder / '元件目录'))
         self.window.obj_box.setChecked(True)

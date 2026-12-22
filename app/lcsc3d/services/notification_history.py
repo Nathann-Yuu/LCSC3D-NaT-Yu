@@ -11,6 +11,7 @@ from lcsc3d.core.app_paths import data_directory
 MAX_MESSAGES = 500
 MAX_HISTORY_BYTES = 1024 * 1024
 MAX_TEXT = 32768
+MAX_ANNOUNCEMENTS = 64
 SEVERITIES = ('info', 'success', 'warning', 'error')
 
 
@@ -21,6 +22,7 @@ class NotificationHistory(QObject):
         super().__init__(parent)
         self.path = data_directory() / 'messages' / 'history.json'
         self.entries = []
+        self.announcements = {}
         self.save_failed = False
         self.load()
 
@@ -46,7 +48,18 @@ class NotificationHistory(QObject):
                         or len(item['id']) != 32 or any(c not in '0123456789abcdef' for c in item['id'])):
                     raise ValueError('Invalid message record')
                 datetime.fromisoformat(item['time']).astimezone()
+            announcements = data.get('announcements', {})
+            if not isinstance(announcements, dict) or len(announcements) > MAX_ANNOUNCEMENTS:
+                raise ValueError('Invalid announcement records')
+            for key, state in announcements.items():
+                if (not isinstance(key, str) or not 0 < len(key) <= 128
+                        or not isinstance(state, dict) or set(state) != {'entry_id', 'read'}
+                        or not isinstance(state['entry_id'], str)
+                        or len(state['entry_id']) != 32 or any(c not in '0123456789abcdef' for c in state['entry_id'])
+                        or not isinstance(state['read'], bool)):
+                    raise ValueError('Invalid announcement record')
             self.entries = entries[:MAX_MESSAGES]
+            self.announcements = announcements
             log_event('DEBUG', 'notification.history_loaded', count=len(self.entries))
         except (OSError, ValueError, TypeError, AttributeError, OverflowError, RecursionError) as exc:
             self.save_failed = True
@@ -61,6 +74,47 @@ class NotificationHistory(QObject):
         self.save()
         self.changed.emit()
         return entry
+
+    def deliver_announcement(self, key, title, message, severity='info', details=''):
+        key = str(key)
+        if key in self.announcements:
+            return None
+        entry_id = uuid.uuid5(uuid.NAMESPACE_URL, 'lcsc3d:announcement:' + key).hex
+        entry = next((item for item in self.entries if item['id'] == entry_id), None)
+        if entry is None:
+            entry = dict(id=entry_id, time=datetime.now().astimezone().isoformat(timespec='seconds'),
+                         severity=severity if severity in SEVERITIES else 'info',
+                         title=str(title)[:MAX_TEXT], message=str(message)[:MAX_TEXT], details=str(details)[:MAX_TEXT])
+            self.entries.insert(0, entry)
+            self.entries = self.entries[:MAX_MESSAGES]
+        self.announcements[key] = dict(entry_id=entry_id, read=False)
+        if len(self.announcements) > MAX_ANNOUNCEMENTS:
+            oldest = next(iter(self.announcements))
+            self.announcements.pop(oldest)
+        self.save()
+        log_event('INFO', 'notification.announcement_delivered', announcement=key,
+                  message_id=entry_id, saved=not self.save_failed)
+        self.changed.emit()
+        return entry
+
+    @property
+    def unread_count(self):
+        visible = {entry['id'] for entry in self.entries}
+        return sum(1 for state in self.announcements.values()
+                   if not state['read'] and state['entry_id'] in visible)
+
+    def mark_all_read(self):
+        marked = 0
+        for state in self.announcements.values():
+            if not state['read']:
+                state['read'] = True
+                marked += 1
+        if not marked:
+            return 0
+        self.save()
+        log_event('INFO', 'notification.announcements_read', count=marked, saved=not self.save_failed)
+        self.changed.emit()
+        return marked
 
     def save(self):
         file = None
@@ -83,11 +137,14 @@ class NotificationHistory(QObject):
             record_error(exc, 'notification.history_save_failed', level='WARNING')
 
     def encode(self):
-        return json.dumps(dict(version=1, entries=self.entries), ensure_ascii=False).encode('utf-8')
+        return json.dumps(dict(version=1, entries=self.entries, announcements=self.announcements),
+                          ensure_ascii=False).encode('utf-8')
 
     def clear(self):
         count = len(self.entries)
         self.entries = []
+        for state in self.announcements.values():
+            state['read'] = True
         self.save()
         log_event('INFO', 'notification.history_cleared', count=count, saved=not self.save_failed)
         self.changed.emit()

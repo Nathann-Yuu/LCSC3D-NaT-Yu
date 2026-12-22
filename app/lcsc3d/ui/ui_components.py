@@ -1,6 +1,6 @@
 """Shared Material surfaces, navigation and scalable line icons."""
 from PySide6.QtCore import QByteArray, QEvent, QPointF, QSize, Qt, QRectF, QTimer
-from PySide6.QtGui import QCursor, QIcon, QMouseEvent, QPainter, QPixmap, QColor
+from PySide6.QtGui import QCursor, QFont, QFontMetrics, QIcon, QMouseEvent, QPainter, QPixmap, QColor
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QVBoxLayout, QScrollArea, QWidget,
                                QSplitter, QSplitterHandle)
@@ -212,10 +212,24 @@ class IconButton(QPushButton):
     def __init__(self, text, symbol, *, role=''):
         super().__init__(text)
         self.symbol = symbol
+        self._badge_count = 0
         if role:
             self.setObjectName(role)
         theme_manager().changed.connect(self.refresh_icon)
         self.refresh_icon()
+
+    @property
+    def badge_count(self):
+        return self._badge_count
+
+    def set_badge(self, count):
+        try:
+            count = max(0, int(count))
+        except (TypeError, ValueError):
+            count = 0
+        if count != self._badge_count:
+            self._badge_count = count
+            self.update()
 
     def refresh_icon(self):
         tokens = theme_manager().tokens
@@ -225,6 +239,29 @@ class IconButton(QPushButton):
             size = max(18, round(tokens.get('font_size', 13) * 1.5))
         self.setIconSize(QSize(size, size))
         self.setIcon(icon(self.symbol, tokens['on_accent'] if self.objectName() == 'primary' else tokens['accent_ink'], size))
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self._badge_count <= 0:
+            return
+        label = '99+' if self._badge_count > 99 else str(self._badge_count)
+        tokens = theme_manager().tokens
+        font = QFont(self.font())
+        font.setBold(True)
+        font.setPixelSize(max(8, round(tokens.get('font_size', 13) * 0.62)))
+        metrics = QFontMetrics(font)
+        height = max(14.0, float(metrics.height() + 1))
+        width = max(height, float(metrics.horizontalAdvance(label) + 6))
+        rect = QRectF(self.width() - width - 1, 1, width, height)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor('#d9303e'))
+        painter.drawRoundedRect(rect, height / 2, height / 2)
+        painter.setFont(font)
+        painter.setPen(QColor('#ffffff'))
+        painter.drawText(rect, Qt.AlignCenter, label)
+        painter.end()
 
 
 def title_block(title, subtitle='', *, large=False):

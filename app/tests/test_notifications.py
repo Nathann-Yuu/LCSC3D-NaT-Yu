@@ -16,6 +16,8 @@ from lcsc3d.ui import main
 from lcsc3d.core import app_logging as logs
 from lcsc3d.core.app_settings import Preferences
 from lcsc3d.services.notification_history import NotificationHistory
+from lcsc3d.services.announcements import (AUTHOR_NOTE_ID, AUTHOR_NOTE_MESSAGE, AUTHOR_NOTE_TITLE,
+                                             deliver_author_note)
 from lcsc3d.ui.shell_ui import (notify, NOTIFICATION_TIMEOUT_MS, NOTIFICATION_WARNING_TIMEOUT_MS,
                                  NOTIFICATION_ACTION_TIMEOUT_MS)
 
@@ -177,6 +179,48 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(page.table.rowCount(),0)
         self.assertFalse(page.copy_button.isEnabled())
         self.assertEqual(NotificationHistory().entries,[])
+
+    def test_author_note_is_pushed_once_with_badge_and_clears_after_reading(self):
+        self.window.apply_preferences(Preferences(language='zh_CN'))
+        history = self.window.notifications.history
+        self.assertIsNone(self.window.deliver_official_announcement())
+        self.assertEqual(self.window.messages_button.badge_count, 0)
+        self.window.settings_enabled = True
+        entry = self.window.deliver_official_announcement()
+        self.assertEqual(entry['title'], AUTHOR_NOTE_TITLE)
+        self.assertEqual(entry['message'], AUTHOR_NOTE_MESSAGE)
+        self.assertEqual(history.unread_count, 1)
+        self.assertEqual(self.window.messages_button.badge_count, 1)
+        self.assertIsNone(deliver_author_note(history))
+        self.assertEqual(len(history.entries), 1)
+        reopened = NotificationHistory()
+        self.assertEqual(reopened.entries, history.entries)
+        self.assertIn(AUTHOR_NOTE_ID, reopened.announcements)
+        self.assertEqual(reopened.unread_count, 1)
+        self.window.messages_button.repaint()
+        image = self.window.messages_button.grab().toImage()
+        self.assertTrue(any(image.pixelColor(x, y).red() > 180 and image.pixelColor(x, y).green() < 120
+                            and image.pixelColor(x, y).blue() < 140
+                            for y in range(image.height()) for x in range(image.width())))
+
+        self.window.messages_button.click()
+        page = self.window.messages_page
+        self.assertEqual(page.table.rowCount(), 1)
+        self.assertEqual(page.table.item(0, 2).text(), AUTHOR_NOTE_TITLE)
+        self.assertEqual(page.details.toPlainText(), AUTHOR_NOTE_MESSAGE)
+        self.assertEqual(history.unread_count, 0)
+        self.assertEqual(self.window.messages_button.badge_count, 0)
+        reopened = NotificationHistory()
+        self.assertEqual(reopened.unread_count, 0)
+        self.assertTrue(reopened.announcements[AUTHOR_NOTE_ID]['read'])
+
+        page.clear_button.click()
+        self.assertFalse(history.entries)
+        self.assertIsNone(deliver_author_note(history))
+        reopened = NotificationHistory()
+        self.assertEqual(reopened.entries, [])
+        self.assertIn(AUTHOR_NOTE_ID, reopened.announcements)
+        self.assertEqual(reopened.unread_count, 0)
 
     def test_history_count_and_bytes_are_bounded_and_corrupt_storage_is_reported(self):
         history=self.window.notifications.history

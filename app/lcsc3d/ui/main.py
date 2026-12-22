@@ -60,12 +60,14 @@ from lcsc3d.ui.shell_ui import PageHost, NotificationCenter, AccountPanel, Close
 from lcsc3d.ui.window_chrome import FramelessMainWindow, TitleBar
 from lcsc3d.ui.branding import BrandLogo
 from lcsc3d.services.international_store import storefront_url
+from lcsc3d.services.announcements import deliver_author_note
 from lcsc3d.core.app_paths import data_directory, configure_runtime_paths, updates_directory, default_download_directory
 from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
 VERSION = '2.13.12'
+WELCOME_ABOUT_SHOW_LIMIT = 7
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
@@ -575,6 +577,7 @@ class MainWindow(FramelessMainWindow):
         self.account_menu = None
         self.close_overlay = None
         self.welcome_about_seen = True
+        self.welcome_about_count = 0
         self._welcome_checked = False
         self.tray_icon = None
         self.tray_menu = None
@@ -588,6 +591,7 @@ class MainWindow(FramelessMainWindow):
         self.setMinimumHeight(min(available.height(), max(self.minimumHeight(), self.minimumSizeHint().height())))
         self._restore_settings()
         if self.settings_enabled:
+            self.deliver_official_announcement()
             QTimer.singleShot(0, lambda: self.ensure_store(deferred=True))
 
     def _setup_ui(self):
@@ -670,9 +674,11 @@ class MainWindow(FramelessMainWindow):
         shell_layout.addWidget(body, 1)
         self.setCentralWidget(shell)
         self.notifications = NotificationCenter(shell, top_inset=self.title_bar)
+        self.notifications.history.changed.connect(self._sync_message_badge)
         for button in (self.workspace_button, self.market_button, self.messages_button, self.settings_button):
             button.setCheckable(True)
         self.page_changed(self.content_scroll)
+        self._sync_message_badge()
         layout = QVBoxLayout(canvas)
         layout.setContentsMargins(24, 12, 24, 10)
         layout.setSpacing(12)
@@ -1351,7 +1357,12 @@ class MainWindow(FramelessMainWindow):
         settings = {}
         if self.settings_enabled:
             settings = read_settings(SETTINGS_PATH, LEGACY_SETTINGS_PATH)
-        self.welcome_about_seen = not self.settings_enabled
+        count = settings.get('welcome_about_count')
+        if type(count) is not int or count < 0:
+            count = 0
+        self.welcome_about_count = min(count, WELCOME_ABOUT_SHOW_LIMIT)
+        self.welcome_about_seen = (not self.settings_enabled
+                                   or self.welcome_about_count >= WELCOME_ABOUT_SHOW_LIMIT)
         destination = settings.get('destination')
         custom = settings.get('destination_custom')
         if isinstance(destination, str) and destination.strip():
@@ -1503,6 +1514,7 @@ class MainWindow(FramelessMainWindow):
                 'library_mode': self.library_mode('ad'),
                 'symbol_style': self.symbol_style_box.currentData(),
                 'welcome_about_seen': self.welcome_about_seen is True,
+                'welcome_about_count': self.welcome_about_count,
                 **self.export_targets,
                 **stored_mapping(preferences)})
             return True
@@ -1610,12 +1622,22 @@ class MainWindow(FramelessMainWindow):
         self.refresh_theme_toggle()
         self.update()
 
+    def deliver_official_announcement(self):
+        if not self.settings_enabled:
+            return None
+        return deliver_author_note(self.notifications.history)
+
+    def _sync_message_badge(self):
+        self.messages_button.set_badge(self.notifications.history.unread_count)
+
     def open_messages(self):
+        marked_read = self.notifications.history.mark_all_read()
         if self.messages_page is None:
             self.messages_page = MessagesPage(self.notifications.history, self)
         self.messages_page._page_finished = False
         self._page_host.present(self.messages_page, navigation=True)
-        log_event('INFO', 'notification.history_opened', count=len(self.notifications.history.entries))
+        log_event('INFO', 'notification.history_opened', count=len(self.notifications.history.entries),
+                  marked_read=marked_read)
 
     def update_viewer_appearance(self):
         if self.web is not None:
@@ -1668,11 +1690,13 @@ class MainWindow(FramelessMainWindow):
 
     def show_welcome_about(self):
         if (not isValid(self) or not isValid(self.path_input) or self.close_when_finished
-                or self.welcome_about_seen):
+                or self.welcome_about_seen or self.welcome_about_count >= WELCOME_ABOUT_SHOW_LIMIT):
             return
         self.welcome_about_seen = True
+        self.welcome_about_count += 1
         self.save_settings()
-        log_event('INFO', 'navigation.welcome_about_shown')
+        log_event('INFO', 'navigation.welcome_about_shown', count=self.welcome_about_count,
+                  limit=WELCOME_ABOUT_SHOW_LIMIT)
         self.open_settings(initial_section=4)
         QTimer.singleShot(0, self.show_startup_support)
 
