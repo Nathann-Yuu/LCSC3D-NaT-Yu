@@ -99,10 +99,10 @@ class MessagesPage(QDialog):
         filters.addWidget(self.search, 1)
         self.level = QComboBox()
         self.level.setObjectName('storeSelector')
-        self.level.setMinimumWidth(170)
         self.level.addItem(ui_text('全部类型'), '')
         for key, value in LEVEL_LABELS.items():
             self.level.addItem(ui_text(value), key)
+        self.level.fit_content_width(minimum=110, maximum=180)
         filters.addWidget(self.level)
         self.count_label = QLabel('')
         self.count_label.setObjectName('storeMeta')

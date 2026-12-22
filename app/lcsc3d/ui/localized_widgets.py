@@ -140,6 +140,7 @@ class QComboBox(Localized, AnchoredComboBox):
         with QSignalBlocker(self):
             for index, text in enumerate(self._item_messages):
                 super().setItemText(index, render(text))
+        self._apply_fit_width()
 
 
 class QTabWidget(Localized, W.QTabWidget):

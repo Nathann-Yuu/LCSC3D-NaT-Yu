@@ -395,7 +395,7 @@ class MergedViewTests(unittest.TestCase):
         self.assertIn('A8', texts)
         self.assertEqual(texts['A8'].get('text-anchor'), 'middle')
         self.assertEqual(texts['A8'].get('fill').upper(), '#FFFFFF')
-        self.assertGreater(float(texts['A8'].get('font-size')), 0.0)
+        self.assertGreaterEqual(float(texts['A8'].get('font-size')), 1.0)
         panel = MergedSvgPanel('footprint')
         self.addCleanup(panel.deleteLater)
         panel.resize(300, 240)

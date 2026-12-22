@@ -8,6 +8,7 @@ from lcsc3d.services.commerce import MAX_CART_QUANTITY
 from lcsc3d.services.store import decimal_number
 from lcsc3d.ui.localized_widgets import (QComboBox, QLabel, QLineEdit, QPushButton,
                                           QTableWidget, QTableWidgetItem)
+from lcsc3d.ui.anchored import fit_combo_group
 from lcsc3d.ui.ui_components import IconButton, action_bar, surface
 from lcsc3d.ui.table_utils import FlexibleTable, native_table, table_cell, copy_part_cell, show_cell_tooltip
 from lcsc3d.ui.pagination import PaginationBar
@@ -140,7 +141,6 @@ class CartPanel(QWidget):
         toolbar_layout.addWidget(self.cart_label)
         self.cart_combo = QComboBox()
         self.cart_combo.setObjectName('storeSelector')
-        self.cart_combo.setFixedWidth(180)
         self.cart_combo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.cart_combo.activated.connect(self._cart_activated)
         toolbar_layout.addWidget(self.cart_combo)
@@ -149,9 +149,9 @@ class CartPanel(QWidget):
         toolbar_layout.addWidget(self.group_label)
         self.group_combo = QComboBox()
         self.group_combo.setObjectName('storeSelector')
-        self.group_combo.setFixedWidth(180)
         self.group_combo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.group_combo.currentIndexChanged.connect(self._group_filter_changed)
+        self._fit_selector_widths()
         toolbar_layout.addWidget(self.group_combo)
         toolbar_layout.addStretch(1)
         self.selection_hint = QLabel(tr('Ctrl / Shift 可多选'))
@@ -245,7 +245,11 @@ class CartPanel(QWidget):
             self.cart_combo.addItem(label, cart.get('code'))
         self.cart_combo.setCurrentIndex(max(0, self.cart_combo.findData(selected)))
         self.cart_combo.blockSignals(False)
+        self._fit_selector_widths()
         self.cart_combo.setEnabled(not self.busy and bool(self.carts))
+
+    def _fit_selector_widths(self):
+        fit_combo_group((self.cart_combo, self.group_combo), minimum=120, maximum=200)
 
     def current_cart(self):
         return next((cart for cart in self.carts if cart.get('code') == self.selected_cart), None)
@@ -281,6 +285,7 @@ class CartPanel(QWidget):
         index = self.group_combo.findData(current)
         self.group_combo.setCurrentIndex(index if index >= 0 else 0)
         self.group_combo.blockSignals(False)
+        self._fit_selector_widths()
         self.group_combo.setEnabled(not self.busy)
 
     def _group_filter_changed(self, *_):
@@ -449,6 +454,7 @@ class OrdersPanel(QWidget):
         self.filter.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         for label, value in (('全部订单', ''), ('待付款', 'wait'), ('待审核', 'wait_audit'), ('待发货', 'notSend'), ('已发货', 'already_send'), ('已取消', 'canceled')):
             self.filter.addItem(tr(label), value)
+        self.filter.fit_content_width(minimum=96, maximum=140)
         self.filter.currentIndexChanged.connect(lambda: self.read_requested.emit(1))
         tools.addWidget(self.filter)
         self.refresh = QPushButton(tr('查询订单'))

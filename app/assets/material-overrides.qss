@@ -266,7 +266,7 @@ QTableWidget#messagesTable QHeaderView::section { height:%(control_height)spx; p
 /* Storefront: compact page toolbar, cart selector and group filter. */
 QFrame#storeToolbar { background:%(surface)s; border:1px solid %(border)s; border-radius:10px; }
 QLabel#storeMeta { color:%(muted)s; font-size:%(small_font_size)spx; }
-QComboBox#storeSelector, QLineEdit#storeFilter { min-width:160px; }
+QLineEdit#storeFilter { min-width:160px; }
 QComboBox#symbolStyleCombo, QComboBox#orderStatusFilter { min-width:96px; }
 QComboBox#pageSizeCombo { min-width:52px; padding:4px 8px; }
 QComboBox#storeSelector:focus, QLineEdit#storeFilter:focus, QComboBox#symbolStyleCombo:focus, QComboBox#orderStatusFilter:focus, QComboBox#pageSizeCombo:focus { border:1px solid %(accent_ink)s; }

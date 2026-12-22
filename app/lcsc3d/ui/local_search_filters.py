@@ -10,9 +10,9 @@ from lcsc3d.ui.localized_widgets import QComboBox, QPushButton
 ALL_VALUE = '\x00all'
 
 FILTER_FIELDS = (
-    ('category', 'category', '全部分类', '未分类', 170, 260),
-    ('brand', 'manufacturer', '全部品牌', '未填写品牌', 130, 220),
-    ('package', 'package', '全部封装', '未填写封装', 120, 220),
+    ('category', 'category', '全部分类', '未分类', 120, 220),
+    ('brand', 'manufacturer', '全部品牌', '未填写品牌', 96, 180),
+    ('package', 'package', '全部封装', '未填写封装', 96, 180),
 )
 
 
@@ -33,9 +33,8 @@ class LocalSearchFilterBar(QWidget):
         for name, key, all_label, missing_label, minimum, maximum in FILTER_FIELDS:
             combo = QComboBox()
             combo.setObjectName('storeSelector')
-            combo.setMinimumWidth(minimum)
-            combo.setMaximumWidth(maximum)
-            combo.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+            combo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+            combo.fit_content_width(minimum=minimum, maximum=maximum)
             combo.currentIndexChanged.connect(self._selection_changed)
             layout.addWidget(combo)
             self.combos[name] = combo
@@ -53,7 +52,7 @@ class LocalSearchFilterBar(QWidget):
         self.items = list(items or [])
         self._updating = True
         try:
-            for name, key, all_label, missing_label, *_ in FILTER_FIELDS:
+            for name, key, all_label, missing_label, minimum, maximum in FILTER_FIELDS:
                 counts = Counter(field_value(product, key) for product in self.items)
                 present = sorted(((value, count) for value, count in counts.items() if value),
                                  key=lambda row: (-row[1], row[0].casefold()))
@@ -69,6 +68,7 @@ class LocalSearchFilterBar(QWidget):
                 combo.setCurrentIndex(0)
                 combo.setEnabled(len(present) > 0)
                 combo.blockSignals(False)
+                combo.fit_content_width(minimum=minimum, maximum=maximum)
             self.reset_button.setEnabled(False)
         finally:
             self._updating = False

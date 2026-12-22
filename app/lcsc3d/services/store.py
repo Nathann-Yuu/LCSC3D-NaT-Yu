@@ -1165,10 +1165,23 @@ class StoreClient:
                 log_event('DEBUG', 'catalog.photos_resolved', part=safe_part(part),
                           images=len(base.get('images') or []))
             return base
+        fallback = None
+        needs_fallback = (not catalog or (photos_only and not (base.get('images') or catalog.get('images'))))
+        if needs_fallback:
+            fallback = self._international_product_fallback(part, cancelled)
         if catalog:
             base.update({key: value for key, value in catalog.items() if value or key not in base})
+            if fallback:
+                for key, value in fallback.items():
+                    if not base.get(key):
+                        base[key] = value
             if detail_error:
                 base['detail_warning'] = str(detail_error) + ' 当前显示元件目录资料。'
+            return base
+        if fallback:
+            base.update({key: value for key, value in fallback.items() if value or key not in base})
+            if detail_error:
+                base['detail_warning'] = str(detail_error) + ' 当前显示官方备用资料。'
             return base
         if detail_error:
             raise detail_error
@@ -1208,8 +1221,7 @@ class StoreClient:
                 return identity
         return ''
 
-    def _international_datasheet_product(self, part, cancelled=None):
-        """Fallback to the official LCSC International product page when domestic HTML is gated."""
+    def _international_product_page(self, part, cancelled=None):
         url = f'https://www.lcsc.com/product-detail/{part}.html'
         headers = {'Accept': 'text/html', 'Accept-Language': 'en-US,en;q=0.9',
                    'Origin': 'https://www.lcsc.com', 'Referer': 'https://www.lcsc.com/'}
@@ -1220,12 +1232,55 @@ class StoreClient:
             raw = json.loads(''.join(parser.chunks))['props']['pageProps']['webData']
             if not isinstance(raw, dict) or str(raw.get('productCode', '')).upper() != part:
                 return None
+            return raw
         except Cancelled:
             raise
         except Exception as exc:
-            log_event('DEBUG', 'catalog.datasheet_fallback_failed', part=safe_part(part),
+            log_event('DEBUG', 'catalog.international_failed', part=safe_part(part),
                       reason=type(exc).__name__)
             return None
+
+    def _international_product_fallback(self, part, cancelled=None):
+        raw = self._international_product_page(part, cancelled)
+        if raw is None:
+            return None
+        from lcsc3d.services.international_store import international_product
+        try:
+            product = international_product(raw)
+        except StoreError:
+            return None
+        identity = product_id(raw.get('productId')) or product_id(product.get('product_id'))
+        if identity:
+            try:
+                body, _ = self.session.request(f'https://item.szlcsc.com/{identity}.html', cancelled=cancelled)
+                official = product_page(body, part)
+            except Cancelled:
+                raise
+            except StoreError as exc:
+                log_event('DEBUG', 'catalog.product_fallback_domestic_failed', part=safe_part(part),
+                          reason=type(exc).__name__)
+                official = None
+            if official:
+                for field in ('title', 'manufacturer', 'package', 'description'):
+                    official[field] = official.get(field) or product.get(field, '')
+                if not official.get('images'):
+                    images = product.get('images') or []
+                    if images:
+                        official.update(image=images[0], images=images,
+                                        thumbnails=product.get('thumbnails') or [images[0]])
+                log_event('DEBUG', 'catalog.product_fallback', part=safe_part(part),
+                          source='lcsc_international_item')
+                return official
+        log_event('DEBUG', 'catalog.product_fallback', part=safe_part(part),
+                  source='lcsc_international', images=len(product.get('images') or []))
+        return product
+
+    def _international_datasheet_product(self, part, cancelled=None):
+        """Fallback to the official LCSC International product page when domestic HTML is gated."""
+        raw = self._international_product_page(part, cancelled)
+        if raw is None:
+            return None
+        url = f'https://www.lcsc.com/product-detail/{part}.html'
         link = public_url(raw.get('pdfUrl'))
         return {'part': part, 'title': text(raw.get('productModel')),
                 'manufacturer': text(raw.get('brandNameEn')), 'package': text(raw.get('encapStandard')),
@@ -1341,7 +1396,8 @@ class StoreClient:
         url = public_url(url)
         host = urlsplit(url).hostname if url else ''
         if not host or not (host == 'szlcsc.com' or host.endswith('.szlcsc.com')
-                            or host == 'lceda.cn' or host.endswith('.lceda.cn')):
+                            or host == 'lceda.cn' or host.endswith('.lceda.cn')
+                            or host == 'lcsc.com' or host.endswith('.lcsc.com')):
             return b''
         return self.session.request(url, cancelled=cancelled, limit=16 * 1024 * 1024)[0]
 

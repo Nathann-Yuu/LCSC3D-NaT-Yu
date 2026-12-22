@@ -78,11 +78,13 @@ def _read_svg(entry: dict, kind: str) -> VectorPreview:
 
 @traced('preview.library_parse', lambda data, part='': {'part': safe_part(part)})
 def build_library_preview(data: dict, part: str = '') -> LibraryPreview:
+    not_drawn = bool(data.get('not_drawn'))
     symbols = tuple(_read_svg(entry, 'symbol') for entry in svg_entries(data, 'SYMBOL'))
     if not symbols:
-        symbols = (VectorPreview(error='官方库中没有符号 SVG 数据'),)
+        symbols = (VectorPreview(error='暂未绘制…' if not_drawn else '官方库中没有符号 SVG 数据'),)
     footprints = svg_entries(data, 'FOOTPRINT')
-    footprint = _read_svg(footprints[0], 'footprint') if footprints else VectorPreview(error='官方库中没有封装 SVG 数据')
+    footprint = (_read_svg(footprints[0], 'footprint') if footprints else
+                 VectorPreview(error='暂未绘制…' if not_drawn else '官方库中没有封装 SVG 数据'))
     title = next((document.name for document in symbols if document.name), part)
     return LibraryPreview(title, symbols, footprint, str(data.get('source_url') or ''))
 

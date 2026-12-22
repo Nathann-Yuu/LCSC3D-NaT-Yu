@@ -603,6 +603,24 @@ faulthandler._sigsegv()
         self.assert_cause(self.entries('thread.uncaught')[0],'RuntimeError')
         self.assert_private_absent('PRIVATE-unhandled')
 
+    def test_repeated_qt_messages_are_rate_limited_with_suppressed_count(self):
+        import time
+        from PySide6.QtCore import qInstallMessageHandler, qWarning
+        previous = qInstallMessageHandler(None)
+        self.addCleanup(qInstallMessageHandler, previous)
+        before = len(self.entries('runtime.qt_message'))
+        logs.install_qt_logging()
+        def warn():
+            qWarning('repeated diagnostic')
+        for _ in range(20):
+            warn()
+        time.sleep(1.05)
+        warn()
+        rows = self.entries('runtime.qt_message')[before:]
+        self.assertGreaterEqual(len(rows), 2)
+        self.assertEqual(rows[0]['suppressed'], 0)
+        self.assertGreaterEqual(rows[1]['suppressed'], 19)
+
     def test_logging_write_failure_is_visible_and_does_not_break_operations(self):
         logs.close_logging()
         with patch('lcsc3d.core.app_logging.SafeFileHandler',side_effect=PermissionError('PRIVATE-directory')):

@@ -200,13 +200,8 @@ def _add_pad_numbers(root):
             x, y = float(origin[0]), float(origin[1])
         except (IndexError, ValueError):
             continue
-        width = abs(_float(node.get('c_width')))
-        height = abs(_float(node.get('c_height')))
-        size = min(width, height) if width > 0 and height > 0 else 0.0
-        if size > 0:
-            font_size = min(1.0, size * 0.9 / max(1.0, len(number) * 0.65))
-        else:
-            font_size = 1.0
+        # QtSvg treats fractional font-size below 1 as pixel size 0 and floods warnings.
+        font_size = 1.0
         attrs = {
             'x': f'{x:.4f}',
             'y': f'{y + font_size * 0.35:.4f}',
@@ -1136,7 +1131,8 @@ class MergedViewWorker(QThread):
             api.check_cancelled()
             try:
                 log_event('DEBUG', 'merged_view.component_started')
-                cad = api.get_cad_data_of_component(self.part)
+                resolver = getattr(api, 'get_cad_data_with_model_fallback', None)
+                cad = resolver(self.part) if callable(resolver) else api.get_cad_data_of_component(self.part)
                 api.check_cancelled()
                 component = parse_component(cad, self.part, api.check_cancelled,
                                             domains=('symbol', 'footprint'))
@@ -1154,7 +1150,8 @@ class MergedViewWorker(QThread):
             api.check_cancelled()
             try:
                 if cad is None:
-                    cad = api.get_cad_data_of_component(self.part)
+                    resolver = getattr(api, 'get_cad_data_with_model_fallback', None)
+                    cad = resolver(self.part) if callable(resolver) else api.get_cad_data_of_component(self.part)
                     api.check_cancelled()
                 model = model_reference(cad)
                 if model is None:
@@ -1299,6 +1296,7 @@ class MergedViewDialog(QDialog):
         self.unit_box = QComboBox()
         self.unit_box.setAccessibleName(ui_text('选择符号单元'))
         self.unit_box.currentIndexChanged.connect(self.show_symbol_unit)
+        self.unit_box.fit_content_width(minimum=80, maximum=140)
         self.unit_box.hide()
         symbol_head.addWidget(self.unit_box)
         symbol_layout.addLayout(symbol_head)
@@ -1501,6 +1499,7 @@ class MergedViewDialog(QDialog):
         for index in range(len(preview.symbols)):
             self.unit_box.addItem(ui_message('单元 {0}', index + 1))
         self.unit_box.blockSignals(False)
+        self.unit_box.fit_content_width(minimum=80, maximum=140)
         self.unit_box.setVisible(len(preview.symbols) > 1)
         self._unit_index = 0
         self._show_symbol_document()

@@ -744,6 +744,29 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
             self.assertEqual(self.window.preview_state, 'ready')
             self.assertEqual(self.window.symbol_unit_box.currentIndex(), 1)
 
+    def test_not_drawn_preview_shows_neutral_state_in_symbol_and_footprint(self):
+        from qt_wait import wait_until
+        data = {'success': True, 'code': 0, 'result': [], 'not_drawn': True,
+                'message': '原理图未绘制', 'source_url': 'https://lceda.cn/api/products/C2040/svgs'}
+        api = SimpleNamespace(get_svg_data_of_component=lambda part: data, check_cancelled=lambda: None)
+        self.window.show()
+        with patch('lcsc3d.ui.main.NetworkApi', return_value=api):
+            self.window.preview_mode_buttons['symbol'].click()
+            wait_until(lambda: self.window.library_worker is None and self.window.preview_state == 'empty',
+                       message=self.preview_wait_state)
+            self.assertIs(self.window.preview_stack.currentWidget(), self.window.preview_empty)
+            self.assertIn('暂未绘制', self.window.preview_hint.text())
+            self.assertFalse(self.window.preview_status.isVisible())
+            self.window.preview_mode_buttons['footprint'].click()
+            self.app.processEvents()
+            self.assertEqual(self.window.preview_state, 'empty')
+            self.assertIs(self.window.preview_stack.currentWidget(), self.window.preview_empty)
+            self.assertIn('暂未绘制', self.window.preview_hint.text())
+            entry = self.window.footprint_cache['C2040']
+            self.assertTrue(entry['missing'])
+            self.assertTrue(entry['not_drawn'])
+            self.assertFalse(entry['load_failed'])
+
     def test_automatic_preview_immediately_after_show_preserves_window(self):
         self.release_window()
         self.window = main.MainWindow(settings_enabled=False)

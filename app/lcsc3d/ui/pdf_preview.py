@@ -217,6 +217,7 @@ class PdfPreview(QWidget):
             for index in range(len(self.files)):
                 self.document_box.addItem(ui_message('数据手册 {0}', index + 1))
         self.document_box.blockSignals(False)
+        self.document_box.fit_content_width(minimum=108, maximum=200)
         self.document_box.setVisible(len(self.files) > 1)
         path = str(self.files[0]['path'])
         if self.document is not None and self.document_path == path and self.page_count() > 0:

@@ -487,10 +487,10 @@ class FavoritesDialog(CommerceActions, QDialog):
         pagination.addWidget(self.page_size_label)
         self.page_size_combo = QComboBox()
         self.page_size_combo.setObjectName('pageSizeCombo')
-        self.page_size_combo.setFixedWidth(72)
         for size in SEARCH_PAGE_SIZES:
             self.page_size_combo.addItem(str(size), size)
         self.page_size_combo.setCurrentIndex(max(0, self.page_size_combo.findData(self.search_page_size)))
+        self.page_size_combo.fit_content_width(minimum=64, maximum=84)
         self.page_size_combo.currentIndexChanged.connect(self.change_page_size)
         pagination.addWidget(self.page_size_combo)
         self.page_size_suffix = plain_label(ui_text('个'), 'storeMeta')

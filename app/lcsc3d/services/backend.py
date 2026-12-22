@@ -15,7 +15,7 @@ from contextlib import nullcontext
 from functools import lru_cache
 from pathlib import Path
 from typing import Callable
-from urllib.parse import urlsplit, unquote
+from urllib.parse import urlsplit, unquote, urlencode
 
 from lcsc3d.core.errors import Cancelled, DownloadError
 from lcsc3d.services.download_progress import BatchProgress
@@ -57,6 +57,10 @@ SVG_ENDPOINTS = (
 )
 COMPONENT_ENDPOINTS = ('https://lceda.cn/api/products/{part}/components',
                        'https://easyeda.com/api/products/{part}/components')
+PACKAGE_UUID_ENDPOINTS = ('https://lceda.cn/api/products/getPackageUuidByCodes?codes={part}',
+                          'https://easyeda.com/api/products/getPackageUuidByCodes?codes={part}')
+COMPONENT_UUID_ENDPOINTS = ('https://lceda.cn/api/components/searchByUuids',
+                            'https://easyeda.com/api/components/searchByUuids')
 ENDPOINT_3D_MODEL = 'https://modules.easyeda.com/3dmodel/{uuid}'
 ENDPOINT_3D_MODEL_STEP = 'https://modules.easyeda.com/qAxj6KHrDKw4blvCG8QJPs7Y/{uuid}'
 MODEL_LIBRARY_ENDPOINTS = ('https://lceda.cn/api/components/{uuid}',
@@ -179,7 +183,8 @@ class NetworkApi:
             raise Cancelled()
 
     @traced('resources.request', lambda self, url, **kw: {'host': network_target(url)})
-    def fetch(self, url: str, optional: bool = False) -> bytes | None:
+    def fetch(self, url: str, optional: bool = False, *, method: str = 'GET', body: bytes | None = None,
+              headers: dict | None = None) -> bytes | None:
         transient_failures = 0
         for attempt in range(RESOURCE_REQUEST_ATTEMPTS):
             self.check_cancelled()
@@ -190,7 +195,10 @@ class NetworkApi:
             try:
                 log_event('DEBUG', 'resources.request_started', operation='元件资源请求',
                           proxy_mode=proxy_mode('store'), using_proxy=proxy is not None, attempt=attempt + 1)
-                response = connection_pool(proxy).request('GET', url, headers=self.headers, preload_content=False,
+                request_headers = self.headers if headers is None else {**self.headers, **headers}
+                extra = {'body': body} if body is not None else {}
+                response = connection_pool(proxy).request(method, url, headers=request_headers, **extra,
+                    preload_content=False,
                     timeout=Timeout(connect=6, read=18), pool_timeout=18,
                     # urllib3 otherwise raises on 429/503 + Retry-After with status=0,
                     # or sleeps internally without observing our cancellation event.
@@ -356,6 +364,143 @@ class NetworkApi:
             data['packageDetail'] = package
         return data
 
+    def get_cad_data_with_model_fallback(self, part: str) -> dict:
+        try:
+            return self.get_cad_data_of_component(part)
+        except Cancelled:
+            raise
+        except DownloadError as original:
+            self.check_cancelled()
+            try:
+                fallback = self.get_package_model_component(part)
+            except Cancelled:
+                raise
+            except DownloadError as exc:
+                record_error(exc, 'resources.model_fallback_failed', level='WARNING')
+                fallback = None
+            if fallback is None:
+                raise original
+            log_event('INFO', 'resources.model_fallback_used', part=safe_part(part))
+            return fallback
+
+    @traced('resources.package_model', lambda self, part: {'part': safe_part(part)})
+    def get_package_model_component(self, part: str) -> dict | None:
+        """Resolve a 3D model from the official footprint record when the legacy CAD API is absent."""
+        if not re.fullmatch(r'C[0-9]+', part):
+            return None
+        key = 'package-model:' + part
+        if self.use_cache:
+            raw = PAYLOAD_CACHE.get(key)
+            if raw is not None:
+                log_event('DEBUG', 'resources.cache_hit', resource='package_model')
+                return json.loads(raw) or None
+        package_uuid = self._package_uuid_by_code(part)
+        if not package_uuid:
+            return None
+        self.check_cancelled()
+        record = self._component_by_uuid(package_uuid)
+        if record is None:
+            return None
+        component = self._model_component_from_record(part, record)
+        if component is not None and self.use_cache:
+            PAYLOAD_CACHE.put(key, json.dumps(component, ensure_ascii=False).encode('utf-8'), 600)
+        return component
+
+    def _package_uuid_by_code(self, part: str) -> str:
+        request_headers = {'Accept': 'application/json, text/plain, */*',
+                           'Referer': 'https://lceda.cn/'}
+        for template in PACKAGE_UUID_ENDPOINTS:
+            self.check_cancelled()
+            try:
+                raw = self.fetch(template.format(part=part), optional=True, headers=request_headers)
+                if raw is None:
+                    continue
+                data = json.loads(raw or b'{}')
+                if not isinstance(data, dict) or not data.get('success'):
+                    continue
+                result = data.get('result')
+                rows = (result.get('data') if isinstance(result, dict) else result) or []
+                for row in rows if isinstance(rows, list) else []:
+                    if not isinstance(row, dict) or str(row.get('code', '')).upper() != part:
+                        continue
+                    value = str(row.get('package_uuid') or '')
+                    if re.fullmatch(r'[A-Za-z0-9_-]{1,128}', value):
+                        return value
+                return ''
+            except Cancelled:
+                raise
+            except (DownloadError, ValueError, UnicodeDecodeError) as exc:
+                record_error(exc, 'resources.package_uuid_failed', level='WARNING',
+                             host=network_target(template))
+        return ''
+
+    def _component_by_uuid(self, uuid: str) -> dict | None:
+        body = urlencode({'uuids': json.dumps([uuid])}).encode('utf-8')
+        for endpoint in COMPONENT_UUID_ENDPOINTS:
+            self.check_cancelled()
+            try:
+                origin = '{0.scheme}://{0.netloc}'.format(urlsplit(endpoint))
+                raw = self.fetch(endpoint, optional=True, method='POST', body=body,
+                    headers={'Accept': 'application/json, text/plain, */*',
+                             'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                             'Origin': origin, 'Referer': origin + '/'})
+                if raw is None:
+                    continue
+                data = json.loads(raw or b'{}')
+                if not isinstance(data, dict) or not data.get('success'):
+                    continue
+                rows = data.get('result')
+                for row in rows if isinstance(rows, list) else []:
+                    if not isinstance(row, dict):
+                        continue
+                    if str(row.get('uuid') or '') == uuid or row.get('dataStr'):
+                        return {**row, '_source_url': endpoint}
+                return None
+            except Cancelled:
+                raise
+            except (DownloadError, ValueError, UnicodeDecodeError) as exc:
+                record_error(exc, 'resources.component_uuid_failed', level='WARNING',
+                             host=network_target(endpoint))
+        return None
+
+    @staticmethod
+    def _model_component_from_record(part: str, record: dict) -> dict | None:
+        raw_doc = record.get('dataStr')
+        try:
+            package_doc = document(raw_doc)
+        except DownloadError:
+            return None
+        if not isinstance(package_doc, dict) or not isinstance(package_doc.get('shape'), list):
+            return None
+        head = document(package_doc.get('head'))
+        params = document(head.get('c_para'))
+        has_explicit = False
+        for shape in package_doc['shape']:
+            if not isinstance(shape, str) or not shape.startswith('SVGNODE~'):
+                continue
+            try:
+                node = document(shape.partition('~')[2])
+            except DownloadError:
+                continue
+            attrs = document(node.get('attrs'))
+            if attrs.get('c_etype') in (None, 'outline3D') and attrs.get('uuid'):
+                has_explicit = True
+                break
+        if not has_explicit and not head.get('uuid_3d'):
+            return None
+        title = str(record.get('title') or params.get('package') or part).strip() or part
+        package_title = str(params.get('package') or title)
+        package_head = {**head, 'c_para': {**params, 'package': params.get('package') or package_title}}
+        return {
+            'title': title,
+            'dataStr': {'head': {'c_para': {'name': title, 'package': package_title}},
+                        'shape': []},
+            'packageDetail': {'title': str(record.get('title') or package_title),
+                              'dataStr': {**package_doc, 'head': package_head}},
+            '_source_url': str(record.get('_source_url') or ''),
+            '_model_fallback': True,
+        }
+
     @traced('resources.svg', lambda self, part: {'part': safe_part(part)})
     def get_svg_data_of_component(self, part: str) -> dict:
         """Fetch storefront SVGs; use the official mirror if the first host fails."""
@@ -370,6 +515,16 @@ class NetworkApi:
                     data = json.loads(raw or b'{}')
                 except (ValueError, UnicodeDecodeError) as exc:
                     raise DownloadError('官方 SVG 接口返回了无法识别的数据') from exc
+                message = str(data.get('message') or '') if isinstance(data, dict) else ''
+                if (isinstance(data, dict) and not data.get('success')
+                        and ('result' not in data or data.get('result') is None)
+                        and (data.get('code') == 422 or any(token in message.lower()
+                             for token in ('未绘制', 'not drawn')))):
+                    self.check_cancelled()
+                    log_event('DEBUG', 'resources.svg_not_drawn', part=safe_part(part),
+                              code=data.get('code') if type(data.get('code')) is int else None)
+                    return {'success': True, 'code': 0, 'result': [], 'not_drawn': True,
+                            'message': message, 'source_url': url}
                 if not isinstance(data, dict) or not data.get('success') or not isinstance(data.get('result'), list):
                     raise DownloadError('未找到官方 SVG 预览，请核对立创 C 编号')
                 self.check_cancelled()
@@ -763,11 +918,16 @@ def import_existing_libraries(options, check_cancelled=lambda: None):
     return result
 
 
+def component_data_for(api: NetworkApi, part: str) -> dict:
+    resolver = getattr(api, 'get_cad_data_with_model_fallback', None)
+    return resolver(part) if callable(resolver) else api.get_cad_data_of_component(part)
+
+
 @traced('component.lookup', lambda part, api: {'part': safe_part(part)})
 def get_component_metadata(part: str, api: NetworkApi) -> dict:
     """Read part title, brand, stock, unit price and model name without model downloads."""
     api.check_cancelled()
-    data = api.get_cad_data_of_component(part)
+    data = component_data_for(api, part)
     api.check_cancelled()
     title = str(data.get('title') or '').strip()
     model_name = ''
@@ -1268,9 +1428,16 @@ def _download_batch(parts, options, cancelled=None, progress=None, on_result=Non
     results = [None] * len(parts)
     tracker = BatchProgress(parts, on_progress)
     if not options.formats:
-        results = _download_bom_only(parts, options, api, cancelled, progress, tracker)
+        if options.bom:
+            results = _download_bom_only(parts, options, api, cancelled, progress, tracker)
+        else:
+            message = '请选择模型、AD、KiCad 或 Cadence 元件库格式'
+            results = [Result(part, '失败', message=message, export_errors=[message]) for part in parts]
+            if on_result:
+                for index, result in enumerate(results):
+                    on_result(index, result)
         tracker.finish(cancelled=cancelled.is_set() or any(r.status == '已取消' for r in results))
-        if on_result:
+        if options.bom and on_result:
             for index, result in enumerate(results):
                 on_result(index, result)
         return results

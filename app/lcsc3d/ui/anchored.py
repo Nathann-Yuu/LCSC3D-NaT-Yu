@@ -321,11 +321,68 @@ class ComboDropdown(QObject):
         return super().eventFilter(watched, event)
 
 
+def combo_content_width(combo, *, minimum=96, maximum=240, extra=0):
+    """Width that fits the widest item without leaving a long empty tail."""
+    combo.ensurePolished()
+    metrics = combo.fontMetrics()
+    icon_width = max(16, combo.iconSize().width()) + 4
+    text_width = 0
+    for index in range(combo.count()):
+        width = metrics.horizontalAdvance(combo.itemText(index))
+        if not combo.itemIcon(index).isNull():
+            width += icon_width
+        if width > text_width:
+            text_width = width
+    return int(max(minimum, min(maximum, text_width + 48 + extra)))
+
+
+def fit_combo_group(combos, *, minimum=96, maximum=240, extra=0):
+    combos = tuple(combos)
+    import weakref
+    refs = tuple(weakref.ref(combo) for combo in combos)
+    for combo in combos:
+        combo._fit_settings = None
+        combo._fit_group = (refs, minimum, maximum, extra)
+    combos[0]._apply_fit_width()
+    return combos[0].width()
+
+
 class AnchoredComboBox(W.QComboBox):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.dropdown = ComboDropdown(self)
         self.setMaxVisibleItems(6)
+        self._fit_settings = None
+        self._fit_group = None
+
+    def fit_content_width(self, *, minimum=96, maximum=240, extra=0):
+        self._fit_group = None
+        self._fit_settings = (minimum, maximum, extra)
+        self._apply_fit_width()
+
+    def _apply_fit_width(self):
+        group = getattr(self, '_fit_group', None)
+        if group is not None:
+            refs, minimum, maximum, extra = group
+            members = [ref() for ref in refs]
+            if all(member is not None for member in members):
+                width = max(combo_content_width(combo, minimum=minimum, maximum=maximum, extra=extra)
+                            for combo in members)
+                for combo in members:
+                    if combo.minimumWidth() != width or combo.maximumWidth() != width:
+                        combo.setFixedWidth(width)
+            return
+        settings = getattr(self, '_fit_settings', None)
+        if settings is None:
+            return
+        width = combo_content_width(self, minimum=settings[0], maximum=settings[1], extra=settings[2])
+        if self.minimumWidth() != width or self.maximumWidth() != width:
+            self.setFixedWidth(width)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (QEvent.FontChange, QEvent.StyleChange):
+            self._apply_fit_width()
 
     @property
     def popup_frame(self):

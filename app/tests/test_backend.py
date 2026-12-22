@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import tempfile
@@ -11,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lcsc3d.core.app_logging import close_logging, configure_logging
 from lcsc3d.services.backend import Cancelled, DownloadError, NetworkApi, Options, atomic_write, download_part, get_component_metadata, parse_part_numbers, safe_filename
 from lcsc3d.services.store import StoreError
+from lcsc3d.models.model3d import ModelReference, model_reference
 
 STEP = b'ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;'
 OBJ = 'newmtl body\nKd 0.25 0.25 0.25\nendmtl\nv 0 0 0\nv 2.54 0 0\nv 0 2.54 0\nusemtl body\nf 1 2 3\n'
@@ -356,6 +358,42 @@ class Tests(unittest.TestCase):
             with self.assertRaises(Cancelled):
                 api.fetch('https://easyeda.com/')
             connect.assert_not_called()
+
+    def test_official_svg_not_drawn_is_empty_state_without_mirror_request(self):
+        api = NetworkApi()
+        payload = '{"success":false,"code":422,"message":"原理图未绘制"}'.encode('utf-8')
+        with patch.object(api, 'fetch', return_value=payload) as fetch:
+            data = api.get_svg_data_of_component('C3651488')
+        fetch.assert_called_once_with('https://lceda.cn/api/products/C3651488/svgs')
+        self.assertEqual(data['result'], [])
+        self.assertIs(data['not_drawn'], True)
+
+    def test_model_falls_back_to_official_footprint_asset_when_cad_api_is_missing(self):
+        api = NetworkApi(use_cache=False)
+        package_uuid = '491b1fb5adf34fd9bf08e36a676fa722'
+        model_uuid = 'e93414086f2d4cabb7cb4ec5a73aa15e'
+        footprint = {
+            'head': {'c_para': {'package': 'CONN-SMD_TEST', '3DModel': 'CONN-SMD_TEST'}},
+            'shape': ['SVGNODE~' + json.dumps({'attrs': {'c_etype': 'outline3D',
+                                                         'uuid': model_uuid, 'title': 'CONN-SMD_TEST'}})],
+        }
+        calls = []
+        def fake_fetch(url, optional=False, *, method='GET', body=None, headers=None):
+            calls.append((method, url))
+            if 'getPackageUuidByCodes' in url:
+                return json.dumps({'success': True, 'result': {'data': [
+                    {'code': 'C3651488', 'package_uuid': package_uuid}]}}).encode()
+            if 'searchByUuids' in url:
+                self.assertEqual(method, 'POST')
+                self.assertIn(package_uuid.encode(), body)
+                return json.dumps({'success': True, 'result': [
+                    {'uuid': package_uuid, 'title': 'CONN-SMD_TEST', 'dataStr': footprint}]}).encode()
+            raise AssertionError(url)
+        with patch.object(api, 'get_cad_data_of_component', side_effect=DownloadError('HTTP 404')):
+            with patch.object(api, 'fetch', side_effect=fake_fetch):
+                data = api.get_cad_data_with_model_fallback('C3651488')
+        self.assertEqual(model_reference(data), ModelReference('CONN-SMD_TEST', model_uuid))
+        self.assertEqual([method for method, _ in calls], ['GET', 'POST'])
 
     def test_official_svg_endpoint_records_domestic_source(self):
         payload = b'{"success":true,"result":[]}'

@@ -161,6 +161,34 @@ class ProductTests(unittest.TestCase):
         self.assertEqual(product['stock'], 0)
         self.assertEqual(len(product['price_tiers']), 3)
 
+    def test_product_images_fall_back_to_official_international_page(self):
+        images = ['https://assets.lcsc.com/images/lcsc/900x900/20260902_Amphenol-10132798-022100LF_C3651488_front.jpg',
+                  'https://assets.lcsc.com/images/lcsc/900x900/20260902_Amphenol-10132798-022100LF_C3651488_back.jpg']
+        record = {'productCode': 'C3651488', 'productId': 4219285, 'productModel': '10132798-022100LF',
+                  'brandNameEn': 'Amphenol', 'encapStandard': 'SMD,P=0.5mm', 'productImages': images,
+                  'stockNumber': 41, 'isShowForeignPrice': False, 'productPriceList': [], 'paramVOList': [],
+                  'pdfUrl': 'https://datasheet.lcsc.com/datasheet/pdf/test.pdf?productCode=C3651488'}
+        page = ('<script id="__NEXT_DATA__" type="application/json">' + json.dumps(
+            {'props': {'pageProps': {'webData': record}}}) + '</script>').encode('utf-8')
+
+        class FakeSession:
+            def request(self, url, **kwargs):
+                return page, url
+
+        client = StoreClient()
+        with patch.object(client, 'search_page', side_effect=StoreError('商城搜索接口被拒绝')), \
+                patch.object(client, '_catalog_search', return_value=[]), \
+                patch.object(client.session, 'request', side_effect=StoreError('商城详细资料暂不可用')), \
+                patch('lcsc3d.services.store.MemorySession', FakeSession):
+            product = client.product_images('C3651488')
+        self.assertEqual(product['part'], 'C3651488')
+        self.assertEqual(product['title'], '10132798-022100LF')
+        self.assertEqual(product['images'], images)
+        self.assertEqual(product['image'], images[0])
+        with patch.object(client.session, 'request', return_value=(b'image-bytes', images[0])) as request:
+            self.assertEqual(client.image(images[0]), b'image-bytes')
+        request.assert_called_once()
+
     def test_import_normalization_rejects_bad_codes_and_preserves_first_title(self):
         result = normalize_items([{'part':' c2040 ', 'title':' RP2040 '}, {'part':'C2040'},
                                   {'part':'12345'}, {'part':'C1<script>'}, 'C2',

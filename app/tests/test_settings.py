@@ -559,7 +559,9 @@ class SettingsWindowTests(PreferencesTestCase):
         self.window.open_settings()
         dialog = self.window.settings_dialog
         self.assertEqual(dialog.text_color_button.text(), '选择颜色…')
-        self.assertEqual(dialog.font_combo.width(), dialog.language_combo.width())
+        self.assertLessEqual(dialog.font_combo.width(), 176)
+        self.assertLessEqual(dialog.log_level_combo.width(), 140)
+        self.assertLess(dialog.log_level_combo.width(), 140)
         dialog.text_color_button.click()
         self.assertFalse(dialog.color_page.isWindow())
         self.assertIs(dialog.color_page.parentWidget(), dialog)

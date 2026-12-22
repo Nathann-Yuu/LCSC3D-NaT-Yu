@@ -67,6 +67,11 @@ class LibraryPreviewTests(unittest.TestCase):
                 self.assertEqual(preview.footprint.count, 8)
                 self.assertFalse(preview.footprint.error)
 
+    def test_not_drawn_response_uses_neutral_placeholder_for_symbol_and_footprint(self):
+        preview = build_library_preview({'success': True, 'result': [], 'not_drawn': True}, 'C3651488')
+        self.assertIn('暂未绘制', preview.symbols[0].error)
+        self.assertIn('暂未绘制', preview.footprint.error)
+
     def test_empty_response_and_unrelated_documents_are_not_ready(self):
         for result in (None, [], {}, [None, {}, {'docType': 3, 'svg': '<svg/>'}]):
             with self.subTest(result=result):

@@ -21,7 +21,7 @@ from lcsc3d.ui.webview_host import WebViewPage, WebViewProfile, WebViewWidget
 from shiboken6 import isValid
 
 from lcsc3d.services.backend import (Cancelled, DownloadError, NetworkApi, Options, Result, download_batch,
-                     get_component_metadata, parse_part_numbers, import_existing_libraries)
+                     component_data_for, get_component_metadata, parse_part_numbers, import_existing_libraries)
 from lcsc3d.core.output_transaction import BatchCancellation
 from lcsc3d.models.model3d import model_reference, read_obj
 from lcsc3d.eda.model_check import check_model
@@ -341,7 +341,7 @@ class ModelCheckWorker(QThread):
         try:
             log_event('DEBUG', 'model.check_started', refresh=self.refresh)
             api = NetworkApi(self.cancelled, use_cache=not self.refresh)
-            data = api.get_cad_data_of_component(self.part)
+            data = component_data_for(api, self.part)
             api.check_cancelled()
             component = parse_component(data, self.part, api.check_cancelled, domains=('symbol', 'footprint'))
             api.check_cancelled()
@@ -414,7 +414,7 @@ class ModelPreviewWorker(QThread):
         try:
             log_event('DEBUG', 'preview.model_load_started', refresh=self.refresh)
             api = NetworkApi(self.cancelled, use_cache=not self.refresh)
-            model = model_reference(api.get_cad_data_of_component(self.part))
+            model = model_reference(component_data_for(api, self.part))
             if model is None:
                 raise ValueError(ui_text('立创商城未提供该器件的 3D 模型，无法预览或校对'))
             raw = api.get_raw_3d_model_obj(model.uuid)
@@ -733,11 +733,10 @@ class MainWindow(FramelessMainWindow):
 
         self.export_target_box = QComboBox()
         self.export_target_box.setAccessibleName(ui_text('导出到'))
-        self.export_target_box.setMinimumWidth(132)
-        self.export_target_box.setMaximumWidth(176)
         self.export_target_box.addItem('Altium Designer', 'ad')
         self.export_target_box.addItem('KiCad', 'kicad')
         self.export_target_box.addItem('Cadence', 'cadence')
+        self.export_target_box.fit_content_width(minimum=126, maximum=176)
         target_row = row_layout(8)
         target_row.addWidget(self.export_target_box, 0, Qt.AlignVCenter)
         target_row.addStretch(1)
@@ -802,6 +801,7 @@ class MainWindow(FramelessMainWindow):
         self.kicad_electrical_box.addItem(ui_text('跟随源数据'), 'source')
         for title, value in ELECTRICAL_TYPES:
             self.kicad_electrical_box.addItem(ui_text(title), value)
+        self.kicad_electrical_box.fit_content_width(minimum=120, maximum=210)
         kicad_row.addWidget(self.kicad_electrical_box, 0, Qt.AlignVCenter)
         kicad_row.addStretch()
         kicad_layout.addLayout(kicad_row)
@@ -861,6 +861,7 @@ class MainWindow(FramelessMainWindow):
         self.cadence_version_box = QComboBox()
         self.cadence_version_box.setAccessibleName(ui_text('Cadence 版本'))
         self.cadence_version_box.addItem(ui_text('自动（最新已安装）'), '')
+        self.cadence_version_box.fit_content_width(minimum=130, maximum=230)
         cadence_version_row.addWidget(self.cadence_version_box, 0, Qt.AlignVCenter)
         cadence_version_row.addStretch()
         cadence_panel_layout.addLayout(cadence_version_row)
@@ -881,12 +882,14 @@ class MainWindow(FramelessMainWindow):
         self.ad_3d_layer_box.setAccessibleName(ui_text('3D 模型机械层'))
         for layer in MODEL_LAYERS:
             self.ad_3d_layer_box.addItem(f'Mechanical {layer}', layer)
+        self.ad_3d_layer_box.fit_content_width(minimum=104, maximum=160)
         ad_model_row.addWidget(self.ad_3d_layer_box, 0, Qt.AlignVCenter)
         model_row.addWidget(self.ad_3d_layer_options, 0, Qt.AlignVCenter)
         self.kicad_3d_mode_box = QComboBox()
         self.kicad_3d_mode_box.setAccessibleName(ui_text('KiCad 模型兼容模式'))
         self.kicad_3d_mode_box.addItem(ui_text('KiCad 9/10 · 内嵌模型'), 'embedded')
         self.kicad_3d_mode_box.addItem(ui_text('KiCad 8 · 外部模型'), 'external')
+        self.kicad_3d_mode_box.fit_content_width(minimum=120, maximum=220)
         model_row.addWidget(self.kicad_3d_mode_box, 0, Qt.AlignVCenter)
         model_row.addStretch(1)
         self.model_options_label = label(ui_text('模型'), 'exportLabel')
@@ -1143,6 +1146,7 @@ class MainWindow(FramelessMainWindow):
 
         self.symbol_unit_box = QComboBox()
         self.symbol_unit_box.currentIndexChanged.connect(self.show_symbol_unit)
+        self.symbol_unit_box.fit_content_width(minimum=80, maximum=140)
         self.symbol_unit_box.hide()
         mode_row = QHBoxLayout()
         mode_row.setContentsMargins(0, 0, 0, 0)
@@ -1171,6 +1175,7 @@ class MainWindow(FramelessMainWindow):
         self.symbol_style_box.setAccessibleName(ui_text('符号风格'))
         for title, value in SYMBOL_STYLES:
             self.symbol_style_box.addItem(ui_text(title), value)
+        self.symbol_style_box.fit_content_width(minimum=96, maximum=160)
         self.symbol_style_box.currentIndexChanged.connect(self.symbol_style_changed)
         style_row.addWidget(self.symbol_style_box)
         style_row.addStretch(1)
@@ -2181,7 +2186,15 @@ class MainWindow(FramelessMainWindow):
         self.export_target_box.setEnabled(not self.batch_running)
         self.target_options_stack.setCurrentIndex(2 if cadence else 1 if kicad else 0)
         self.bind_3d_box.setEnabled(not self.batch_running)
-        logo_eligible = self.step_box.isChecked() or self.bind_3d_box.isChecked()
+        if ad:
+            model_visible = self.pcblib_box.isChecked()
+        elif kicad:
+            model_visible = self.kicad_footprint_box.isChecked()
+        else:
+            model_visible = self.cadence_footprint_box.isChecked()
+        self.model_options.setVisible(model_visible)
+        self.model_options_label.setVisible(model_visible)
+        logo_eligible = self.step_box.isChecked() or (model_visible and self.bind_3d_box.isChecked())
         self.strip_logo_box.setEnabled(not self.batch_running and logo_eligible)
         if not logo_eligible and self.strip_logo_box.isChecked():
             self.strip_logo_box.setChecked(False)
@@ -2236,14 +2249,6 @@ class MainWindow(FramelessMainWindow):
             box.setEnabled(enabled)
             keep.setEnabled(enabled and box.isChecked())
             name.setEnabled(enabled and box.isChecked())
-        if ad:
-            model_visible = self.pcblib_box.isChecked()
-        elif kicad:
-            model_visible = self.kicad_footprint_box.isChecked()
-        else:
-            model_visible = self.cadence_footprint_box.isChecked()
-        self.model_options.setVisible(model_visible)
-        self.model_options_label.setVisible(model_visible)
         targets = [values[key] for key in target_keys if values.get(key)]
         summary = [ui_message('追加到 {0} 份已有库', len(targets))] if targets else []
         if values.get('project_path') and not targets:
@@ -3104,6 +3109,7 @@ class MainWindow(FramelessMainWindow):
                 self.symbol_unit_box.clear()
                 self.symbol_unit_box.addItems([ui_message('单元 {0}', index + 1) for index in range(len(preview.symbols))])
                 self.symbol_unit_box.blockSignals(False)
+                self.symbol_unit_box.fit_content_width(minimum=80, maximum=140)
                 self.symbol_unit_part = part
             self.symbol_unit_box.setVisible(len(preview.symbols) > 1)
             document = preview.symbols[max(0, self.symbol_unit_box.currentIndex())]
@@ -3122,24 +3128,31 @@ class MainWindow(FramelessMainWindow):
             displayed = not document.error and view.show_document(document)
         if not displayed:
             self.fit_button.setEnabled(False)
+            not_drawn = self._is_not_drawn_error(document.error)
             if self.preview_mode == 'footprint':
                 self.footprint_loading_part = ''
                 message = self._friendly_footprint_error(document.error)
+                missing = self._is_missing_footprint_error(document.error)
                 self.footprint_cache[part] = {
                     'report': None, 'error': message,
-                    'missing': True if self._is_missing_footprint_error(document.error) else False,
-                    'load_failed': False if self._is_missing_footprint_error(document.error) else True}
+                    'missing': missing or not_drawn,
+                    'not_drawn': not_drawn,
+                    'load_failed': False if (missing or not_drawn) else True}
                 self.footprint_view.stop_scan()
                 self.footprint_scan_armed = ''
                 self.footprint_scan_shown_for = ''
                 self.update_footprint_check_ui(part)
                 self.preview_hint.setText(message)
                 self.preview_stack.setCurrentWidget(self.preview_empty)
-                self.on_preview_state('error', message)
+                self.on_preview_state('empty' if not_drawn else 'error', '' if not_drawn else message)
                 return
             self.preview_hint.setText(document.error or ui_text('此器件预览暂不可用'))
             self.preview_stack.setCurrentWidget(self.preview_empty)
-            self.on_preview_state('error', document.error or ui_text('预览图形无法显示'))
+            if not_drawn:
+                self.symbol_unit_box.hide()
+                self.on_preview_state('empty', '')
+            else:
+                self.on_preview_state('error', document.error or ui_text('预览图形无法显示'))
             return
         self.preview_stack.setCurrentWidget(view)
         if self.preview_mode == 'symbol':
@@ -3394,7 +3407,10 @@ class MainWindow(FramelessMainWindow):
                 busy=True)
             self.ai_review_button.hide()
             return
-        if entry.get('missing'):
+        if entry.get('not_drawn'):
+            status_text, state = ui_text('暂未绘制'), 'warning'
+            tooltip = ui_text('暂未绘制…')
+        elif entry.get('missing'):
             status_text, state = ui_text('缺失'), 'warning'
             tooltip = ui_text(error or '立创商城未提供该器件的封装数据')
         elif entry.get('load_failed'):
@@ -3685,14 +3701,21 @@ class MainWindow(FramelessMainWindow):
                 and view.load_state[0] == 'ready')
 
     @staticmethod
+    def _is_not_drawn_error(text):
+        value = str(text or '')
+        return any(token in value for token in ('暂未绘制', 'not drawn'))
+
+    @staticmethod
     def _is_missing_footprint_error(text):
         value = str(text or '')
-        return any(token in value for token in (
-            '没有封装 SVG', '缺少封装', '未提供该器件的封装', 'no footprint SVG', 'no footprint data',
-            'no footprint preview'))
+        return any(token in value.lower() for token in (
+            '没有封装 svg', '缺少封装', '未提供该器件的封装', 'no footprint svg', 'no footprint data',
+            'no footprint preview', '暂未绘制', 'not drawn'))
 
     def _friendly_footprint_error(self, error):
         text = str(error or '').strip()
+        if self._is_not_drawn_error(text):
+            return ui_text('暂未绘制…')
         if not text or self._is_missing_footprint_error(text):
             return ui_text('立创商城未提供该器件的封装数据，无法显示封装预览或执行校对')
         return text
@@ -4036,6 +4059,7 @@ class MainWindow(FramelessMainWindow):
             box.addItem(current + ui_text('（未检测到）'), current)
         box.setCurrentIndex(max(0, box.findData(current)))
         box.blockSignals(False)
+        box.fit_content_width(minimum=130, maximum=230)
 
     def export_target_changed(self, index):
         if self.export_target_box.currentData() == 'cadence':

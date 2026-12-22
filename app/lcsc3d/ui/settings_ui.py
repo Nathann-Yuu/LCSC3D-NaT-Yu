@@ -22,7 +22,7 @@ from lcsc3d.core.app_logging import (get_log_directory, log_event, record_error,
                          contextual, new_context)
 from lcsc3d.services.log_support import package_logs, clear_logs
 from lcsc3d.ui.branding import BrandLogo
-from lcsc3d.ui.anchored import AnchoredPanel
+from lcsc3d.ui.anchored import AnchoredPanel, fit_combo_group
 from lcsc3d.core.assets import RESOURCE_ROOT
 from lcsc3d.core.versions import APP_NAME
 
@@ -362,13 +362,12 @@ class SettingsDialog(QDialog):
         self.language_combo = QComboBox()
         for title, value in LANGUAGES:
             self.language_combo.addItem(title, value)
-        self.language_combo.setFixedWidth(180)
         self.language_combo.setCurrentIndex(self.language_combo.findData(preferences.language))
         self.theme_mode_combo = QComboBox()
         for title, value in THEME_MODES:
             self.theme_mode_combo.addItem(title, value)
-        self.theme_mode_combo.setFixedWidth(180)
         self.theme_mode_combo.setCurrentIndex(self.theme_mode_combo.findData(preferences.theme_mode))
+        fit_combo_group((self.language_combo, self.theme_mode_combo), minimum=96, maximum=150)
         theme_grid.addWidget(field(ui_text('语言 / Language'), self.language_combo), 0, 0)
         theme_grid.addWidget(field(ui_text('明暗模式'), self.theme_mode_combo), 0, 1)
 
@@ -378,7 +377,6 @@ class SettingsDialog(QDialog):
             swatch.fill(QColor(value))
             self.accent_combo.addItem(QIcon(swatch), title, value)
         self.accent_combo.addItem(ui_text('自定义'), preferences.accent_color)
-        self.accent_combo.setFixedWidth(180)
         selected = next((i for i, (_, value) in enumerate(ACCENT_COLORS) if value == preferences.accent_color), len(ACCENT_COLORS))
         self.accent_combo.setCurrentIndex(selected)
         self.color_button = QPushButton(ui_text('选择颜色…'))
@@ -389,9 +387,9 @@ class SettingsDialog(QDialog):
         for title, value in ((ui_text('自动'), 'auto'), (ui_text('白色'), '#ffffff'), (ui_text('黑色'), '#000000')):
             self.text_color_combo.addItem(title, value)
         self.text_color_combo.addItem(ui_text('自定义'), preferences.accent_text_color if preferences.accent_text_color != 'auto' else '#ffffff')
-        self.text_color_combo.setFixedWidth(180)
         selected = self.text_color_combo.findData(preferences.accent_text_color)
         self.text_color_combo.setCurrentIndex(selected if selected >= 0 else 3)
+        fit_combo_group((self.accent_combo, self.text_color_combo), minimum=96, maximum=160)
         self.text_color_button = QPushButton(ui_text('选择颜色…'))
         self.text_color_button.setAutoDefault(False)
         self.text_color_button.clicked.connect(self.choose_text_color)
@@ -404,7 +402,7 @@ class SettingsDialog(QDialog):
         self.font_combo.addItem(ui_text('跟随系统字体（默认）'), DEFAULT_FONT_FAMILY)
         for family in QFontDatabase.families():
             self.font_combo.addItem(family, family)
-        self.font_combo.setFixedWidth(180)
+        self.font_combo.fit_content_width(minimum=120, maximum=176)
         self.font_combo.setMaxVisibleItems(6)
         self.font_combo.setStyleSheet('QComboBox { combobox-popup: 0; } '
                                      'QComboBox QAbstractItemView { padding:0; } '
@@ -454,8 +452,8 @@ class SettingsDialog(QDialog):
         self.close_action_combo = QComboBox()
         for title, value in (('每次询问', 'ask'), ('最小化到托盘', 'tray'), ('退出程序', 'exit')):
             self.close_action_combo.addItem(render(ui_text(title)), value)
-        self.close_action_combo.setFixedWidth(180)
         self.close_action_combo.setCurrentIndex(max(0, self.close_action_combo.findData(preferences.close_action)))
+        self.close_action_combo.fit_content_width(minimum=96, maximum=150)
         theme_grid.addWidget(field(ui_text('关闭主窗口时'), self.close_action_combo), 4, 0)
         page_layouts[0].addWidget(theme_group)
 
@@ -506,6 +504,7 @@ class SettingsDialog(QDialog):
         self.ai_service_combo = QComboBox()
         for title, value in AI_SERVICE_TYPES:
             self.ai_service_combo.addItem(ui_text(title), value)
+        self.ai_service_combo.fit_content_width(minimum=110, maximum=200)
         self.ai_base_url_input = QLineEdit()
         self.ai_base_url_input.setPlaceholderText('https://api.openai.com/v1')
         self.ai_base_url_input.setClearButtonEnabled(True)
@@ -521,6 +520,7 @@ class SettingsDialog(QDialog):
         self.ai_thinking_combo = QComboBox()
         for title, value in AI_THINKING_LEVELS:
             self.ai_thinking_combo.addItem(ui_text(title), value)
+        self.ai_thinking_combo.fit_content_width(minimum=110, maximum=200)
         for caption, widget in (
                 (ui_text('服务类型'), self.ai_service_combo),
                 (ui_text('接口地址'), self.ai_base_url_input),
@@ -562,8 +562,8 @@ class SettingsDialog(QDialog):
         self.log_level_combo = QComboBox()
         for level in LOG_LEVELS:
             self.log_level_combo.addItem(level.title(), level)
-        self.log_level_combo.setFixedWidth(180)
         self.log_level_combo.setCurrentIndex(self.log_level_combo.findData(preferences.log_level))
+        self.log_level_combo.fit_content_width(minimum=96, maximum=140)
         log_grid.addWidget(field(ui_text('输出等级'), self.log_level_combo), 0, 0, 1, 2)
         self.open_log_button = QPushButton(ui_text('打开日志'))
         self.package_log_button = QPushButton(ui_text('打包日志'))
@@ -805,11 +805,10 @@ class SettingsDialog(QDialog):
     @staticmethod
     def proxy_combo(value):
         combo = QComboBox()
-        combo.setMinimumWidth(160)
-        combo.setMaximumWidth(240)
         for title, mode in PROXY_OPTIONS:
             combo.addItem(title, mode)
         combo.setCurrentIndex(combo.findData(value))
+        combo.fit_content_width(minimum=120, maximum=220)
         return combo
 
     def current_preferences(self):
