@@ -60,12 +60,12 @@ Built-in footprint geometry and IPC-7351 checks, 3D model verification, and embe
 
 ## Key features
 
-- **Parts and downloads**: enter C-numbers or import from the storefront, with automatic titles, brands, stock and reference prices; select, invert, preview, cancel and batch-download. Download lists, checks and results are saved and restored on restart; the default export folder is `LCSC3D\downloads` next to the portable EXE.
+- **Parts and downloads**: enter C-numbers or import from the storefront, with automatic titles, brands, stock and reference prices; select, invert, preview, cancel and batch-download. Download lists, checks and results are saved and restored on restart; the default export folder is `LC-Lib CT Downloads` next to the portable EXE, organizing libraries, PDFs and BOM files into `Library`, `PDF` and `BOM` subfolders.
 - **LCSC storefront**: covers **product search, category filters, favorites, cart and orders**, plus **import to download list**; includes native sign-in, paging, cross-page selection, product previews, and Chinese CNY / English LCSC International routing.
 - **Previews and symbol split**: preview symbols, footprints, 3D models, product photos and embedded PDF datasheets; symbol and footprint canvases provide adaptive grids with show/hide toggles, with symbol preview opened by default; merged view links pin and pad highlighting; symbols can be split into units by pin prefix or function with pin aliases, while All IO stays pinned and cannot be deleted or merged.
 - **Checks and datasheet review**: footprint geometry and IPC-7351 checks, 3D model size / alignment verification, and embedded PDF datasheet review; candidate dimensions require manual confirmation before saving a baseline.
 - **Library export**: Altium Designer, KiCad 8 / 9 / 10, Cadence OrCAD `.olb` and Allegro footprint libraries, with merge, append, project-library import and STEP logo removal, plus optional Excel BOM export with completed descriptions, black-on-white headers and vertically centered cells.
-- **Interface and settings**: light / dark themes, a dedicated settings hub, a draggable download/preview splitter, system tray support and log diagnostics; download progress returns to idle after completion.
+- **Interface and settings**: light / dark themes, a dedicated settings hub, a draggable download/preview splitter, system tray support and log diagnostics; Download progress fades out to an idle state after completion and reappears when a new task starts.
 
 ## Quick start
 

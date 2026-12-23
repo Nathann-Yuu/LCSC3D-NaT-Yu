@@ -26,10 +26,13 @@ def directory_edition():
     return (RESOURCE_ROOT / 'directory-edition.marker').is_file()
 
 
+DOWNLOAD_FOLDER_NAME = 'LC-Lib CT Downloads'
+
+
 def default_download_directory():
     if getattr(sys, 'frozen', False):
-        return Path(sys.executable).resolve().parent / 'LCSC3D' / 'downloads'
-    return data_directory() / 'downloads'
+        return Path(sys.executable).resolve().parent / DOWNLOAD_FOLDER_NAME
+    return data_directory() / DOWNLOAD_FOLDER_NAME
 
 
 def temporary_directory():

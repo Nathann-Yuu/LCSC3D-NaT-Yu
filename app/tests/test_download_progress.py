@@ -251,7 +251,7 @@ class ProgressTests(unittest.TestCase):
                     w.deleteLater()
                     self.app.sendPostedEvents(None, QEvent.DeferredDelete)
 
-    def test_completed_progress_returns_to_idle_after_brief_full_state(self):
+    def test_completed_progress_fades_without_rolling_back(self):
         with patch.object(main.MainWindow,'_setup_preview'),patch.object(main.MainWindow,'request_component_info'),patch.object(main.MainWindow,'show_preview'):
             w=main.MainWindow(settings_enabled=False)
         try:
@@ -261,15 +261,16 @@ class ProgressTests(unittest.TestCase):
             self.assertEqual(w.progress_bar.target,10000)
             QTest.qWait(400)
             self.assertEqual(w.progress_bar.value(),10000)
-            deadline=time.monotonic()+2
-            while w.progress_bar.target!=0 and time.monotonic()<deadline:
+            self.assertEqual(w.progress_opacity.opacity(),1.0)
+            samples=[]
+            w.progress_bar.valueChanged.connect(samples.append)
+            deadline=time.monotonic()+2.5
+            while w.progress_opacity.opacity()>0.01 and time.monotonic()<deadline:
                 QTest.qWait(50)
-            self.assertEqual(w.progress_bar.target,0)
-            deadline=time.monotonic()+1
-            while w.progress_bar.value()!=0 and time.monotonic()<deadline:
-                QTest.qWait(30)
-            self.assertEqual(w.progress_bar.value(),0)
-            self.assertEqual(w.progress_bar.target,0)
+            self.assertLessEqual(w.progress_opacity.opacity(),0.01)
+            self.assertEqual(w.progress_bar.value(),10000)
+            self.assertEqual(w.progress_bar.target,10000)
+            self.assertTrue(all(value==10000 for value in samples), samples)
         finally:
             w.close();w.deleteLater();self.app.sendPostedEvents(None,QEvent.DeferredDelete)
 

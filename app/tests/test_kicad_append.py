@@ -48,7 +48,7 @@ class KiCadAppendTests(unittest.TestCase):
                                   kicad_footprint_name='封装', bind_3d_models=models, kicad_3d_mode=mode)
         row = backend.download_part('C20197', options, self.api)
         self.assertEqual(row.status, '成功', row.message)
-        library = root / 'Lib' / 'Kicad'
+        library = root / 'Library' / 'Kicad'
         return {key: str(library / name) for fmt, key, name in (
             ('KICAD_SYMBOL', 'kicad_symbol_target', '符号.kicad_sym'),
             ('KICAD_FOOTPRINT', 'kicad_footprint_target', '封装.pretty')) if fmt in formats}
@@ -348,7 +348,7 @@ class KiCadAppendTests(unittest.TestCase):
         targets.update(self.targets(self.root / '封装', ('KICAD_FOOTPRINT',)))
         options = self.options(targets, ('STEP',))
         self.assertEqual(options.formats, ('STEP',) + FORMATS)
-        self.assertEqual(options.model_folder(self.root / 'unused'), self.root / '符号' / 'Lib' / 'Kicad' / '符号_3D')
+        self.assertEqual(options.model_folder(self.root / 'unused'), self.root / '符号' / 'Library' / 'Kicad' / '符号_3D')
         options = self.options({'kicad_footprint_target': targets['kicad_footprint_target']})
         self.assertEqual(options.formats, ('KICAD_FOOTPRINT',))
         self.assertEqual(set(options.merged_paths()), {'KICAD_FOOTPRINT'})

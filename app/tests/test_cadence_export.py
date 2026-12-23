@@ -30,7 +30,7 @@ class CadenceExportTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.output = self.root / 'out'
-        self.cadence_root = self.output / 'Lib' / 'Cadence'
+        self.cadence_root = self.output / 'Library' / 'Cadence'
         self.addCleanup(close_logging)
         for context in (patch.dict(os.environ, LOCALAPPDATA=str(self.root / 'profile')),):
             context.start()

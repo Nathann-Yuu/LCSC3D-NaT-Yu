@@ -128,7 +128,7 @@ def start(window, folder):
                 appending = name.startswith('append')
                 if appending:
                     if name == 'append':
-                        shutil.copytree(root / 'combined', output)
+                        shutil.copytree(root / 'combined' / 'Library' / 'Kicad', output)
                     elif name != 'append-project':
                         shutil.copytree(root / 'append', output)
                     output.mkdir(parents=True, exist_ok=True)
@@ -267,7 +267,7 @@ def start(window, folder):
                 assert all(r.status == '成功' for r in rows), [r.message for r in rows]
                 assert all(Path(p).is_file() for r in rows for p in r.files)
                 if state['name'] in ('combined','replace'):
-                    assert len(list(state['output'].glob('*.pretty/*.kicad_mod'))) == 1
+                    assert len(list(state['output'].glob('Library/Kicad/*.pretty/*.kicad_mod'))) == 1
                 if state['name'] in ('replace','ad-replace'):
                     assert hashes(state['output']) != state['before']
                 if state['name'].startswith('append'):

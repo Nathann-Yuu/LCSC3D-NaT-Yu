@@ -116,7 +116,7 @@ for case in ('legacy_migration', 'new_profile'):
             assert not legacy.exists()
             assert all(settings[key] == value for key, value in old.items())
         else:
-            assert settings['destination'] == str(executable.parent / 'LCSC3D' / 'downloads')
+            assert settings['destination'] == str(executable.parent / 'LC-Lib CT Downloads')
         assert {path.name for path in executable.parent.iterdir()} == {executable.name, marker.name}
         assert marker.read_text(encoding='utf-8') == 'Preserve existing user files.'
         assert (profile / 'LCSC3D' / 'logs' / 'LCSC3D.log').is_file()

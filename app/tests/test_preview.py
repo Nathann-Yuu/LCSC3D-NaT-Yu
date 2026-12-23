@@ -1659,8 +1659,8 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
         self.assertEqual(self.window.results['C2040'].status, '成功')
         self.assertEqual(self.window.results['C20197'].status, '失败')
         self.assertEqual(self.window.summary.text(), '1 / 2 成功')
-        library = destination / 'Lib' / 'AltiumDesigner'
-        self.assertEqual({path.name for path in destination.iterdir()}, {'Lib'})
+        library = destination / 'Library' / 'AltiumDesigner'
+        self.assertEqual({path.name for path in destination.iterdir()}, {'Library'})
         self.assertEqual((library / 'RP2040_C2040/C2040_QFN_56.step').read_bytes(), step)
         self.assertFalse(list(destination.rglob('*.csv')))
 

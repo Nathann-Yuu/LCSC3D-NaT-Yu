@@ -13,9 +13,10 @@ from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal, QEvent, QItemSelectionModel
+from PySide6.QtCore import (Qt, QThread, QTimer, QUrl, Signal, QEvent, QItemSelectionModel,
+                            QPropertyAnimation, QEasingCurve)
 from PySide6.QtGui import QColor, QCursor, QDesktopServices, QIcon, QPixmap
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QMenu, QProgressBar, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget, QAbstractItemView)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QHeaderView, QMenu, QProgressBar, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget, QAbstractItemView)
 from lcsc3d.ui.localized_widgets import (QCheckBox, QComboBox, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QTableWidgetItem)
 from lcsc3d.ui.table_utils import DownloadTable
 from lcsc3d.ui.webview_host import WebViewPage, WebViewProfile, WebViewWidget
@@ -61,13 +62,14 @@ from lcsc3d.ui.window_chrome import FramelessMainWindow, TitleBar
 from lcsc3d.ui.branding import BrandLogo
 from lcsc3d.services.international_store import storefront_url
 from lcsc3d.services.announcements import deliver_author_note
-from lcsc3d.core.app_paths import data_directory, configure_runtime_paths, updates_directory, default_download_directory
+from lcsc3d.core.app_paths import (data_directory, configure_runtime_paths, updates_directory,
+                                    default_download_directory, DOWNLOAD_FOLDER_NAME)
 from lcsc3d.core.file_io import safe_filename
 from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.13.15'
+VERSION = '2.13.16'
 WELCOME_ABOUT_SHOW_LIMIT = 7
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
@@ -616,7 +618,7 @@ class MainWindow(FramelessMainWindow):
         self.progress_idle_timer = QTimer(self)
         self.progress_idle_timer.setSingleShot(True)
         self.progress_idle_timer.setInterval(1500)
-        self.progress_idle_timer.timeout.connect(self.reset_completed_progress)
+        self.progress_idle_timer.timeout.connect(self.fade_completed_progress)
         self.favorites_dialog = None
         self.retired_stores = []
         self.account_menu = None
@@ -1098,15 +1100,26 @@ class MainWindow(FramelessMainWindow):
         self.progress_bar.setFixedHeight(8)
         self.run_status = label(ui_text('准备就绪'), 'muted')
         self.run_status.setWordWrap(True)
-        progress_row = QHBoxLayout()
-        progress_row.setSpacing(8)
-        progress_row.addWidget(self.run_status, 2)
+        self.progress_panel = QWidget()
+        progress_layout = QHBoxLayout(self.progress_panel)
+        progress_layout.setContentsMargins(0, 0, 0, 0)
+        progress_layout.setSpacing(8)
         self.progress_bar.setMinimumWidth(120)
-        progress_row.addWidget(self.progress_bar, 1)
+        progress_layout.addWidget(self.progress_bar, 1)
         self.progress_percent = label('0%', 'muted')
         self.progress_percent.setMinimumWidth(42)
         self.progress_bar.valueChanged.connect(lambda value: self.progress_percent.setText(f'{value/100:.0f}%'))
-        progress_row.addWidget(self.progress_percent)
+        progress_layout.addWidget(self.progress_percent)
+        self.progress_opacity = QGraphicsOpacityEffect(self.progress_panel)
+        self.progress_opacity.setOpacity(0.0)
+        self.progress_panel.setGraphicsEffect(self.progress_opacity)
+        self.progress_fade = QPropertyAnimation(self.progress_opacity, b'opacity', self)
+        self.progress_fade.setDuration(260)
+        self.progress_fade.setEasingCurve(QEasingCurve.InOutCubic)
+        progress_row = QHBoxLayout()
+        progress_row.setSpacing(8)
+        progress_row.addWidget(self.run_status, 2)
+        progress_row.addWidget(self.progress_panel, 1)
         output_layout.addLayout(progress_row)
 
         list_card, list_layout = card()
@@ -1431,6 +1444,7 @@ class MainWindow(FramelessMainWindow):
                 try:
                     path = Path(destination).expanduser().resolve()
                     default_like = (path == (data_directory() / 'downloads').resolve()
+                                    or path == (data_directory() / DOWNLOAD_FOLDER_NAME).resolve()
                                     or (path.name.lower() == 'downloads'
                                         and path.parent.name.lower() == 'lcsc3d'))
                     if default_like:
@@ -2895,6 +2909,8 @@ class MainWindow(FramelessMainWindow):
         self.batch_ids = [self.ids[row] for row in rows]
         self.progress_cancelled = False
         self.progress_idle_timer.stop()
+        self.progress_fade.stop()
+        self.progress_opacity.setOpacity(0.0)
         for row in rows:
             self.results.pop(self.ids[row], None)
             item = self.table.item(row, RESULT_COLUMN)
@@ -2902,6 +2918,7 @@ class MainWindow(FramelessMainWindow):
             item.setToolTip('')
             item.setForeground(QColor(theme_manager().tokens['text']))
         self.progress_bar.setFraction(0, immediate=True)
+        self.progress_opacity.setOpacity(1.0)
         self.summary.setText(ui_message('{0} 个器件', len(self.ids)))
         if not options.append_mode:
             self.path_input.setText(str(destination))
@@ -3012,12 +3029,14 @@ class MainWindow(FramelessMainWindow):
         self.run_status.setText(ui_message('完成 · 成功 {0} · 部分完成 {1} · 失败或无资料 {2} · 取消 {3}', ok, partial, failed, cancelled))
         self.summary.setText(ui_message('{0} / {1} 成功', ok, len(results)))
         stopped = bool(cancelled or self.worker and self.worker.cancelled.is_set())
+        self.progress_idle_timer.stop()
+        self.progress_fade.stop()
+        self.progress_opacity.setOpacity(1.0)
         if stopped:
-            self.progress_idle_timer.stop()
             self.reset_cancelled_progress()
         else:
             self.progress_bar.setFraction(1)
-            self.progress_idle_timer.start()
+        self.progress_idle_timer.start()
         if stopped:
             title = ui_text('下载已停止')
         elif not ok and not partial and failed:
@@ -3077,14 +3096,19 @@ class MainWindow(FramelessMainWindow):
         if self.batch_running:
             return
         self.progress_idle_timer.stop()
+        self.progress_fade.stop()
         if force or not self.progress_cancelled:
+            self.progress_opacity.setOpacity(0.0)
             self.progress_bar.setFraction(0, immediate=True)
 
-    def reset_completed_progress(self):
-        if self.batch_running or self.progress_cancelled:
+    def fade_completed_progress(self):
+        if self.batch_running:
             return
         log_event('DEBUG', 'download.progress_idle', from_percent=round(self.progress_bar.value() / 100, 2))
-        self.progress_bar.resetAnimated()
+        self.progress_fade.stop()
+        self.progress_fade.setStartValue(self.progress_opacity.opacity())
+        self.progress_fade.setEndValue(0.0)
+        self.progress_fade.start()
 
     def reset_cancelled_progress(self):
         if not self.progress_cancelled:

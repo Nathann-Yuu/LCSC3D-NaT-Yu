@@ -80,7 +80,10 @@ def start(window, folder):
         try:
             if time.monotonic() > state['deadline']:
                 raise TimeoutError('Model resource acceptance timed out: ' + state['phase'])
-            if state['phase'] == 'preview' and window.preview_state == 'ready':
+            if state['phase'] == 'preview' and window.preview_mode != '3d':
+                window.set_preview_mode('3d')
+                return
+            if state['phase'] == 'preview' and window.preview_mode == '3d' and window.preview_state == 'ready':
                 assert 'C48800488' in window.preview_status.text() and '5802' in window.preview_status.text(), window.preview_status.text()
                 report['preview'] = {'part': 'C48800488', 'faces': 5802, 'ready': True}
                 assert window.grab().save(str(destination / 'preview.png'))

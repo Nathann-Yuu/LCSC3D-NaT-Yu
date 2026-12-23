@@ -824,7 +824,7 @@ class Options:
             return self.output_root()
         folder = {'ad': 'AltiumDesigner', 'kicad': 'Kicad', 'cadence': 'Cadence'}.get(
             self.export_target, 'AltiumDesigner')
-        return self.destination / 'Lib' / folder
+        return self.destination / 'Library' / folder
 
     def merged_paths(self):
         if self.append_mode:

@@ -44,7 +44,7 @@ class Tests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.folder = Path(self.temp.name)
-        self.library = self.folder / 'Lib' / 'AltiumDesigner'
+        self.library = self.folder / 'Library' / 'AltiumDesigner'
         self.model = SimpleNamespace(name='QFN/56', uuid='test-uuid')
 
     def tearDown(self):
