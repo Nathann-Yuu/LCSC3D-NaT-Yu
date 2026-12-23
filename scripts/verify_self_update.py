@@ -35,7 +35,8 @@ data_directory.mkdir()
 settings = data_directory / 'LCSC3D-settings.json'
 settings.write_text(json.dumps({'destination': str(directory / '原有资源'), 'step': True,
                                 'obj': True, 'store_proxy': 'direct', 'update_proxy': 'system',
-                                'log_level': 'DEBUG'}), encoding='utf-8')
+                                'log_level': 'DEBUG', 'welcome_about_count': 7,
+                                'welcome_about_seen': True}), encoding='utf-8')
 original_settings = settings.read_bytes()
 updates = data_directory / 'updates'
 updates.mkdir()
