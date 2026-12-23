@@ -236,7 +236,6 @@ class MessagesPage(QDialog):
                 severity = ui_text(LEVEL_LABELS[entry['severity']])
                 for column, value in enumerate((self._time_text(entry), severity, entry['title'])):
                     item = QTableWidgetItem(value)
-                    item.setToolTip(entry['message'])
                     if column == 1:
                         item.setForeground(self._severity_color(entry['severity']))
                     if column == 2:

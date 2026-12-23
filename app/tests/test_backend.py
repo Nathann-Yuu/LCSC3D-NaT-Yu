@@ -148,6 +148,56 @@ class Tests(unittest.TestCase):
                 english = get_component_metadata('C128401', DomesticApi())
             self.assertEqual((english['price'], english['currency_symbol']), (1.3918, 'US$'))
 
+    def test_component_metadata_falls_back_to_store_description(self):
+        class DescDomesticApi(FakeApi):
+            def get_cad_data_of_component(self, part):
+                return {'title': 'RP2040', 'lcsc': {'id': 2392, 'stock': 10, 'price': 0.5}}
+
+            def get_domestic_metadata(self, part):
+                return {'stock': 10, 'price': '3.6', 'description': '  RP2040   微控制器  '}
+
+        with patch('lcsc3d.services.backend.model_reference', return_value=None):
+            info = get_component_metadata('C2040', DescDomesticApi())
+            self.assertEqual(info['description'], 'RP2040 微控制器')
+
+            class DescFallbackApi(FakeApi):
+                def get_cad_data_of_component(self, part):
+                    return {'title': 'RP2040', 'lcsc': {'id': 2392, 'stock': 10, 'price': 0.5}}
+
+                def get_storefront_metadata(self, part):
+                    return {'stock': 10, 'price': 0.5, 'description': ' RP2040   MCU '}
+
+            with patch('lcsc3d.services.backend.get_preferences',
+                       return_value=SimpleNamespace(language='en_US')):
+                english = get_component_metadata('C2040', DescFallbackApi())
+            self.assertEqual(english['description'], 'RP2040 MCU')
+
+    def test_store_metadata_returns_normalized_description(self):
+        class FakeDomesticStore:
+            def search_results_page(self, part, page, cancelled):
+                return {'items': [{'part': part, 'stock': 12,
+                                   'price_tiers': [{'quantity': 1, 'price': '1.25'}],
+                                   'description': '  国内   简介  '}]}
+
+        class FakeStore:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def search_results_page(self, part, page, cancelled):
+                return {'items': [{'part': part, 'stock': 8,
+                                   'price_tiers': [{'quantity': 1, 'price': '0.99'}],
+                                   'description': 'Store   description'}]}
+
+        api = NetworkApi(threading.Event())
+        with patch('lcsc3d.services.store.StoreClient', FakeDomesticStore), \
+                patch('lcsc3d.services.store_session.SessionVault') as vault, \
+                patch('lcsc3d.services.international_store.InternationalStoreClient', FakeStore):
+            vault.return_value.load_into.return_value = False
+            domestic = api.get_domestic_metadata('C128401')
+            storefront = api.get_storefront_metadata('C128401')
+        self.assertEqual(domestic, {'stock': 12, 'price': '1.25', 'description': '国内 简介'})
+        self.assertEqual(storefront, {'stock': 8, 'price': '0.99', 'description': 'Store description'})
+
     def test_domestic_metadata_loads_saved_session_before_search(self):
         calls = []
 

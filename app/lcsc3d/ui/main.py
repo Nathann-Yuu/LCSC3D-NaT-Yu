@@ -67,7 +67,7 @@ from lcsc3d.core.assets import SOURCE_APP_DIR, RESOURCE_ROOT
 from lcsc3d.ui.progress_ui import SmoothProgressBar
 from lcsc3d.ui.messages_ui import MessagesPage
 
-VERSION = '2.13.14'
+VERSION = '2.13.15'
 WELCOME_ABOUT_SHOW_LIMIT = 7
 DOWNLOAD_COLUMN, PART_COLUMN, MODEL_COLUMN, BRAND_COLUMN, STOCK_COLUMN, PRICE_COLUMN, RESULT_COLUMN = range(7)
 ROOT = RESOURCE_ROOT
@@ -613,6 +613,10 @@ class MainWindow(FramelessMainWindow):
         self.queue_save_timer.setSingleShot(True)
         self.queue_save_timer.setInterval(250)
         self.queue_save_timer.timeout.connect(self.save_download_queue)
+        self.progress_idle_timer = QTimer(self)
+        self.progress_idle_timer.setSingleShot(True)
+        self.progress_idle_timer.setInterval(1500)
+        self.progress_idle_timer.timeout.connect(self.reset_completed_progress)
         self.favorites_dialog = None
         self.retired_stores = []
         self.account_menu = None
@@ -1683,7 +1687,7 @@ class MainWindow(FramelessMainWindow):
                 self.results[part] = result
                 self.update_result(row, result)
         self.summary.setText(ui_message('{0} 个器件', len(self.ids)))
-        self.progress_bar.setFraction(sum(part in self.results for part in self.ids) / max(1, len(self.ids)), immediate=True)
+        self.reset_idle_progress(force=True)
         self.download_selection_changed()
         self.run_status.setText(ui_message('已恢复下载列表，共 {0} 个器件', len(self.ids)))
         if self.table.currentRow() < 0:
@@ -2045,7 +2049,7 @@ class MainWindow(FramelessMainWindow):
         self.summary.setText(ui_message('{0} 个器件', len(self.ids)))
         log_event('INFO', 'queue.loaded', count=len(self.ids), added=len(new_parts), duplicate_count=duplicates)
         self.download_selection_changed()
-        self.progress_bar.setFraction(sum(part in self.results for part in self.ids) / max(1, len(self.ids)), immediate=True)
+        self.reset_idle_progress(force=True)
         if was_empty:
             self.run_status.setText(ui_text('列表已载入，请勾选需要下载的器件；单击器件行自动预览'))
         else:
@@ -2353,7 +2357,7 @@ class MainWindow(FramelessMainWindow):
             self.part_folder_button.setEnabled(False)
         self.summary.setText(ui_message('{0} 个器件', len(self.ids)))
         if not self.progress_cancelled:
-            self.progress_bar.setFraction(sum(part in self.results for part in self.ids) / max(1, len(self.ids)), immediate=True)
+            self.reset_idle_progress()
         self.download_selection_changed()
         self.run_status.setText(ui_message('已从下载列表删除 {0} 个器件，剩余 {1} 个。已下载文件保留。', len(removed), len(self.ids)))
         log_event('INFO', 'queue.deleted', count=len(removed), remaining=len(self.ids))
@@ -2890,6 +2894,7 @@ class MainWindow(FramelessMainWindow):
             return
         self.batch_ids = [self.ids[row] for row in rows]
         self.progress_cancelled = False
+        self.progress_idle_timer.stop()
         for row in rows:
             self.results.pop(self.ids[row], None)
             item = self.table.item(row, RESULT_COLUMN)
@@ -2995,10 +3000,6 @@ class MainWindow(FramelessMainWindow):
             model_item.setText(title or model)
             model_item.setToolTip(self.component_tooltip(updated))
             self._update_metadata_items(row, updated)
-        if not self.batch_running and not self.progress_cancelled:
-            parts = self.batch_ids or self.ids
-            self.progress_bar.setFraction(sum(part in self.results and self.results[part].status != ui_text('等待合并')
-                for part in parts) / max(1, len(parts)), immediate=True)
         self.selection_changed()
         self._refresh_cadence_library_name()
         self.schedule_queue_save()
@@ -3012,9 +3013,11 @@ class MainWindow(FramelessMainWindow):
         self.summary.setText(ui_message('{0} / {1} 成功', ok, len(results)))
         stopped = bool(cancelled or self.worker and self.worker.cancelled.is_set())
         if stopped:
+            self.progress_idle_timer.stop()
             self.reset_cancelled_progress()
         else:
             self.progress_bar.setFraction(1)
+            self.progress_idle_timer.start()
         if stopped:
             title = ui_text('下载已停止')
         elif not ok and not partial and failed:
@@ -3069,6 +3072,19 @@ class MainWindow(FramelessMainWindow):
         self.set_running(False)
         if self.close_when_finished:
             self.close()
+
+    def reset_idle_progress(self, *, force=False):
+        if self.batch_running:
+            return
+        self.progress_idle_timer.stop()
+        if force or not self.progress_cancelled:
+            self.progress_bar.setFraction(0, immediate=True)
+
+    def reset_completed_progress(self):
+        if self.batch_running or self.progress_cancelled:
+            return
+        log_event('DEBUG', 'download.progress_idle', from_percent=round(self.progress_bar.value() / 100, 2))
+        self.progress_bar.resetAnimated()
 
     def reset_cancelled_progress(self):
         if not self.progress_cancelled:

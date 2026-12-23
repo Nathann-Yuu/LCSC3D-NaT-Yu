@@ -312,6 +312,9 @@ class NetworkApi:
         tiers = item.get('price_tiers') or []
         if tiers and tiers[0].get('price') not in (None, ''):
             result['price'] = tiers[0]['price']
+        description = item.get('description')
+        if isinstance(description, str) and description.strip():
+            result['description'] = ' '.join(description.split())[:2000]
         log_event('DEBUG', 'component.storefront_metadata', found=True,
                   has_stock='stock' in result, has_price='price' in result)
         return result
@@ -346,6 +349,9 @@ class NetworkApi:
         if (isinstance(tiers, list) and tiers and isinstance(tiers[0], dict)
                 and tiers[0].get('price') not in (None, '')):
             result['price'] = tiers[0]['price']
+        description = item.get('description')
+        if isinstance(description, str) and description.strip():
+            result['description'] = ' '.join(description.split())[:2000]
         log_event('DEBUG', 'component.domestic_metadata', found=bool(result),
                   has_stock='stock' in result, has_price='price' in result)
         return result
@@ -1008,6 +1014,9 @@ def get_component_metadata(part: str, api: NetworkApi) -> dict:
                         price = domestic['price']
                         price_symbol = '¥'
                         domestic_price = True
+                    domestic_description = domestic.get('description')
+                    if not description and isinstance(domestic_description, str):
+                        description = ' '.join(domestic_description.split())[:2000]
         if not domestic_price:
             listed_price = commerce_value(szlcsc, 'price')
             if listed_price is not None:
@@ -1015,7 +1024,9 @@ def get_component_metadata(part: str, api: NetworkApi) -> dict:
                 price_symbol = '¥'
                 domestic_price = True
     stock_number = numeric(stock)
-    needs_fallback = price is None or stock is None or (stock_number is not None and stock_number <= 0)
+    needs_fallback = (price is None or stock is None
+                      or (stock_number is not None and stock_number <= 0)
+                      or not description)
     if needs_fallback:
         lookup = getattr(api, 'get_storefront_metadata', None)
         if callable(lookup):
@@ -1033,6 +1044,9 @@ def get_component_metadata(part: str, api: NetworkApi) -> dict:
                         and fallback.get('price') not in (None, '')):
                     price = fallback['price']
                     price_symbol = 'US$'
+                fallback_description = fallback.get('description') if isinstance(fallback, dict) else None
+                if not description and isinstance(fallback_description, str):
+                    description = ' '.join(fallback_description.split())[:2000]
     if stock is None or (numeric(stock) is not None and numeric(stock) <= 0):
         alternate = commerce_value(szlcsc, 'stock')
         if alternate is not None and (numeric(alternate) is None or numeric(alternate) > 0):

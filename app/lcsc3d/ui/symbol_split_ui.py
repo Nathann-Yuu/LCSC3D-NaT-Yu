@@ -76,9 +76,11 @@ class SymbolSplitDialog(QDialog):
         self.groups = []
         self.pending_pins = []
         self._refreshing_pins = False
+        self._editing = False
         self.saved = False
         self.worker = None
         self.unit_buttons = []
+        self.unit_button_map = {}
         self.pin_buttons = []
         self.dialog_title = ui_message(
             '拆分符号单元 · {0}' if self.split_active else '完整符号单元 · {0}', self.part)
@@ -131,17 +133,20 @@ class SymbolSplitDialog(QDialog):
         self.units_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.units_list.setAlternatingRowColors(True)
         self.units_list.currentRowChanged.connect(self._unit_selection_changed)
+        self.units_list.itemSelectionChanged.connect(self._refresh_unit_buttons)
         self.units_list.itemDoubleClicked.connect(self.rename_unit)
         left.addWidget(self.units_list, 1)
         unit_actions = QHBoxLayout()
         unit_actions.setSpacing(6)
-        for label, handler in (('上移', lambda: self.move_unit(-1)), ('下移', lambda: self.move_unit(1)),
-                               ('新建单元', self.new_unit), ('合并所选', self.merge_selected),
-                               ('删除单元', self.delete_selected)):
+        for key, label, handler in (
+                ('up', '上移', lambda: self.move_unit(-1)), ('down', '下移', lambda: self.move_unit(1)),
+                ('new', '新建单元', self.new_unit), ('merge', '合并所选', self.merge_selected),
+                ('delete', '删除单元', self.delete_selected)):
             button = QPushButton(ui_text(label))
             button.setObjectName('compactButton')
             button.clicked.connect(handler)
             self.unit_buttons.append(button)
+            self.unit_button_map[key] = button
             unit_actions.addWidget(button, 0, Qt.AlignVCenter)
         left.addLayout(unit_actions)
         splitter.addWidget(left_card)
@@ -230,9 +235,12 @@ class SymbolSplitDialog(QDialog):
         self.set_symbol(symbol)
 
     def _set_editing(self, enabled):
+        self._editing = bool(enabled)
         for widget in (self.units_list, self.pins_table, self.save_button,
                        *self.unit_buttons, *self.pin_buttons):
             widget.setEnabled(enabled)
+        if enabled:
+            self._refresh_unit_buttons()
 
     def set_symbol(self, symbol):
         self.symbol = symbol
@@ -258,6 +266,7 @@ class SymbolSplitDialog(QDialog):
             self.groups = [{'name': '所有IO',
                             'pins': sorted(self.original_names, key=natural_key)}]
         self._set_editing(True)
+        self._refresh_title()
         self._refresh_all(select=0)
         log_event('INFO', 'symbol_split.dialog_loaded', part=safe_part(self.part), pins=len(self.pins),
                   units=len(self.groups), pin_names=len(loaded), split_active=self.split_active)
@@ -280,28 +289,61 @@ class SymbolSplitDialog(QDialog):
         return item is not None and item.data(Qt.UserRole) == -1 and bool(self.pins)
 
     def _unit_selection_changed(self, *_):
-        if self.symbol is not None and self.groups:
+        if self.symbol is not None and (self.groups or self.split_active):
             current = self._selected_pin_numbers()
             if current:
                 self.pending_pins = current
             self._refresh_pins()
             self._refresh_status()
 
+    def _refresh_unit_buttons(self, *_):
+        if not self._editing:
+            return
+        selected = self._selected_unit_indexes()
+        index = self._current_index()
+        merge = self.unit_button_map.get('merge')
+        if merge is not None:
+            merge.setEnabled(self.split_active and len(selected) >= 2)
+        delete = self.unit_button_map.get('delete')
+        if delete is not None:
+            delete.setEnabled(self.split_active and bool(selected))
+        up = self.unit_button_map.get('up')
+        if up is not None:
+            up.setEnabled(index > 0)
+        down = self.unit_button_map.get('down')
+        if down is not None:
+            down.setEnabled(0 <= index < len(self.groups) - 1)
+
     def _pin_selection_changed(self):
         if not self._refreshing_pins:
             self.pending_pins = self._selected_pin_numbers()
 
+    def _refresh_title(self):
+        complete = not self.split_active or not self.groups
+        title = ui_message('完整符号单元 · {0}' if complete else '拆分符号单元 · {0}', self.part)
+        self.dialog_title = title
+        self.setWindowTitle(title)
+        self.header_title.setText(title)
+
     def _refresh_all(self, select=None, selected_pins=()):
+        self._refresh_title()
         self._refresh_units(select)
         self._refresh_pins(selected_pins)
         self._refresh_status()
 
     def _refresh_units(self, select=None):
         row = self.units_list.currentRow()
-        show_all = len(self.groups) > 1
-        all_selected = select is None and row == 0 and show_all
-        current = self._current_index() if select is None else select
-        if current < 0 and not all_selected:
+        show_all = self.split_active or len(self.groups) > 1
+        if select == -1 and show_all:
+            select_all = True
+            current = 0
+        elif select is not None:
+            select_all = False
+            current = select
+        else:
+            select_all = row == 0 and show_all
+            current = self._current_index()
+        if current < 0 and not select_all:
             current = 0
         self.units_list.blockSignals(True)
         try:
@@ -319,7 +361,7 @@ class SymbolSplitDialog(QDialog):
                 item.setToolTip(ui_message('{0} 引脚', len(group['pins'])))
                 item.setData(Qt.UserRole, index)
                 self.units_list.addItem(item)
-            if all_selected:
+            if select_all:
                 self.units_list.setCurrentRow(0)
             elif self.groups:
                 index = max(0, min(current, len(self.groups) - 1))
@@ -328,6 +370,7 @@ class SymbolSplitDialog(QDialog):
                 self.units_list.setCurrentRow(0)
         finally:
             self.units_list.blockSignals(False)
+        self._refresh_unit_buttons()
 
     def _pins_for_table(self):
         ordered = []
@@ -418,6 +461,12 @@ class SymbolSplitDialog(QDialog):
 
     def _refresh_status(self):
         if not self.groups:
+            if self.symbol is not None and self.split_active:
+                self.status.setText(f"{ui_text('完整符号单元')} · {ui_message('{0} 个引脚', len(self.pins))}")
+                self.save_button.setEnabled(bool(self.pins))
+                self.pin_hint.setText(ui_text('当前显示所有引脚；双击左侧单元可重命名，双击引脚名称可追加别名。'))
+                self._refresh_unit_buttons()
+                return
             return
         empty = [group['name'] for group in self.groups if not group['pins']]
         total = sum(len(group['pins']) for group in self.groups)
@@ -434,6 +483,7 @@ class SymbolSplitDialog(QDialog):
                 ui_text(group['name']), len(group['pins'])))
         else:
             self.pin_hint.setText(ui_text('当前显示所有引脚；双击左侧单元可重命名，双击引脚名称可追加别名。'))
+        self._refresh_unit_buttons()
 
     def _selected_unit_indexes(self):
         rows = sorted({self._group_index_of_item(item) for item in self.units_list.selectedItems()})
@@ -494,11 +544,13 @@ class SymbolSplitDialog(QDialog):
     def delete_selected(self):
         selected = self._selected_unit_indexes()
         self.pending_pins = []
-        if not selected or len(self.groups) <= 1:
+        if not selected or not self.split_active:
             return
         if len(selected) == len(self.groups):
-            selected = selected[1:]
-        target = next((index for index in range(len(self.groups)) if index not in selected), selected[0])
+            self.groups = []
+            self._refresh_all(select=-1)
+            return
+        target = next(index for index in range(len(self.groups)) if index not in selected)
         moved = []
         for index in selected:
             moved.extend(self.groups[index]['pins'])
@@ -545,10 +597,14 @@ class SymbolSplitDialog(QDialog):
     def save(self):
         if self.symbol is None:
             return
-        if not self.groups or any(not group['pins'] for group in self.groups):
+        if not self.groups and self.split_active:
+            groups = [{'name': '所有IO', 'pins': sorted(self.original_names, key=natural_key)}]
+        else:
+            groups = self.groups
+        if not groups or any(not group['pins'] for group in groups):
             self.status.setText(ui_text('至少需要一个非空单元。'))
             return
-        payload = [{'name': group['name'], 'pins': list(group['pins'])} for group in self.groups]
+        payload = [{'name': group['name'], 'pins': list(group['pins'])} for group in groups]
         overrides = {number: name for number, name in self.pin_names.items()
                      if name and name != self.original_names.get(number)}
         try:

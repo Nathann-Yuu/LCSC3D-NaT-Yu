@@ -251,6 +251,28 @@ class ProgressTests(unittest.TestCase):
                     w.deleteLater()
                     self.app.sendPostedEvents(None, QEvent.DeferredDelete)
 
+    def test_completed_progress_returns_to_idle_after_brief_full_state(self):
+        with patch.object(main.MainWindow,'_setup_preview'),patch.object(main.MainWindow,'request_component_info'),patch.object(main.MainWindow,'show_preview'):
+            w=main.MainWindow(settings_enabled=False)
+        try:
+            self.app.processEvents()
+            w.progress_bar.setFraction(.7,immediate=True)
+            w.complete_batch([backend.Result('C2040','成功',message='done')])
+            self.assertEqual(w.progress_bar.target,10000)
+            QTest.qWait(400)
+            self.assertEqual(w.progress_bar.value(),10000)
+            deadline=time.monotonic()+2
+            while w.progress_bar.target!=0 and time.monotonic()<deadline:
+                QTest.qWait(50)
+            self.assertEqual(w.progress_bar.target,0)
+            deadline=time.monotonic()+1
+            while w.progress_bar.value()!=0 and time.monotonic()<deadline:
+                QTest.qWait(30)
+            self.assertEqual(w.progress_bar.value(),0)
+            self.assertEqual(w.progress_bar.target,0)
+        finally:
+            w.close();w.deleteLater();self.app.sendPostedEvents(None,QEvent.DeferredDelete)
+
     def test_cancelled_completion_including_cleanup_failure_resets_progress(self):
         with patch.object(main.MainWindow,'_setup_preview'),patch.object(main.MainWindow,'request_component_info'),patch.object(main.MainWindow,'show_preview'):
             w=main.MainWindow(settings_enabled=False)

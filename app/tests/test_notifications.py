@@ -156,6 +156,8 @@ class NotificationTests(unittest.TestCase):
         self.assertTrue(self.window.messages_button.isChecked())
         self.assertFalse(self.window.market_button.isChecked())
         self.assertEqual(page.table.rowCount(),2)
+        for column in range(page.table.columnCount()):
+            self.assertEqual(page.table.item(0, column).toolTip(), '')
         page.level.setCurrentIndex(page.level.findData('warning'))
         page.search.setText('type-c')
         self.assertEqual(page.table.rowCount(),1)

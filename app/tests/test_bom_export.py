@@ -46,6 +46,8 @@ class BomExportTests(unittest.TestCase):
         payload = build_bom_xlsx(rows)
         parsed = sheet_rows(payload)
         self.assertEqual(parsed[0], list(HEADERS))
+        self.assertNotIn('备注', parsed[0])
+        self.assertEqual(len(parsed[0]), 9)
         self.assertEqual(parsed[1][1:9], ['C20197', '1KΩ (102) ±5%', '覆盖品牌', '0603', '123,456',
                                           '¥8.23', '来自列表简介', '成功'])
         self.assertEqual(parsed[2][1:9], ['C2040', 'RP2040', 'Raspberry Pi', '', '0', '', '', '部分完成'])
@@ -54,10 +56,14 @@ class BomExportTests(unittest.TestCase):
             sheet = archive.read('xl/worksheets/sheet1.xml').decode('utf-8')
             styles = archive.read('xl/styles.xml')
         self.assertIn('BOM清单', workbook)
-        self.assertIn('失败 &amp; 重试', sheet)
+        self.assertNotIn('失败 &amp; 重试', sheet)
         self.assertIn('autoFilter', sheet)
         self.assertIn('topLeftCell="A2"', sheet)
-        self.assertTrue(styles)
+        style_text = styles.decode('utf-8')
+        self.assertIn('<color rgb="FF000000"/>', style_text)
+        self.assertIn('fgColor rgb="FFFFFFFF"', style_text)
+        self.assertIn('vertical="center" wrapText="1"', style_text)
+        self.assertNotIn('FF1F4E79', style_text)
 
     def test_control_characters_are_removed_and_xml_is_escaped(self):
         payload = build_bom_xlsx([{'序号': '1', '物料编号': 'C1', '型号': '=1+1\x00',

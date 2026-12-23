@@ -268,6 +268,48 @@ class SymbolSplitTests(unittest.TestCase):
             self.assertIn(alias.encode('utf-8'), preview[1])
         app.processEvents()
 
+    def test_all_io_is_pinned_and_cannot_be_deleted_or_merged_until_all_units_removed(self):
+        app = QApplication.instance() or QApplication([])
+        component = make_component()
+        all_pins = sorted((str(pin.number) for pin in symbol_pins(component.symbol)), key=natural_key)
+        with tempfile.TemporaryDirectory() as folder, \
+                patch('lcsc3d.eda.symbol_split.data_directory', return_value=Path(folder)):
+            dialog = SymbolSplitDialog('C1', symbol=component.symbol)
+            self.addCleanup(dialog.deleteLater)
+            self.assertEqual(dialog.units_list.item(0).data(Qt.UserRole), -1)
+            self.assertIn('所有IO', dialog.units_list.item(0).text())
+            self.assertEqual(dialog.units_list.currentRow(), 1)
+            dialog.units_list.setCurrentRow(0)
+            self.assertEqual(dialog.pins_table.rowCount(), 10)
+            self.assertFalse(dialog.unit_button_map['delete'].isEnabled())
+            self.assertFalse(dialog.unit_button_map['merge'].isEnabled())
+            original = [dict(group) for group in dialog.groups]
+            dialog.delete_selected()
+            dialog.merge_selected()
+            self.assertEqual(dialog.groups, original)
+            dialog.units_list.clearSelection()
+            for row in range(1, dialog.units_list.count()):
+                dialog.units_list.item(row).setSelected(True)
+            self.assertTrue(dialog.unit_button_map['delete'].isEnabled())
+            dialog.delete_selected()
+            self.assertEqual(dialog.groups, [])
+            self.assertEqual(dialog.units_list.count(), 1)
+            self.assertEqual(dialog.units_list.item(0).data(Qt.UserRole), -1)
+            self.assertIn('所有IO', dialog.units_list.item(0).text())
+            self.assertEqual(dialog.units_list.currentRow(), 0)
+            self.assertEqual(dialog.pins_table.rowCount(), 10)
+            expected_title = ui_message('完整符号单元 · {0}', 'C1')
+            self.assertEqual(dialog.windowTitle(), expected_title)
+            self.assertEqual(dialog.header_title.text(), expected_title)
+            self.assertEqual(dialog.status.text(), f"{ui_text('完整符号单元')} · {ui_message('{0} 个引脚', 10)}")
+            self.assertTrue(dialog.save_button.isEnabled())
+            self.assertFalse(dialog.unit_button_map['delete'].isEnabled())
+            self.assertFalse(dialog.unit_button_map['merge'].isEnabled())
+            dialog.save()
+            self.assertTrue(dialog.saved)
+            self.assertEqual(load_split_config('C1'), [{'name': '所有IO', 'pins': all_pins}])
+            app.processEvents()
+
 
 if __name__ == '__main__':
     unittest.main()

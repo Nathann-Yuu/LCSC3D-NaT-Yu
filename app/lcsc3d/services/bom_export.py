@@ -10,8 +10,8 @@ from xml.sax.saxutils import escape
 import zipfile
 
 
-HEADERS = ('序号', '物料编号', '型号', '品牌', '封装', '库存', '单价', '简介', '状态', '备注')
-COLUMN_WIDTHS = (6, 14, 26, 20, 26, 12, 12, 52, 12, 52)
+HEADERS = ('序号', '物料编号', '型号', '品牌', '封装', '库存', '单价', '简介', '状态')
+COLUMN_WIDTHS = (6, 14, 26, 20, 26, 12, 12, 52, 12)
 _ILLEGAL_XML = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f]')
 
 
@@ -78,7 +78,6 @@ def bom_rows(results, metadata=None):
             '单价': _price_text(price, symbol),
             '简介': _text(pick('description')),
             '状态': _text(result.status),
-            '备注': _text(getattr(result, 'message', '')),
         })
     return rows
 
@@ -153,12 +152,12 @@ def build_bom_xlsx(rows):
         '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
         '<fonts count="2">'
         '<font><sz val="11"/><name val="Calibri"/></font>'
-        '<font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font>'
+        '<font><b/><color rgb="FF000000"/><sz val="11"/><name val="Calibri"/></font>'
         '</fonts>'
         '<fills count="3">'
         '<fill><patternFill patternType="none"/></fill>'
         '<fill><patternFill patternType="gray125"/></fill>'
-        '<fill><patternFill patternType="solid"><fgColor rgb="FF1F4E79"/><bgColor indexed="64"/></patternFill></fill>'
+        '<fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/><bgColor indexed="64"/></patternFill></fill>'
         '</fills>'
         '<borders count="2">'
         '<border><left/><right/><top/><bottom/><diagonal/></border>'
@@ -173,7 +172,7 @@ def build_bom_xlsx(rows):
         '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyAlignment="1">'
         '<alignment horizontal="center" vertical="center"/></xf>'
         '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1">'
-        '<alignment vertical="top" wrapText="1"/></xf>'
+        '<alignment horizontal="left" vertical="center" wrapText="1"/></xf>'
         '</cellXfs>'
         '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
         '</styleSheet>'

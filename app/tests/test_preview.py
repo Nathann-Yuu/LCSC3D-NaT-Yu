@@ -366,6 +366,7 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
                 self.assertEqual(second.component_info['C2040']['brand'], 'Raspberry Pi')
                 self.assertEqual(second.table.item(0, main.RESULT_COLUMN).text(), '成功')
                 self.assertEqual(second.summary.text(), '2 个器件')
+                self.assertEqual(second.progress_bar.value(), 0)
         finally:
             second.settings_enabled = False
             second.queue_save_timer.stop()
@@ -1339,13 +1340,13 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
             if not fault_handler_enabled:
                 faulthandler.disable()
 
-    def test_out_of_order_results_update_progress_by_completion_count(self):
+    def test_idle_result_updates_do_not_drive_download_progress(self):
         self.window.update_result(1, main.Result('C20197', '成功', message='done'))
-        self.assertEqual(self.window.progress_bar.value(), 5000)
+        self.assertEqual(self.window.progress_bar.value(), 0)
         self.window.update_phase(1, '下载 STEP', '')
         self.assertEqual(self.window.table.item(1, main.RESULT_COLUMN).text(), '成功')
         self.window.update_result(0, main.Result('C2040', '失败', message='missing'))
-        self.assertEqual(self.window.progress_bar.value(), 10000)
+        self.assertEqual(self.window.progress_bar.value(), 0)
 
     def test_loading_queries_titles_before_download_including_unchecked_parts(self):
         self.info_patch.stop()
@@ -1431,7 +1432,7 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
         self.assertEqual(self.window.component_info['C2040'], {'title': 'Downloaded', 'model': 'Official model'})
         self.assertIn('Official model', self.window.table.item(0, main.MODEL_COLUMN).toolTip())
         self.window.update_component_info(revision, 'C20197', {'title': 'Known title', 'model': ''}, '')
-        self.assertEqual(self.window.progress_bar.value(), 5000)
+        self.assertEqual(self.window.progress_bar.value(), 0)
         self.window.update_result(1, main.Result('C20197', '失败', message='offline'))
         self.assertEqual(self.window.table.item(1, main.MODEL_COLUMN).text(), 'Known title')
         self.assertEqual(self.window.table.item(1, main.RESULT_COLUMN).text(), '失败')
