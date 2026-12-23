@@ -18,7 +18,7 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
 (() => {
   const canvas = document.getElementById('canvas');
   let svg = null, content = null, fitted = null, box = null, zoom = 1, autoFit = true, drag = null, token = 0;
-  let gridVisible = true, gridGroup = null, gridBackground = '#ffffff';
+  let gridVisible = true, gridGroup = null, gridPaths = null, gridBackground = '#ffffff';
   function signal(status, message, revision = token, diagnostic = '') {
     console.log('LCSC3D_SVG_STATE:' + JSON.stringify({token: revision, status, message, diagnostic}));
   }
@@ -32,11 +32,11 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
     }
     const light = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255 > 0.55;
     return light
-      ? {minor: 'rgba(38, 82, 118, 0.11)', major: 'rgba(38, 82, 118, 0.22)'}
-      : {minor: 'rgba(120, 190, 240, 0.10)', major: 'rgba(138, 205, 250, 0.22)'};
+      ? {minor: 'rgba(38, 82, 118, 0.28)', major: 'rgba(38, 82, 118, 0.52)'}
+      : {minor: 'rgba(125, 195, 240, 0.32)', major: 'rgba(165, 225, 255, 0.60)'};
   }
-  function gridStep(span) {
-    const raw = Math.max(span, 1e-9) / 10;
+  function gridStep(span, pixels) {
+    const raw = Math.max(span, 1e-9) * 14 / Math.max(pixels, 1);
     const power = Math.pow(10, Math.floor(Math.log10(raw)));
     const fraction = raw / power;
     const nice = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10;
@@ -44,6 +44,7 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
   }
   function insertGrid() {
     gridGroup = null;
+    gridPaths = null;
     if (!svg) return;
     const ns = 'http://www.w3.org/2000/svg';
     const group = document.createElementNS(ns, 'g');
@@ -70,38 +71,59 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
     else svg.insertBefore(group, svg.firstChild);
     gridGroup = group;
   }
+  function gridPathNodes() {
+    if (!gridGroup) return null;
+    if (!gridPaths || gridPaths[0].parentNode !== gridGroup) {
+      const ns = 'http://www.w3.org/2000/svg';
+      const create = stroke => {
+        const path = document.createElementNS(ns, 'path');
+        path.setAttribute('fill', 'none');
+        path.setAttribute('stroke', stroke);
+        path.setAttribute('stroke-width', '1');
+        path.setAttribute('shape-rendering', 'crispEdges');
+        path.setAttribute('vector-effect', 'non-scaling-stroke');
+        return path;
+      };
+      const palette = gridPalette(gridBackground);
+      gridPaths = [create(palette.minor), create(palette.major)];
+      gridGroup.replaceChildren(...gridPaths);
+    }
+    return gridPaths;
+  }
   function updateGrid() {
     if (!svg || !box) return;
     if (!gridGroup) return;
     if (!gridVisible) { gridGroup.style.display = 'none'; return; }
     gridGroup.style.display = '';
-    gridGroup.replaceChildren();
-    if (![box.x, box.y, box.width, box.height].every(Number.isFinite) || box.width <= 0 || box.height <= 0) return;
-    const step = gridStep(Math.min(box.width, box.height));
-    if (!Number.isFinite(step) || step <= 0) return;
+    const nodes = gridPathNodes();
+    const clear = () => nodes.forEach(node => node.style.display = 'none');
+    if (![box.x, box.y, box.width, box.height].every(Number.isFinite) || box.width <= 0 || box.height <= 0) { clear(); return; }
+    const pixels = Math.min(canvas.clientWidth || window.innerWidth || 1,
+                            canvas.clientHeight || window.innerHeight || 1);
+    const step = gridStep(Math.min(box.width, box.height), pixels);
+    if (!Number.isFinite(step) || step <= 0) { clear(); return; }
     const firstX = Math.floor(box.x / step), lastX = Math.ceil((box.x + box.width) / step);
     const firstY = Math.floor(box.y / step), lastY = Math.ceil((box.y + box.height) / step);
-    if (lastX - firstX > 240 || lastY - firstY > 240) return;
-    const ns = 'http://www.w3.org/2000/svg';
+    if (lastX - firstX > 600 || lastY - firstY > 600) { clear(); return; }
     const palette = gridPalette(gridBackground);
-    const addLine = (x1, y1, x2, y2, major) => {
-      const line = document.createElementNS(ns, 'line');
-      line.setAttribute('x1', x1); line.setAttribute('y1', y1);
-      line.setAttribute('x2', x2); line.setAttribute('y2', y2);
-      line.setAttribute('stroke', major ? palette.major : palette.minor);
-      line.setAttribute('stroke-width', '1');
-      line.setAttribute('shape-rendering', 'crispEdges');
-      line.setAttribute('vector-effect', 'non-scaling-stroke');
-      gridGroup.appendChild(line);
-    };
+    const minorPath = [], majorPath = [];
+    const addLine = (path, x1, y1, x2, y2) => path.push('M' + x1 + ' ' + y1 + 'L' + x2 + ' ' + y2);
     for (let index = firstX; index <= lastX; index++) {
       const x = index * step;
-      addLine(x, box.y, x, box.y + box.height, index % 5 === 0);
+      addLine(index % 5 === 0 ? majorPath : minorPath, x, box.y, x, box.y + box.height);
     }
     for (let index = firstY; index <= lastY; index++) {
       const y = index * step;
-      addLine(box.x, y, box.x + box.width, y, index % 5 === 0);
+      addLine(index % 5 === 0 ? majorPath : minorPath, box.x, y, box.x + box.width, y);
     }
+    const applyPath = (path, data, stroke) => {
+      path.setAttribute('stroke', stroke);
+      if (!data.length) { path.style.display = 'none'; return; }
+      path.setAttribute('d', data.join(' '));
+      path.style.display = '';
+    };
+    applyPath(nodes[0], minorPath, palette.minor);
+    applyPath(nodes[1], majorPath, palette.major);
   }
   function fittedBox() {
     const rect = canvas.getBoundingClientRect();
@@ -271,7 +293,7 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
     }
   }
   window.showSvgDocument = (encoded, background, revision, symbolStyle = null, gridOn = null) => {
-    token = revision; drag = null; svg = null; content = null; box = null; gridGroup = null;
+    token = revision; drag = null; svg = null; content = null; box = null; gridGroup = null; gridPaths = null;
     gridBackground = background;
     if (typeof gridOn === 'boolean') gridVisible = gridOn;
     window.stopFootprintScan && window.stopFootprintScan();
@@ -320,7 +342,7 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
         if (revision === token) signal('ready', '商城官方 SVG 已显示', revision);
       }));
     } catch (error) {
-      canvas.replaceChildren(); svg = null; content = null; box = null; gridGroup = null;
+      canvas.replaceChildren(); svg = null; content = null; box = null; gridGroup = null; gridPaths = null;
       signal('error', '官方 SVG 无法显示：' + error.message, revision, 'svg_render');
     }
   };
@@ -758,7 +780,9 @@ html, body { margin:0; width:100%; height:100%; overflow:hidden; }
   }
   window.getSvgPreviewState = () => ({token, loaded:!!svg, zoom, autoFit, box:box && {...box},
     grid:gridVisible, gridRendered:!!gridGroup && gridGroup.style.display !== 'none',
-    gridLines:gridGroup ? gridGroup.childElementCount : 0});
+    gridLines:gridGroup ? gridGroup.childElementCount : 0,
+    gridMinorLines:gridPaths && gridPaths[0].style.display !== 'none' ? (gridPaths[0].getAttribute('d') || '').split('M').length - 1 : 0,
+    gridMajorLines:gridPaths && gridPaths[1].style.display !== 'none' ? (gridPaths[1].getAttribute('d') || '').split('M').length - 1 : 0});
 })();
 </script>
 </body>

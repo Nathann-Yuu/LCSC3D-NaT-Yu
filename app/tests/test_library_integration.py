@@ -192,8 +192,8 @@ class LibraryIntegrationTests(unittest.TestCase):
         self.assertEqual(len(result.files), 1)
 
     def test_existing_target_cannot_be_overwritten_by_individual_output(self):
-        target = self.root/'RP2040_C2040/RP2040.SchLib'
-        target.parent.mkdir()
+        target = self.root/'Lib'/'AltiumDesigner'/'RP2040_C2040'/'RP2040.SchLib'
+        target.parent.mkdir(parents=True)
         original = self.library('SCHLIB', 'C20197')
         target.write_bytes(original)
         api = backend.NetworkApi()

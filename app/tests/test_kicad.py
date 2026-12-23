@@ -167,34 +167,37 @@ class KiCadTests(unittest.TestCase):
             with self.subTest(merge=merge, extra=extra):
                 root = self.root / str(merge) / str(len(extra))
                 options = backend.Options(root, extra + FORMATS, kicad_merge=merge, bind_3d_models=False)
+                library_dir = options.library_directory()
                 rows = backend.download_batch(['C23922', 'C8734'], options, api=self.api)
                 self.assertTrue(all(r.status == '成功' for r in rows), [r.message for r in rows])
                 self.assertTrue(all(set(r.completed_formats) == set(options.formats) for r in rows))
                 self.assertTrue(all(Path(p).is_file() for r in rows for p in r.files))
-                self.assertEqual(len(list(root.rglob('*.kicad_sym'))), 1 if merge else 2)
-                self.assertEqual(len(list(root.rglob('*.kicad_mod'))), 1 if merge else 2)
+                self.assertEqual(len(list(library_dir.rglob('*.kicad_sym'))), 1 if merge else 2)
+                self.assertEqual(len(list(library_dir.rglob('*.kicad_mod'))), 1 if merge else 2)
 
     def test_independent_symbol_and_footprint_merging_preserves_every_reference(self):
         for symbols, footprints in ((False, False), (True, False), (False, True), (True, True)):
             root = self.root / f'{symbols}-{footprints}'
             options = backend.Options(root, FORMATS + ('STEP',), kicad_merge_symbols=symbols,
                                       kicad_merge_footprints=footprints, kicad_electrical_policy='output', bind_3d_models=False)
+            library_dir = options.library_directory()
             rows = backend.download_batch(['C23922', 'C8734'], options, api=self.api)
             self.assertTrue(all(r.status == '成功' for r in rows), [r.message for r in rows])
-            self.assertEqual(len(list(root.rglob('*.kicad_sym'))), 1 if symbols else 2)
-            self.assertEqual(len(list(root.rglob('*.pretty'))), 1 if footprints else 2)
-            for path in root.rglob('*.kicad_sym'):
+            self.assertEqual(len(list(library_dir.rglob('*.kicad_sym'))), 1 if symbols else 2)
+            self.assertEqual(len(list(library_dir.rglob('*.pretty'))), 1 if footprints else 2)
+            for path in library_dir.rglob('*.kicad_sym'):
                 for symbol in children(sexpr(path.read_bytes()), 'symbol'):
                     props = {p[1]: p[2] for p in children(symbol, 'property')}
                     library, name = props['Footprint'].split(':')
-                    self.assertEqual(len(list(root.rglob(library + '.pretty/' + name + '.kicad_mod'))), 1)
+                    self.assertEqual(len(list(library_dir.rglob(library + '.pretty/' + name + '.kicad_mod'))), 1)
                     self.assertTrue(all(p[1] == 'output' for u in children(symbol, 'symbol') for p in children(u, 'pin')))
         root = self.root / 'footprint-only'
-        rows = backend.download_batch(['C23922', 'C8734'], backend.Options(root, ('KICAD_FOOTPRINT',),
-            kicad_merge_footprints=True, bind_3d_models=False), api=self.api)
+        options = backend.Options(root, ('KICAD_FOOTPRINT',), kicad_merge_footprints=True, bind_3d_models=False)
+        library_dir = options.library_directory()
+        rows = backend.download_batch(['C23922', 'C8734'], options, api=self.api)
         self.assertTrue(all(r.status == '成功' for r in rows))
-        self.assertEqual(len(list(root.glob('*.pretty/*.kicad_mod'))), 1)
-        self.assertFalse(list(root.rglob('*.kicad_sym')))
+        self.assertEqual(len(list(library_dir.glob('*.pretty/*.kicad_mod'))), 1)
+        self.assertFalse(list(library_dir.rglob('*.kicad_sym')))
 
     def test_supported_electrical_types_overrides_and_unknown_fallback_leave_ir_intact(self):
         values = [v for _, v in ELECTRICAL_TYPES] + ['', 'source_type_99', 'power', 'future-type']
@@ -217,24 +220,25 @@ class KiCadTests(unittest.TestCase):
             options = backend.Options(root, FORMATS + ('STEP',), kicad_merge=True,
                 kicad_symbol_name='Symbols.kicad_sym', kicad_footprint_name='Pads.pretty',
                 keep_kicad_symbols=keep_symbols, keep_kicad_footprints=keep_footprints, bind_3d_models=False)
+            library_dir = options.library_directory()
             rows = backend.download_batch(['C23922','C8734'], options, api=self.api)
             self.assertTrue(all(r.status == '成功' for r in rows), [r.message for r in rows])
-            self.assertTrue((root/'Symbols.kicad_sym').is_file())
-            self.assertTrue((root/'Pads.pretty').is_dir())
-            self.assertEqual(len(list(root.rglob('*.kicad_sym'))), 3 if keep_symbols else 1)
-            self.assertEqual(len(list(root.rglob('*.pretty'))), 3 if keep_footprints else 1)
-            for path in root.rglob('*.kicad_sym'):
+            self.assertTrue((library_dir/'Symbols.kicad_sym').is_file())
+            self.assertTrue((library_dir/'Pads.pretty').is_dir())
+            self.assertEqual(len(list(library_dir.rglob('*.kicad_sym'))), 3 if keep_symbols else 1)
+            self.assertEqual(len(list(library_dir.rglob('*.pretty'))), 3 if keep_footprints else 1)
+            for path in library_dir.rglob('*.kicad_sym'):
                 for symbol in children(sexpr(path.read_bytes()), 'symbol'):
                     props = {p[1]:p[2] for p in children(symbol, 'property')}
-                    library, name = props['Footprint'].split(':')
-                    expected = 'Pads_' + props['SupplierPart'] if path.parent != root and keep_footprints else 'Pads'
-                    self.assertEqual(library, expected)
-                    self.assertEqual(len(list(root.rglob(library+'.pretty/'+name+'.kicad_mod'))), 1)
-            self.assertEqual((root/'Symbols_3D').exists(), not (keep_symbols or keep_footprints))
-            self.assertEqual(len(list(root.rglob('*.step'))), 2)
+                    lib_name, name = props['Footprint'].split(':')
+                    expected = 'Pads_' + props['SupplierPart'] if path.parent != library_dir and keep_footprints else 'Pads'
+                    self.assertEqual(lib_name, expected)
+                    self.assertEqual(len(list(library_dir.rglob(lib_name+'.pretty/'+name+'.kicad_mod'))), 1)
+            self.assertEqual((library_dir/'Symbols_3D').exists(), not (keep_symbols or keep_footprints))
+            self.assertEqual(len(list(library_dir.rglob('*.step'))), 2)
             for row in rows:
                 model = Path(next(path for path in row.files if path.endswith('.step')))
-                self.assertEqual(Path(row.folder), model.parent if keep_symbols or keep_footprints else root)
+                self.assertEqual(Path(row.folder), model.parent if keep_symbols or keep_footprints else library_dir)
 
     def test_all_rectangles_are_filled_with_native_body_background(self):
         for fill in ('none', '#000000', '#ffffff'):
@@ -252,21 +256,22 @@ class KiCadTests(unittest.TestCase):
         options = backend.Options(root, FORMATS, kicad_merge=True, bind_3d_models=False)
         rows = backend.download_batch(['C23922','C8734'], options, api=self.api)
         self.assertTrue(all(r.status == '成功' for r in rows))
-        old = list((root/'LC-Lib Conversion Tools.pretty').glob('*.kicad_mod'))
-        stale = root/'LC-Lib Conversion Tools.pretty/unused/old.kicad_mod'
-        stale.parent.mkdir()
+        library_dir = options.library_directory()
+        old = list((library_dir/'LC-Lib Conversion Tools.pretty').glob('*.kicad_mod'))
+        stale = library_dir/'LC-Lib Conversion Tools.pretty/unused/old.kicad_mod'
+        stale.parent.mkdir(parents=True)
         stale.write_bytes(b'old member')
-        unrelated = root/'Other.pretty/keep.kicad_mod'
+        unrelated = library_dir/'Other.pretty/keep.kicad_mod'
         unrelated.parent.mkdir()
         unrelated.write_bytes(b'other library')
         again = backend.download_part('C5879483', options, self.api)
         self.assertEqual(again.status, '成功', again.message)
-        symbols = children(sexpr((root/'LC-Lib Conversion Tools.kicad_sym').read_bytes()), 'symbol')
+        symbols = children(sexpr((library_dir/'LC-Lib Conversion Tools.kicad_sym').read_bytes()), 'symbol')
         self.assertEqual(len(symbols),1)
         self.assertEqual({p[1]:p[2] for p in children(symbols[0],'property')}['SupplierPart'], 'C5879483')
         self.assertFalse(any(p.exists() for p in old))
         self.assertFalse(stale.parent.exists())
-        self.assertEqual(len(list((root/'LC-Lib Conversion Tools.pretty').iterdir())),1)
+        self.assertEqual(len(list((library_dir/'LC-Lib Conversion Tools.pretty').iterdir())),1)
         self.assertEqual(unrelated.read_bytes(),b'other library')
 
     def test_via_footprints_export_merge_reuse_and_ad_append_without_losing_holes(self):
@@ -278,13 +283,14 @@ class KiCadTests(unittest.TestCase):
             options=backend.Options(root,formats,merge_schlib=True,merge_pcblib=True,kicad_merge=True, bind_3d_models=False)
             rows=backend.download_batch(['C31966','C900001'],options,api=self.api)
             self.assertTrue(all(r.status=='成功' for r in rows),[r.message for r in rows])
+            library_dir = options.library_directory()
             if formats==FORMATS:
-                files=list(root.glob('*.pretty/*.kicad_mod'))
+                files=list(library_dir.glob('*.pretty/*.kicad_mod'))
                 self.assertEqual(len(files),1)
                 pads=children(sexpr(files[0].read_bytes()),'pad')
                 self.assertEqual(sum(p[2]=='thru_hole' for p in pads),4)
             else:
-                target=next(root.glob('*.PcbLib'))
+                target=next(library_dir.glob('*.PcbLib'))
                 original=target.read_bytes()
                 library=LibraryIndex(original,'PCBLIB')
                 try:

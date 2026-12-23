@@ -246,6 +246,9 @@ def main():
                 return False
 
         preview_probe = PreviewWindowProbe()
+        default_preview_mode = window.preview_mode
+        assert default_preview_mode == 'symbol'
+        window.set_preview_mode('3d')
         destination = Path(args.self_test).resolve()
         destination.mkdir(parents=True, exist_ok=True)
         window.path_input.setText(str(destination / ui_text('批量下载测试')))
@@ -269,6 +272,7 @@ def main():
                 'automatic_preview': not any(button.text() == ui_text('在线预览') for button in window.findChildren(QPushButton))
                                      and window.current_preview == window.selected_part(),
                 'viewer_page_loads': window.viewer_page_loads,
+                'default_preview_mode': default_preview_mode,
                 'preview_timings': preview_timings,
                 'second_3d_ready': state['second_3d_ready'],
                 'version': VERSION, 'frozen': bool(getattr(sys, 'frozen', False)),

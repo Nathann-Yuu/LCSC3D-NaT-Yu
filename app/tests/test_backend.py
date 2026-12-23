@@ -44,6 +44,7 @@ class Tests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.folder = Path(self.temp.name)
+        self.library = self.folder / 'Lib' / 'AltiumDesigner'
         self.model = SimpleNamespace(name='QFN/56', uuid='test-uuid')
 
     def tearDown(self):
@@ -239,8 +240,8 @@ class Tests(unittest.TestCase):
         with self.importer():
             result = download_part('C2040', Options(self.folder, ('STEP', 'OBJ'), bind_3d_models=False), FakeApi())
         self.assertEqual(result.status, '部分完成')
-        self.assertEqual((self.folder / 'Test component_C2040/C2040_QFN_56.step').read_bytes(), STEP)
-        self.assertFalse((self.folder / 'Test component_C2040/C2040_QFN_56.obj').exists())
+        self.assertEqual((self.library / 'Test component_C2040/C2040_QFN_56.step').read_bytes(), STEP)
+        self.assertFalse((self.library / 'Test component_C2040/C2040_QFN_56.obj').exists())
 
     def test_rerun_downloads_and_replaces_existing_selected_files(self):
         options = Options(self.folder, ('STEP', 'OBJ'), bind_3d_models=False)
@@ -287,11 +288,11 @@ class Tests(unittest.TestCase):
         with self.importer():
             result = download_part('C2040', Options(self.folder, bind_3d_models=False), FakeApi(step=DownloadError('timeout')))
         self.assertEqual(result.status, '失败')
-        self.assertFalse((self.folder / 'Test component_C2040/C2040_QFN_56.step').exists())
+        self.assertFalse((self.library / 'Test component_C2040/C2040_QFN_56.step').exists())
 
     def test_zero_byte_output_is_replaced(self):
-        path = self.folder / 'Test component_C2040/C2040_QFN_56.step'
-        path.parent.mkdir()
+        path = self.library / 'Test component_C2040/C2040_QFN_56.step'
+        path.parent.mkdir(parents=True)
         path.touch()
         with self.importer():
             result = download_part('C2040', Options(self.folder, bind_3d_models=False), FakeApi())
@@ -309,14 +310,14 @@ class Tests(unittest.TestCase):
     def test_folder_uses_component_title_instead_of_model_name(self):
         with self.importer():
             result = download_part('C2040', Options(self.folder, bind_3d_models=False), FakeApi(title='RP2040'))
-        self.assertEqual(Path(result.folder), self.folder / 'RP2040_C2040')
+        self.assertEqual(Path(result.folder), self.library / 'RP2040_C2040')
         self.assertEqual(result.status, '成功')
         self.assertTrue(all(Path(file).parent == Path(result.folder) for file in result.files))
 
     def test_folder_handles_unicode_and_windows_characters(self):
         with self.importer():
             result = download_part('C2040', Options(self.folder, bind_3d_models=False), FakeApi(title=' 温度/传感器:V1 '))
-        self.assertEqual(Path(result.folder), self.folder / '温度_传感器_V1_C2040')
+        self.assertEqual(Path(result.folder), self.library / '温度_传感器_V1_C2040')
         self.assertEqual(result.status, '成功')
         self.assertEqual(result.title, '温度/传感器:V1')
 
@@ -326,14 +327,14 @@ class Tests(unittest.TestCase):
                 api = FakeApi()
                 with self.importer(), patch.object(api, 'get_cad_data_of_component', return_value=data):
                     result = download_part('C2040', Options(self.folder, bind_3d_models=False), api)
-                self.assertEqual(Path(result.folder), self.folder / '未命名器件_C2040')
+                self.assertEqual(Path(result.folder), self.library / '未命名器件_C2040')
                 self.assertEqual(result.status, '成功')
 
     def test_long_title_keeps_number_suffix_and_stays_inside_destination(self):
         with self.importer():
             result = download_part('C2040', Options(self.folder, bind_3d_models=False), FakeApi(title='../' + 'x' * 200))
         folder = Path(result.folder)
-        self.assertEqual(folder.resolve().parent, self.folder.resolve())
+        self.assertEqual(folder.resolve().parent, self.library.resolve())
         self.assertTrue(folder.name.endswith('_C2040'))
         self.assertLessEqual(len(folder.name), 122)
         self.assertEqual(result.status, '成功')
@@ -346,7 +347,7 @@ class Tests(unittest.TestCase):
                     patch('lcsc3d.services.backend.export_pcblib', return_value=b'footprint'):
                 result = download_part('C2040', Options(self.folder, ('SCHLIB', 'PCBLIB'), bind_3d_models=False), FakeApi(title=title))
             self.assertEqual(result.status, '成功', result.message)
-            self.assertEqual(Path(result.folder), self.folder / f'{basename}_C2040')
+            self.assertEqual(Path(result.folder), self.library / f'{basename}_C2040')
             self.assertEqual({Path(file).name for file in result.files}, {f'{basename}.SchLib', f'{basename}.PcbLib'})
             self.assertEqual({Path(file).read_bytes() for file in result.files}, {b'schematic', b'footprint'})
 

@@ -801,6 +801,7 @@ ENGLISH = {
     '追加模式按所选已有库或 PCB 工程的位置导出': 'Append exports beside the selected library or PCB project',
     '退出登录': 'Sign out',
     '适应窗口': 'Fit',
+    '已恢复下载列表，共 {0} 个器件': 'Download list restored, {0} parts',
     '隐藏网格': 'Hide grid',
     '显示网格': 'Show grid',
     '选择': 'Select',

@@ -216,7 +216,7 @@ def start(window, folder):
             for row in rows:
                 files = [Path(file) for file in row.files]
                 assert len(files) == 2 + len(merged) * (2 if keep else 1)
-                model_folder = options.model_folder(options.output_root() / (safe_filename(row.title) + '_' + row.part))
+                model_folder = options.model_folder(options.library_directory() / (safe_filename(row.title) + '_' + row.part))
                 assert all(file.parent == model_folder for file in files if file.suffix in ('.step', '.obj'))
                 if not keep and not options.project_model_directory:
                     assert model_folder.name.endswith('_3D')

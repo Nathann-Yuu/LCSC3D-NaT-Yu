@@ -74,6 +74,15 @@ ROOT = RESOURCE_ROOT
 APP_DIR = Path(sys.executable).parent if getattr(sys, 'frozen', False) else SOURCE_APP_DIR
 SETTINGS_PATH = data_directory() / 'LCSC3D-settings.json'
 LEGACY_SETTINGS_PATH = APP_DIR / 'LCSC3D-settings.json'
+QUEUE_STATE_FIELDS = ('part', 'status', 'title', 'model', 'message', 'files', 'folder', 'store_url',
+                      'pending_formats', 'completed_formats', 'export_errors', 'model_diagnostics',
+                      'footprint_report', 'brand', 'package', 'stock', 'price', 'currency_symbol',
+                      'description', 'bom_file', 'pdf_status', 'pdf_report', 'pdf_model')
+QUEUE_INFO_FIELDS = ('title', 'model', 'brand', 'stock', 'price', 'currency_symbol', 'package', 'description')
+
+
+def download_queue_path():
+    return data_directory() / 'download-queue.json'
 
 STYLES = stylesheet(colors())
 DOWNLOAD_SUMMARY_LIMIT = 56
@@ -541,7 +550,7 @@ class MainWindow(FramelessMainWindow):
         self.info_pending = None
         self.current_preview = ''
         self.preview_state = 'empty'
-        self.preview_mode = '3d'
+        self.preview_mode = 'symbol'
         self.current_3d = ''
         self.web_revision = 0
         self.viewer_started = False
@@ -600,6 +609,10 @@ class MainWindow(FramelessMainWindow):
         self.export_layout_timer = QTimer(self)
         self.export_layout_timer.setSingleShot(True)
         self.export_layout_timer.timeout.connect(self.adjust_export_layout)
+        self.queue_save_timer = QTimer(self)
+        self.queue_save_timer.setSingleShot(True)
+        self.queue_save_timer.setInterval(250)
+        self.queue_save_timer.timeout.connect(self.save_download_queue)
         self.favorites_dialog = None
         self.retired_stores = []
         self.account_menu = None
@@ -621,6 +634,7 @@ class MainWindow(FramelessMainWindow):
         self.setMinimumHeight(min(available.height(), max(self.minimumHeight(), self.minimumSizeHint().height())))
         self._restore_settings()
         if self.settings_enabled:
+            self.restore_download_queue()
             self.deliver_official_announcement()
             QTimer.singleShot(0, lambda: self.ensure_store(deferred=True))
 
@@ -1335,7 +1349,7 @@ class MainWindow(FramelessMainWindow):
         preview_actions.addWidget(self.reload_button)
         self.fit_button = QPushButton(ui_text('适应窗口'))
         self.fit_button.clicked.connect(self.fit_preview)
-        self.fit_button.hide()
+        self.fit_button.setVisible(self.preview_mode != 'pdf')
         preview_actions.addWidget(self.fit_button)
         self.preview_grid_visible = True
         self.grid_button = IconButton('', 'eye', role='toolIcon')
@@ -1343,7 +1357,7 @@ class MainWindow(FramelessMainWindow):
         self.grid_button.setAccessibleName(ui_text('隐藏网格'))
         self.grid_button.setToolTip(ui_text('隐藏网格'))
         self.grid_button.clicked.connect(self.toggle_preview_grid)
-        self.grid_button.hide()
+        self.grid_button.setVisible(self.preview_mode in ('symbol', 'footprint'))
         preview_actions.addWidget(self.grid_button)
         preview_actions.addStretch()
         self.store_button = QPushButton(ui_text('打开商城页面'))
@@ -1524,6 +1538,159 @@ class MainWindow(FramelessMainWindow):
         set_language(self.preferences.language)
         theme_manager().apply(self.preferences)
 
+    @staticmethod
+    def _queue_scalar(value):
+        if value is None or isinstance(value, (str, int, float, bool)):
+            return value
+        if isinstance(value, Decimal):
+            return str(value)
+        return None
+
+    @staticmethod
+    def _queue_nested(value):
+        if isinstance(value, (list, dict)):
+            try:
+                return json.loads(json.dumps(value, ensure_ascii=False, default=str))
+            except (TypeError, ValueError, RecursionError):
+                return [] if isinstance(value, list) else {}
+        return None
+
+    def queue_payload(self):
+        checked = [self.ids[row] for row in self.checked_rows()]
+        results = {}
+        for part in self.ids:
+            result = self.results.get(part)
+            if result is None:
+                continue
+            values = {}
+            for field in QUEUE_STATE_FIELDS:
+                value = getattr(result, field, None)
+                if field in ('files', 'pending_formats', 'completed_formats', 'export_errors'):
+                    values[field] = [str(item) for item in value] if isinstance(value, list) else []
+                elif field in ('model_diagnostics', 'footprint_report'):
+                    values[field] = self._queue_nested(value)
+                else:
+                    values[field] = self._queue_scalar(value)
+            values['part'] = part
+            results[part] = values
+        info = {}
+        for part in self.ids:
+            entry = self.component_info.get(part)
+            if not isinstance(entry, dict):
+                continue
+            values = {}
+            for key in QUEUE_INFO_FIELDS:
+                if key not in entry:
+                    continue
+                scalar = self._queue_scalar(entry[key])
+                if scalar is not None or entry[key] is None:
+                    values[key] = scalar
+            if values:
+                info[part] = values
+        return {'version': 1, 'ids': list(self.ids), 'checked': checked,
+                'component_info': info, 'results': results}
+
+    def save_download_queue(self):
+        if not self.settings_enabled:
+            return True
+        self.queue_save_timer.stop()
+        payload = self.queue_payload()
+        try:
+            write_settings(download_queue_path(), payload)
+        except (OSError, TypeError, ValueError) as exc:
+            record_error(exc, 'queue.save_failed', level='WARNING')
+            return False
+        log_event('DEBUG', 'queue.saved', count=len(payload['ids']))
+        return True
+
+    def schedule_queue_save(self):
+        if self.settings_enabled:
+            self.queue_save_timer.start()
+
+    def _queue_result(self, part, payload):
+        if not isinstance(payload, dict):
+            return None
+        values = {}
+        for field in QUEUE_STATE_FIELDS:
+            if field not in payload or field == 'part':
+                continue
+            value = payload[field]
+            if field in ('files', 'pending_formats', 'completed_formats', 'export_errors'):
+                if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+                    continue
+            elif field in ('model_diagnostics', 'footprint_report'):
+                if not isinstance(value, (list, dict)):
+                    continue
+            elif field in ('stock', 'price'):
+                if value is not None and not isinstance(value, (str, int, float, bool)):
+                    continue
+            elif not (isinstance(value, str) or value is None):
+                continue
+            values[field] = value
+        status = values.get('status')
+        if not isinstance(status, str) or not status.strip():
+            return None
+        try:
+            values['status'] = ui_text(status.strip())
+            values['part'] = part
+            return Result(**values)
+        except (TypeError, ValueError):
+            return None
+
+    def restore_download_queue(self):
+        if not self.settings_enabled:
+            return False
+        path = download_queue_path()
+        if not path.is_file():
+            return False
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError, RecursionError) as exc:
+            record_error(exc, 'queue.restore_failed', level='WARNING')
+            return False
+        if not isinstance(data, dict) or not isinstance(data.get('ids'), list):
+            return False
+        candidates = [part.strip().upper() for part in data['ids'] if isinstance(part, str) and part.strip()]
+        ids, _, _ = parse_part_numbers('\n'.join(candidates))
+        if not ids:
+            return False
+        saved_info = data.get('component_info') if isinstance(data.get('component_info'), dict) else {}
+        saved_results = data.get('results') if isinstance(data.get('results'), dict) else {}
+        checked_raw = data.get('checked')
+        checked = set(str(part).strip().upper() for part in checked_raw) if isinstance(checked_raw, list) else None
+        self.component_info = {}
+        for part in ids:
+            entry = saved_info.get(part)
+            if isinstance(entry, dict):
+                self.component_info[part] = {
+                    key: entry[key] for key in QUEUE_INFO_FIELDS
+                    if key in entry and (isinstance(entry[key], (str, int, float, bool)) or entry[key] is None)}
+        self.table.blockSignals(True)
+        try:
+            self._append_queue_rows(ids)
+            for row, part in enumerate(ids):
+                item = self.table.item(row, DOWNLOAD_COLUMN)
+                if checked is not None:
+                    item.setCheckState(Qt.Checked if part in checked else Qt.Unchecked)
+            self.table.sync_selection_from_checks()
+        finally:
+            self.table.blockSignals(False)
+        self.input.setPlainText('\n'.join(ids))
+        self.batch_ids = []
+        for row, part in enumerate(ids):
+            result = self._queue_result(part, saved_results.get(part))
+            if result is not None:
+                self.results[part] = result
+                self.update_result(row, result)
+        self.summary.setText(ui_message('{0} 个器件', len(self.ids)))
+        self.progress_bar.setFraction(sum(part in self.results for part in self.ids) / max(1, len(self.ids)), immediate=True)
+        self.download_selection_changed()
+        self.run_status.setText(ui_message('已恢复下载列表，共 {0} 个器件', len(self.ids)))
+        if self.table.currentRow() < 0:
+            self.table.setCurrentCell(0, PART_COLUMN, QItemSelectionModel.NoUpdate)
+        log_event('INFO', 'queue.restored', count=len(self.ids), results=len(self.results))
+        return True
+
     def save_settings(self, preferences=None):
         if not self.settings_enabled:
             return True
@@ -1625,12 +1792,18 @@ class MainWindow(FramelessMainWindow):
         tokens = theme_manager().tokens
         scale = tokens['font_size'] / 13
         for button in (self.queue_button, self.clear_button, self.symbol_style_box,
-                       self.ai_review_button):
+                       self.ai_review_button, self.reload_button, self.fit_button,
+                       self.grid_button, self.store_button):
             button.ensurePolished()
         for widget in (self.preview_caption, self.preview_status, self.preview_legend,
+                       self.preview_options, self.symbol_style_row, self.preview_head_widget,
                        self.footprint_check_chip, self.model_check_chip, self.datasheet_chip):
             widget.ensurePolished()
         button_height = max(self.queue_button.sizeHint().height(), self.clear_button.sizeHint().height())
+        for button in (self.reload_button, self.fit_button, self.grid_button, self.store_button):
+            button.setFixedHeight(button_height)
+        self.symbol_style_box.setFixedHeight(button_height)
+        self.symbol_style_row.setFixedHeight(button_height)
         self.input.setFixedHeight(max(78, self.input.fontMetrics().lineSpacing() * 3 + 24,
                                       button_height * 2 + 6))
         self.input_buttons.setFixedHeight(self.input.height())
@@ -2117,6 +2290,7 @@ class MainWindow(FramelessMainWindow):
         self.remove_checked_button.setEnabled(enabled and bool(self.checked_rows()) and not self.close_when_finished)
         self.update_start_button()
         self._refresh_cadence_library_name()
+        self.schedule_queue_save()
 
     def update_start_button(self):
         running = self.batch_running
@@ -2827,6 +3001,7 @@ class MainWindow(FramelessMainWindow):
                 for part in parts) / max(1, len(parts)), immediate=True)
         self.selection_changed()
         self._refresh_cadence_library_name()
+        self.schedule_queue_save()
 
     def complete_batch(self, results):
         ok = sum(r.status == ui_text('成功') for r in results)
@@ -2887,6 +3062,7 @@ class MainWindow(FramelessMainWindow):
                 notify(self, ui_text('BOM 清单生成失败'),
                        ui_message('批量已执行，但 {0} 个器件对应的 BOM 清单未能写入，请在结果中查看错误。', len(bom_errors)),
                        severity='error', details='\n'.join(bom_errors[0].export_errors))
+        self.save_download_queue()
         self.batch_done.emit()
 
     def worker_finished(self):
@@ -4705,6 +4881,7 @@ class MainWindow(FramelessMainWindow):
             self.run_status.setText(ui_text('正在关闭，等待后台任务结束…'))
             event.ignore()
             return
+        self.save_download_queue()
         self.save_settings()
         if self.tray_icon is not None:
             self.tray_icon.hide()

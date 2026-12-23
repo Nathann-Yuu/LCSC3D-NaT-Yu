@@ -91,7 +91,7 @@ class ExportFixture(unittest.TestCase):
             singles = [file for file in files if file.suffix.lower() in ('.schlib', '.pcblib') and file not in paths.values()]
             self.assertEqual(len(singles), len(paths) if keep else 0)
             model_files = [file for file in files if file.suffix.lower() in ('.step', '.obj')]
-            folder = options.model_folder(options.output_root() / (backend.safe_filename(row.title) + '_' + row.part))
+            folder = options.model_folder(options.library_directory() / (backend.safe_filename(row.title) + '_' + row.part))
             self.assertTrue(all(file.parent == folder for file in model_files))
             for file in model_files:
                 self.assertEqual(file.read_bytes(), STEP if file.suffix == '.step' else OBJ.encode('utf-8'))
@@ -169,7 +169,7 @@ class ExportMatrixTests(ExportFixture):
                 model = next(Path(file) for file in row.files if file.endswith('.step'))
                 primary = merged.get('SCHLIB') or merged.get('PCBLIB')
                 self.assertEqual(model.parent, primary.with_name(primary.stem + '_3D') if grouped
-                                 else root / 'RP2040_C2040')
+                                 else options.library_directory() / 'RP2040_C2040')
                 self.assertEqual(len(row.files), 3 + int(sch_merge and sch_keep) + int(pcb_merge and pcb_keep))
 
     def test_project_custom_destinations_names_and_repeated_append(self):
@@ -255,7 +255,7 @@ class ExportMatrixTests(ExportFixture):
             options = backend.Options(root, formats, merge_schlib=True, schlib_name='current', bind_3d_models=False)
             row = backend.download_batch(['C2040'], options, api=self.api)[0]
             self.assertEqual(row.status, '成功')
-            self.assertEqual(Path(row.folder), root / 'current_3D' if 'STEP' in formats else root)
+            self.assertEqual(Path(row.folder), options.library_directory() / 'current_3D' if 'STEP' in formats else options.library_directory())
             self.assertEqual((legacy / 'older.step').read_bytes(), b'keep this older export')
 
     def test_empty_queue_imports_unchanged_libraries_and_skips_duplicate_references(self):

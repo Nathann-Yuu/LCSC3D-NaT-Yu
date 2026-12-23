@@ -88,7 +88,7 @@ def export_batch(results, entries, options, check=lambda: None, *, on_progress=N
               legacy_166=bool(install and install.legacy_166),
               has_orcad=bool(install and install.tclsh_exe and install.db_dll),
               has_allegro=bool(install and install.allegro_exe))
-    output_root = options.output_root()
+    output_root = options.library_directory()
     library_stem = cadence_library_stem(getattr(options, 'cadence_library_name', ''))
     cadence_dir = output_root / library_stem
     package_names = allegro_package_names([entries[row.part][0] for row in rows])

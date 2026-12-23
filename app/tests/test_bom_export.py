@@ -96,6 +96,7 @@ class BomExportTests(unittest.TestCase):
             self.assertEqual(rows[0].part, 'C20197')
             bom_file = Path(rows[0].bom_file)
             self.assertEqual(rows[1].bom_file, str(bom_file))
+            self.assertEqual(bom_file.parent, root / 'BOM')
             self.assertTrue(bom_file.is_file())
             self.assertTrue(bom_file.name.startswith('BOM清单_'))
             parsed = sheet_rows(bom_file.read_bytes())
@@ -128,7 +129,7 @@ class BomExportTests(unittest.TestCase):
                 rows = backend.download_batch(['C20197'], options, cancelled=cancelled, api=object())
             lookup.assert_not_called()
             self.assertEqual(rows[0].status, '已取消')
-            self.assertFalse(list(root.glob('BOM清单_*.xlsx')))
+            self.assertFalse(list(root.rglob('BOM清单_*.xlsx')))
 
 
 class StepLogoDownloadTests(unittest.TestCase):

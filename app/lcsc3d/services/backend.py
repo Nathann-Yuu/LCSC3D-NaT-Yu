@@ -813,6 +813,13 @@ class Options:
             raise DownloadError('请在“追加”中选择已有库或 PCB 工程')
         return self.destination
 
+    def library_directory(self):
+        if self.append_mode:
+            return self.output_root()
+        folder = {'ad': 'AltiumDesigner', 'kicad': 'Kicad', 'cadence': 'Cadence'}.get(
+            self.export_target, 'AltiumDesigner')
+        return self.destination / 'Lib' / folder
+
     def merged_paths(self):
         if self.append_mode:
             targets = self.existing_targets()
@@ -831,7 +838,7 @@ class Options:
                     / library_filename(custom_name or name, fmt)
                     for fmt, directory, custom_name in outputs
                     if fmt in self.formats}
-        return {fmt: Path(target).expanduser().resolve() if target else self.destination / library_filename(name, fmt)
+        return {fmt: Path(target).expanduser().resolve() if target else self.library_directory() / library_filename(name, fmt)
                 for fmt, enabled, name, target in (('SCHLIB', self.merge_schlib, self.schlib_name, self.schlib_target),
                                                   ('PCBLIB', self.merge_pcblib, self.pcblib_name, self.pcblib_target))
                 if enabled and fmt in self.formats}
@@ -853,7 +860,7 @@ class Options:
             ('KICAD_SYMBOL', self.kicad_merge_symbols, self.keep_kicad_symbols),
             ('KICAD_FOOTPRINT', self.kicad_merge_footprints, self.keep_kicad_footprints)) if merge and fmt in self.formats]
         if combined and not any(keep for _, keep in combined):
-            return self.destination / (self.kicad_names()[combined[0][0]] + '_3D')
+            return self.library_directory() / (self.kicad_names()[combined[0][0]] + '_3D')
         return component_folder
 
     def imports_project(self):
@@ -1131,7 +1138,7 @@ def download_part(part: str, options: Options, api: NetworkApi,
     _populate_result_metadata(result, data)
     api.check_cancelled()
     component_name = file_io.safe_filename(title or '未命名器件')
-    folder = options.output_root() / f'{component_name}_{part}'
+    folder = options.library_directory() / f'{component_name}_{part}'
     model_folder = options.model_folder(folder)
     result.folder = str(folder)
     log_event('INFO', 'download.output_layout', mode='append' if options.append_mode else
@@ -1370,8 +1377,9 @@ def _attach_bom_results(results, options, cancelled=None):
         raise Cancelled()
     try:
         root = options.output_root()
-        root.mkdir(parents=True, exist_ok=True)
-        path = bom_output_path(root)
+        bom_dir = root / 'BOM'
+        bom_dir.mkdir(parents=True, exist_ok=True)
+        path = bom_output_path(bom_dir)
         rows = bom_rows(results, options.bom_metadata)
         payload = build_bom_xlsx(rows)
         file_io.atomic_write(path, payload)

@@ -63,6 +63,12 @@ class PreviewWindowTests(unittest.TestCase):
         self.model_check_patch.start()
         self.addCleanup(self.model_check_patch.stop)
         self.window = main.MainWindow(settings_enabled=False)
+        self.default_preview_mode = self.window.preview_mode
+        self.default_symbol_selected = self.window.preview_mode_buttons['symbol'].isChecked()
+        self.default_grid_visible = not self.window.grid_button.isHidden()
+        # Most preview regressions exercise the 3D WebGL path; the default
+        # startup mode is covered separately below.
+        self.window.set_preview_mode('3d')
         root = Path(self.directory.name)
         (root / 'viewer.html').write_text('''<!doctype html><html><body>
 <canvas id="canvas"></canvas><script>
@@ -265,6 +271,8 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
             self.assertTrue(symbol['grid'])
             self.assertTrue(symbol['gridRendered'])
             self.assertGreater(symbol['gridLines'], 0)
+            self.assertGreater(symbol['gridMinorLines'], 0)
+            self.assertGreater(symbol['gridMajorLines'], 0)
             self.assertTrue(self.window.grid_button.isVisible())
             self.assertEqual(self.window.grid_button.symbol, 'eye')
             self.assertEqual(self.window.grid_button.toolTip(), '隐藏网格')
@@ -288,6 +296,8 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
             self.assertTrue(shown['grid'])
             self.assertTrue(shown['gridRendered'])
             self.assertGreater(shown['gridLines'], 0)
+            self.assertGreater(shown['gridMinorLines'], 0)
+            self.assertGreater(shown['gridMajorLines'], 0)
             order = self.evaluate(footprint,
                 "(() => { const svg = document.querySelector('#canvas svg');"
                 " return [...svg.children].map(node => node.localName + (node.hasAttribute('data-grid') ? ':grid' : '')); })()")
@@ -295,6 +305,11 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
             self.assertEqual(order[background + 1], 'g:grid')
             self.window.preview_mode_buttons['3d'].click()
             self.assertFalse(self.window.grid_button.isVisible())
+
+    def test_default_preview_mode_is_symbol(self):
+        self.assertEqual(self.default_preview_mode, 'symbol')
+        self.assertTrue(self.default_symbol_selected)
+        self.assertTrue(self.default_grid_visible)
 
     def test_preview_grid_preference_is_saved_and_restored(self):
         settings_path = Path(self.directory.name) / 'settings.json'
@@ -313,6 +328,48 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
             self.assertEqual(self.window.grid_button.symbol, 'eye')
             self.assertTrue(json.loads(settings_path.read_text(encoding='utf-8'))['preview_grid'])
         self.window.settings_enabled = False
+
+    def test_download_queue_survives_restart_with_checks_and_results(self):
+        queue_path = Path(self.directory.name) / 'download-queue.json'
+        result = main.Result('C2040', '成功', title='RP2040', model='QFN', message='已保存',
+                             files=[str(Path(self.directory.name) / 'a.step')],
+                             folder=self.directory.name,
+                             footprint_report={'errors': 0, 'warnings': 0, 'detail': object()})
+        self.window.component_info['C2040'] = {'title': 'RP2040', 'brand': 'Raspberry Pi',
+                                               'stock': 10, 'price': '1.2', 'currency_symbol': '¥'}
+        self.window.update_result(0, result)
+        self.window.table.item(1, main.DOWNLOAD_COLUMN).setCheckState(Qt.Unchecked)
+        self.window.settings_enabled = True
+        try:
+            with patch.object(main, 'download_queue_path', return_value=queue_path):
+                self.assertTrue(self.window.save_download_queue())
+        finally:
+            self.window.settings_enabled = False
+        payload = json.loads(queue_path.read_text(encoding='utf-8'))
+        self.assertEqual(payload['ids'], ['C2040', 'C20197'])
+        self.assertEqual(payload['checked'], ['C2040'])
+        self.assertEqual(payload['results']['C2040']['status'], '成功')
+
+        second = main.MainWindow(settings_enabled=False)
+        self.addCleanup(second.deleteLater)
+        try:
+            with patch.object(main, 'download_queue_path', return_value=queue_path), \
+                    patch.object(main.MainWindow, 'show_preview'):
+                second.settings_enabled = True
+                self.assertTrue(second.restore_download_queue())
+                second.settings_enabled = False
+                self.assertEqual(second.ids, ['C2040', 'C20197'])
+                self.assertEqual(second.checked_rows(), [0])
+                self.assertEqual(second.input.toPlainText(), 'C2040\nC20197')
+                self.assertEqual(second.results['C2040'].status, '成功')
+                self.assertEqual(second.results['C2040'].files, result.files)
+                self.assertEqual(second.component_info['C2040']['brand'], 'Raspberry Pi')
+                self.assertEqual(second.table.item(0, main.RESULT_COLUMN).text(), '成功')
+                self.assertEqual(second.summary.text(), '2 个器件')
+        finally:
+            second.settings_enabled = False
+            second.queue_save_timer.stop()
+            second.close()
 
     def evaluate(self, view, javascript):
         values = []
@@ -860,6 +917,7 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
     def test_automatic_preview_immediately_after_show_preserves_window(self):
         self.release_window()
         self.window = main.MainWindow(settings_enabled=False)
+        self.window.set_preview_mode('3d')
         self.window.input.setPlainText('C2040\nC20197')
         self.window.show()
         hwnd, geometry = int(self.window.winId()), self.window.geometry()
@@ -1510,7 +1568,8 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
             wait_until(lambda: not self.window.batch_running, message=self.batch_wait_state)
             self.assertFalse(self.window.batch_running, 'Batch did not complete')
             self.assertTrue(self.window.worker.wait(5000))
-            QTest.qWait(350)
+            wait_until(lambda: self.window.progress_bar.value() == 10000,
+                       message=lambda: f'progress={self.window.progress_bar.value()}', timeout=2)
 
         with patch('lcsc3d.ui.main.NetworkApi', return_value=SimpleNamespace()), \
                 patch('lcsc3d.services.backend.download_part', side_effect=download) as fetch, \
@@ -1599,8 +1658,9 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
         self.assertEqual(self.window.results['C2040'].status, '成功')
         self.assertEqual(self.window.results['C20197'].status, '失败')
         self.assertEqual(self.window.summary.text(), '1 / 2 成功')
-        self.assertEqual({path.name for path in destination.iterdir()}, {'RP2040_C2040'})
-        self.assertEqual((destination / 'RP2040_C2040/C2040_QFN_56.step').read_bytes(), step)
+        library = destination / 'Lib' / 'AltiumDesigner'
+        self.assertEqual({path.name for path in destination.iterdir()}, {'Lib'})
+        self.assertEqual((library / 'RP2040_C2040/C2040_QFN_56.step').read_bytes(), step)
         self.assertFalse(list(destination.rglob('*.csv')))
 
 if __name__ == '__main__':

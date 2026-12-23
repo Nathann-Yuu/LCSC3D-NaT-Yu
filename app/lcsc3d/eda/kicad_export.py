@@ -22,7 +22,7 @@ def export_batch(results, entries, options, check, *, on_progress=None, append_t
         if not rows:
             continue
         formats = {r.part: tuple(f for f in r.pending_formats if f in FORMATS) for r in rows}
-        root = options.output_root() if merged else entries[rows[0].part][1]
+        root = options.library_directory() if merged else entries[rows[0].part][1]
         names = options.kicad_names()
         def libraries(combine, fmt):
             name = names[fmt]

@@ -49,10 +49,11 @@ class MergeTests(unittest.TestCase):
     def test_both_libraries_preserve_every_component_geometry_fonts_and_references(self):
         results = self.batch()
         self.assertEqual([r.status for r in results], ['成功'] * 3)
-        files = list(self.options.destination.iterdir())
+        library_dir = self.options.library_directory()
+        files = list(library_dir.iterdir())
         self.assertEqual({p.name for p in files}, {'项目符号.SchLib', '项目封装.PcbLib'})
-        sch = (self.options.destination / '项目符号.SchLib').read_bytes()
-        board = (self.options.destination / '项目封装.PcbLib').read_bytes()
+        sch = (library_dir / '项目符号.SchLib').read_bytes()
+        board = (library_dir / '项目封装.PcbLib').read_bytes()
         with olefile.OleFileIO(io.BytesIO(sch)) as ole:
             keys = parameters(Reader(ole.openstream('SectionKeys').read()).block()[1])
             self.assertEqual(keys['KEYCOUNT'], '3')
@@ -103,8 +104,8 @@ class MergeTests(unittest.TestCase):
                     board = pcb_path.read_bytes()
                     name, _, _ = pcb(board, merged_pcb_section(board, result.part) if pcb_merge else None)
                     self.assertEqual(next(r['MODELNAME'] for r in records if r.get('RECORD') == '45'), name)
-                    self.assertEqual(sch_path.parent == self.options.destination, sch_merge)
-                    self.assertEqual(pcb_path.parent == self.options.destination, pcb_merge)
+                    self.assertEqual(sch_path.parent == self.options.library_directory(), sch_merge)
+                    self.assertEqual(pcb_path.parent == self.options.library_directory(), pcb_merge)
 
     def test_same_titles_keep_symbols_distinct_and_share_a_single_footprint(self):
         for part in self.parts:
@@ -157,7 +158,7 @@ class MergeTests(unittest.TestCase):
         self.assertIn('PCBLIB', results[1].message)
 
     def test_cancel_before_commit_keeps_old_libraries_and_reports_no_success(self):
-        self.options.destination.mkdir()
+        self.options.library_directory().mkdir(parents=True)
         for path in self.options.merged_paths().values():
             path.write_bytes(b'old library')
         def on_result(index, result):
@@ -168,8 +169,8 @@ class MergeTests(unittest.TestCase):
         self.assertTrue(all(path.read_bytes() == b'old library' for path in self.options.merged_paths().values()))
 
     def test_write_failure_reports_partial_and_keeps_existing_file(self):
-        self.options.destination.mkdir()
-        old = self.options.destination / '项目封装.PcbLib'
+        self.options.library_directory().mkdir(parents=True)
+        old = self.options.library_directory() / '项目封装.PcbLib'
         old.write_bytes(b'old footprint')
         from lcsc3d.services.backend import atomic_write
         def write(path, data):
