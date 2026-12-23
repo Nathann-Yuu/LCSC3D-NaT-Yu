@@ -52,7 +52,8 @@ class NativeCoreProtocolTests(unittest.TestCase):
             temp = base / 'temp'
             temp.mkdir()
             client = native_core.NativeCoreClient()
-            with patch.object(native_core, 'native_core_path', return_value=exe), \
+            with patch.object(native_core.sys, 'frozen', True, create=True), \
+                 patch.object(native_core, 'native_core_path', return_value=exe), \
                  patch.object(native_core, 'temporary_directory', return_value=temp), \
                  patch.object(native_core.subprocess, 'Popen') as popen:
                 popen.return_value.stdout = None

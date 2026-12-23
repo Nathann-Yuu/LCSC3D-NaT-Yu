@@ -54,11 +54,12 @@ class NativeCoreClient:
         executable = native_core_path()
         if not executable.is_file():
             raise NativeCoreError('unavailable', 'native core executable is missing')
+        working_directory = temporary_directory() if getattr(sys, 'frozen', False) else executable.parent
         try:
             self._process = subprocess.Popen(
                 [str(executable)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW,
-                cwd=str(temporary_directory()))
+                cwd=str(working_directory))
         except OSError as exc:
             self._process = None
             raise NativeCoreError('start_failed', str(exc)) from exc

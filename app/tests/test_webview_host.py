@@ -1,8 +1,10 @@
 """Embedded WebView2 host keeps the local preview contract without Qt WebEngine."""
 import json
+import queue
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -114,6 +116,54 @@ console.log('LCSC3D_STATE:' + JSON.stringify({token: 1, status: 'ready', message
         elapsed = time.monotonic() - started
         self.assertLess(elapsed, 0.3)
         wait_until(lambda: process.poll() is not None, message='Host process was not reaped', timeout=4)
+        view.deleteLater()
+
+    def test_stdin_writes_do_not_block_when_host_pipe_stalls(self):
+        started_writing = threading.Event()
+        release = threading.Event()
+
+        class BlockingStdin:
+            def __init__(self):
+                self.received = []
+
+            def write(self, data):
+                started_writing.set()
+                release.wait(3)
+                self.received.append(data)
+
+            def flush(self):
+                pass
+
+            def close(self):
+                pass
+
+        class StalledProcess:
+            pid = 2468
+            stdin = BlockingStdin()
+            stdout = stderr = None
+
+            def poll(self):
+                return None
+
+        view = WebViewWidget()
+        process = StalledProcess()
+        outbox = queue.Queue(maxsize=2048)
+        view._process, view._outbox = process, outbox
+        writer = threading.Thread(target=view._write_loop, args=(process, outbox), daemon=True)
+        writer.start()
+        self.addCleanup(lambda: release.set())
+        started = time.monotonic()
+        view._write({'op': 'eval', 'id': 1, 'script': 'one'})
+        view._write({'op': 'eval', 'id': 2, 'script': 'two'})
+        self.assertLess(time.monotonic() - started, 0.3)
+        self.assertTrue(started_writing.wait(1), 'Writer thread never started writing')
+        self.assertLess(time.monotonic() - started, 0.3)
+        release.set()
+        outbox.put(None)
+        writer.join(2)
+        self.assertFalse(writer.is_alive())
+        self.assertEqual(len(process.stdin.received), 2)
+        view._process = view._outbox = None
         view.deleteLater()
 
     def test_host_cwd_stays_outside_extracted_bundle(self):

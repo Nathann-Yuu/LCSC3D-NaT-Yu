@@ -12,6 +12,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import queue
 import subprocess
 import sys
 import threading
@@ -143,6 +144,7 @@ class WebViewWidget(QWidget):
 
     loadFinished = Signal(bool)
     hostEvent = Signal(object)
+    hostFailed = Signal(str, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -153,7 +155,9 @@ class WebViewWidget(QWidget):
         self._process = None
         self._reader = None
         self._stderr = None
-        self._write_lock = threading.Lock()
+        self._outbox = None
+        self._writer = None
+        self._pointer_down = False
         self._ready = False
         self._failed = ''
         self._closed = False
@@ -165,6 +169,7 @@ class WebViewWidget(QWidget):
         self._capture_waiter = None
         self._capture_result = None
         self.hostEvent.connect(self._handle_event)
+        self.hostFailed.connect(self._fail)
         _LIVE_HOSTS.add(self)
         self.setFocusPolicy(Qt.StrongFocus)
 
@@ -269,10 +274,43 @@ class WebViewWidget(QWidget):
         with _HOST_PROCESSES_LOCK:
             _HOST_PROCESSES.add(self._process)
         _LIVE_HOSTS.add(self)
+        if self._process.stdin is not None:
+            self._outbox = queue.Queue(maxsize=2048)
+            self._writer = threading.Thread(target=self._write_loop, args=(self._process, self._outbox),
+                                            name='webview-stdin', daemon=True)
+            self._writer.start()
         self._reader = threading.Thread(target=self._read_stdout, name='webview-stdout', daemon=True)
         self._reader.start()
         self._stderr = threading.Thread(target=self._read_stderr, name='webview-stderr', daemon=True)
         self._stderr.start()
+
+    def _write_loop(self, process, outbox):
+        try:
+            while True:
+                command = outbox.get()
+                if command is None:
+                    break
+                stdin = process.stdin
+                if stdin is None:
+                    break
+                try:
+                    data = (json.dumps(command, ensure_ascii=False) + '\n').encode('utf-8')
+                    stdin.write(data)
+                    stdin.flush()
+                except (OSError, ValueError):
+                    if self._process is process and not self._closed:
+                        try:
+                            self.hostFailed.emit('host_pipe_failed', 'stdin closed')
+                        except RuntimeError:
+                            pass
+                    break
+        finally:
+            stdin = process.stdin
+            if stdin is not None:
+                try:
+                    stdin.close()
+                except (OSError, ValueError):
+                    pass
 
     def _read_stdout(self):
         process = self._process
@@ -291,6 +329,11 @@ class WebViewWidget(QWidget):
                         return
         except (OSError, ValueError):
             pass
+        if self._process is process and not self._closed and not self._failed:
+            try:
+                self.hostFailed.emit('host_exited', f'code {process.poll()}')
+            except RuntimeError:
+                pass
 
     def _read_stderr(self):
         process = self._process
@@ -339,16 +382,15 @@ class WebViewWidget(QWidget):
         self._write(command)
 
     def _write(self, command):
-        process = self._process
-        if process is None or process.stdin is None:
+        if self._process is None or self._outbox is None:
             return
         try:
-            data = (json.dumps(command, ensure_ascii=False) + '\n').encode('utf-8')
-            with self._write_lock:
-                process.stdin.write(data)
-                process.stdin.flush()
-        except (OSError, ValueError):
-            self._fail('host_pipe_failed', 'stdin closed')
+            self._outbox.put_nowait(command)
+        except queue.Full:
+            try:
+                self.hostFailed.emit('host_unresponsive', 'command queue full')
+            except RuntimeError:
+                pass
 
     def _handle_event(self, event):
         try:
@@ -502,15 +544,18 @@ class WebViewWidget(QWidget):
 
     def mousePressEvent(self, event):
         self.setFocus(Qt.MouseFocusReason)
+        self._pointer_down = True
         self._dispatch_pointer('pointerdown', event)
         event.accept()
 
     def mouseMoveEvent(self, event):
-        self._dispatch_pointer('pointermove', event)
+        if self._pointer_down or (event.buttons() & Qt.LeftButton):
+            self._dispatch_pointer('pointermove', event)
         event.accept()
 
     def mouseReleaseEvent(self, event):
         self._dispatch_pointer('pointerup', event)
+        self._pointer_down = False
         event.accept()
 
     def mouseDoubleClickEvent(self, event):
@@ -549,25 +594,20 @@ class WebViewWidget(QWidget):
 
     def _terminate_process(self):
         process, self._process = self._process, None
+        outbox, self._outbox = self._outbox, None
+        self._pointer_down = False
         self._detach_host_window(process)
         if process is None:
             return
         with _HOST_PROCESSES_LOCK:
             _HOST_PROCESSES.add(process)
-        try:
-            if process.stdin is not None:
-                try:
-                    if process.poll() is None:
-                        process.stdin.write(json.dumps({'op': 'shutdown'}).encode('utf-8') + b'\n')
-                        process.stdin.flush()
-                except (OSError, ValueError):
-                    pass
-                try:
-                    process.stdin.close()
-                except (OSError, ValueError):
-                    pass
-        except OSError:
-            pass
+        if outbox is not None:
+            try:
+                if process.poll() is None:
+                    outbox.put_nowait({'op': 'shutdown'})
+                outbox.put_nowait(None)
+            except (OSError, ValueError, queue.Full):
+                pass
         # Reap off the UI thread so closing the window never waits for the
         # WebView2 browser/GPU processes to finish their own shutdown.
         threading.Thread(target=self._reap_process, args=(process,),
