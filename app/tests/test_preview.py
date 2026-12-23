@@ -183,7 +183,7 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
                           'export_target', 'kicad_electrical_policy', 'kicad_symbol_name', 'kicad_footprint_name',
                           'kicad_library_mode', 'kicad_append_targets', 'keep_kicad_symbols', 'keep_kicad_footprints',
                           'keep_schlib', 'keep_pcblib', 'schlib_target', 'pcblib_target', 'project_path',
-                          'library_mode', 'symbol_style', 'keep_individual', 'individual_directory', 'project_model_directory',
+                          'library_mode', 'symbol_style', 'preview_grid', 'keep_individual', 'individual_directory', 'project_model_directory',
                           'destination_custom', 'bom', 'strip_step_logo', 'split_symbols',
                           'cadence_symbol', 'cadence_footprint', 'cadence_library_name', 'cadence_library_name_custom', 'cadence_version',
                           'project_schlib_directory', 'project_pcblib_directory', 'project_schlib_name', 'project_pcblib_name',
@@ -252,6 +252,67 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
         self.window.fit_button.click()
         QTest.qWait(100)
         self.assertEqual(self.svg_state(view), fitted)
+
+    def test_symbol_and_footprint_preview_grid_eye_toggle(self):
+        self.assertFalse(self.window.grid_button.isVisible())
+        self.window.show()
+        api = SimpleNamespace(get_svg_data_of_component=lambda part: fixture(part), check_cancelled=lambda: None)
+        with patch('lcsc3d.ui.main.NetworkApi', return_value=api):
+            self.window.preview_mode_buttons['symbol'].click()
+            self.wait_for_library()
+            QTest.qWait(100)
+            symbol = self.svg_state(self.window.symbol_view)
+            self.assertTrue(symbol['grid'])
+            self.assertTrue(symbol['gridRendered'])
+            self.assertGreater(symbol['gridLines'], 0)
+            self.assertTrue(self.window.grid_button.isVisible())
+            self.assertEqual(self.window.grid_button.symbol, 'eye')
+            self.assertEqual(self.window.grid_button.toolTip(), '隐藏网格')
+            self.window.grid_button.click()
+            QTest.qWait(100)
+            hidden = self.svg_state(self.window.symbol_view)
+            self.assertFalse(hidden['grid'])
+            self.assertFalse(hidden['gridRendered'])
+            self.assertEqual(self.window.grid_button.symbol, 'eye-off')
+            self.assertEqual(self.window.grid_button.toolTip(), '显示网格')
+            self.window.preview_mode_buttons['footprint'].click()
+            self.wait_for_library()
+            QTest.qWait(100)
+            footprint = self.window.footprint_view
+            state = self.svg_state(footprint)
+            self.assertFalse(state['grid'])
+            self.assertFalse(state['gridRendered'])
+            self.window.grid_button.click()
+            QTest.qWait(100)
+            shown = self.svg_state(footprint)
+            self.assertTrue(shown['grid'])
+            self.assertTrue(shown['gridRendered'])
+            self.assertGreater(shown['gridLines'], 0)
+            order = self.evaluate(footprint,
+                "(() => { const svg = document.querySelector('#canvas svg');"
+                " return [...svg.children].map(node => node.localName + (node.hasAttribute('data-grid') ? ':grid' : '')); })()")
+            background = order.index('rect')
+            self.assertEqual(order[background + 1], 'g:grid')
+            self.window.preview_mode_buttons['3d'].click()
+            self.assertFalse(self.window.grid_button.isVisible())
+
+    def test_preview_grid_preference_is_saved_and_restored(self):
+        settings_path = Path(self.directory.name) / 'settings.json'
+        settings_path.write_text(json.dumps({'preview_grid': False}), encoding='utf-8')
+        self.window.settings_enabled = True
+        with patch.object(main, 'SETTINGS_PATH', settings_path):
+            self.window._restore_settings()
+            self.assertFalse(self.window.preview_grid_visible)
+            self.assertFalse(self.window.symbol_view.grid_visible)
+            self.assertFalse(self.window.footprint_view.grid_visible)
+            self.assertEqual(self.window.grid_button.symbol, 'eye-off')
+            self.assertEqual(self.window.grid_button.toolTip(), '显示网格')
+            self.window.toggle_preview_grid()
+            self.assertTrue(self.window.preview_grid_visible)
+            self.assertTrue(self.window.symbol_view.grid_visible)
+            self.assertEqual(self.window.grid_button.symbol, 'eye')
+            self.assertTrue(json.loads(settings_path.read_text(encoding='utf-8'))['preview_grid'])
+        self.window.settings_enabled = False
 
     def evaluate(self, view, javascript):
         values = []
@@ -1120,7 +1181,7 @@ window.loadLcscPart(__PART_JSON__, __REVISION_JSON__);
                           'export_target', 'kicad_electrical_policy', 'kicad_symbol_name', 'kicad_footprint_name',
                           'kicad_library_mode', 'kicad_append_targets', 'keep_kicad_symbols', 'keep_kicad_footprints',
                           'keep_schlib', 'keep_pcblib', 'schlib_target', 'pcblib_target', 'project_path',
-                          'library_mode', 'symbol_style', 'keep_individual', 'individual_directory', 'project_model_directory',
+                          'library_mode', 'symbol_style', 'preview_grid', 'keep_individual', 'individual_directory', 'project_model_directory',
                           'destination_custom', 'bom', 'strip_step_logo', 'split_symbols',
                           'cadence_symbol', 'cadence_footprint', 'cadence_library_name', 'cadence_library_name_custom', 'cadence_version',
                           'project_schlib_directory', 'project_pcblib_directory', 'project_schlib_name', 'project_pcblib_name',

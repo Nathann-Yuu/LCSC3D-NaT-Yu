@@ -121,9 +121,10 @@ class VectorPreviewView(WebViewWidget):
     state = Signal(str, str)
     scanDismissed = Signal()
 
-    def __init__(self, background, parent=None, profile=None):
+    def __init__(self, background, parent=None, profile=None, grid_visible=True):
         super().__init__(parent)
         self.background = background
+        self.grid_visible = bool(grid_visible)
         self.document = None
         self.revision = 0
         self.shell_ready = False
@@ -247,8 +248,18 @@ class VectorPreviewView(WebViewWidget):
         # Pass data after the small shell loads, avoiding setHtml's 2 MB limit.
         style = resolve_symbol_style(self.document.symbol_style)
         args = ','.join(json.dumps(value) for value in (encoded, self.background, self.revision,
-                                                      style.preview() if style else None))
+                                                      style.preview() if style else None,
+                                                      self.grid_visible))
         self.page().runJavaScript(f'window.showSvgDocument({args})')
+
+    def set_grid_visible(self, visible):
+        visible = bool(visible)
+        if visible == self.grid_visible:
+            return
+        self.grid_visible = visible
+        if self.shell_ready and self.document is not None:
+            self.page().runJavaScript(
+                f'window.setGridVisible && window.setGridVisible({json.dumps(visible)})')
 
     def fit_content(self):
         log_event('DEBUG', 'preview.svg_fit', revision=self.revision)

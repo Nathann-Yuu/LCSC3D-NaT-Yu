@@ -1337,6 +1337,14 @@ class MainWindow(FramelessMainWindow):
         self.fit_button.clicked.connect(self.fit_preview)
         self.fit_button.hide()
         preview_actions.addWidget(self.fit_button)
+        self.preview_grid_visible = True
+        self.grid_button = IconButton('', 'eye', role='toolIcon')
+        self.grid_button.setMinimumSize(28, 28)
+        self.grid_button.setAccessibleName(ui_text('隐藏网格'))
+        self.grid_button.setToolTip(ui_text('隐藏网格'))
+        self.grid_button.clicked.connect(self.toggle_preview_grid)
+        self.grid_button.hide()
+        preview_actions.addWidget(self.grid_button)
         preview_actions.addStretch()
         self.store_button = QPushButton(ui_text('打开商城页面'))
         self.store_button.setEnabled(False)
@@ -1477,6 +1485,7 @@ class MainWindow(FramelessMainWindow):
         self.symbol_style_box.setCurrentIndex(self.symbol_style_box.findData(
             normalize_symbol_style(settings.get('symbol_style'))))
         self.symbol_style_box.blockSignals(False)
+        self.set_preview_grid_visible(settings.get('preview_grid') is not False)
         self.export_targets = {key: settings[key] if isinstance(settings.get(key), str) else ''
                                for key in APPEND_TEXT_KEYS}
         legacy_append = any(self.export_targets[key] for key in ('schlib_target', 'pcblib_target', 'project_path'))
@@ -1560,6 +1569,7 @@ class MainWindow(FramelessMainWindow):
                 'keep_schlib': self.keep_schlib_box.isChecked(), 'keep_pcblib': self.keep_pcblib_box.isChecked(),
                 'library_mode': self.library_mode('ad'),
                 'symbol_style': self.symbol_style_box.currentData(),
+                'preview_grid': self.preview_grid_visible is True,
                 'welcome_about_seen': self.welcome_about_seen is True,
                 'welcome_about_count': self.welcome_about_count,
                 **self.export_targets,
@@ -2946,6 +2956,7 @@ class MainWindow(FramelessMainWindow):
         self.update_symbol_style_controls()
         self.preview_mode_buttons[mode].setChecked(True)
         self.fit_button.setVisible(mode != 'pdf')
+        self.grid_button.setVisible(mode in ('symbol', 'footprint'))
         self.preview_legend.setVisible(mode == 'footprint')
         if mode != '3d':
             self.model_check_chip.setVisible(False)
@@ -4312,6 +4323,24 @@ class MainWindow(FramelessMainWindow):
     def show_symbol_unit(self, index):
         if self.preview_mode == 'symbol' and self.current_preview in self.library_cache:
             self.display_library_preview(self.current_preview, self.library_cache[self.current_preview])
+
+    def set_preview_grid_visible(self, visible, *, save=False, log=False):
+        visible = bool(visible)
+        self.preview_grid_visible = visible
+        for view in (self.symbol_view, self.footprint_view):
+            view.set_grid_visible(visible)
+        self.grid_button.symbol = 'eye' if visible else 'eye-off'
+        self.grid_button.refresh_icon()
+        caption = ui_text('隐藏网格') if visible else ui_text('显示网格')
+        self.grid_button.setAccessibleName(caption)
+        self.grid_button.setToolTip(caption)
+        if save:
+            self.save_settings()
+        if log:
+            log_event('INFO', 'preview.grid_visibility_changed', visible=visible)
+
+    def toggle_preview_grid(self):
+        self.set_preview_grid_visible(not self.preview_grid_visible, save=True, log=True)
 
     @traced('preview.fit')
     def fit_preview(self):

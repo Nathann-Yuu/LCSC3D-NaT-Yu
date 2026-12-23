@@ -801,6 +801,8 @@ ENGLISH = {
     '追加模式按所选已有库或 PCB 工程的位置导出': 'Append exports beside the selected library or PCB project',
     '退出登录': 'Sign out',
     '适应窗口': 'Fit',
+    '隐藏网格': 'Hide grid',
+    '显示网格': 'Show grid',
     '选择': 'Select',
     '选择 .': 'Select .',
     '选择 APP 配色': 'Choose accent color',
