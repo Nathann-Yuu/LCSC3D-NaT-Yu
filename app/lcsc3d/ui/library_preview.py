@@ -94,6 +94,43 @@ def build_library_preview(data: dict, part: str = '') -> LibraryPreview:
     return LibraryPreview(title, symbols, footprint, str(data.get('source_url') or ''))
 
 
+def apply_split_symbol_preview(preview, part, api, cancelled, *, split_symbols=False):
+    """Rebuild the symbol preview with saved pin names and optional split units."""
+    from lcsc3d.eda.easyeda_import import parse_component
+    from lcsc3d.eda.symbol_split import (apply_pin_name_overrides, load_pin_names,
+                                         single_symbol_preview, split_groups_for_component,
+                                         split_preview_symbols)
+    pin_names = load_pin_names(part)
+    if not (split_symbols or pin_names):
+        return preview
+    cad = api.get_cad_data_of_component(part)
+    cancelled()
+    component = parse_component(cad, part, cancelled, domains=('symbol',))
+    groups = split_groups_for_component(part, component) if split_symbols else []
+    if pin_names:
+        component = apply_pin_name_overrides(component, pin_names)
+    if groups:
+        units = split_preview_symbols(component, groups)
+    elif pin_names:
+        single = single_symbol_preview(component)
+        units = [(preview.title, single[0], single[1])] if single else []
+    else:
+        units = []
+    if not units:
+        return preview
+    applied = LibraryPreview(preview.title,
+                             tuple(VectorPreview(svg, name or preview.title, count)
+                                   for name, count, svg in units),
+                             preview.footprint, preview.source_url,
+                             split_applied=bool(groups))
+    if groups:
+        log_event('INFO', 'preview.symbol_split_applied', units=len(units),
+                  pin_names=len(pin_names))
+    else:
+        log_event('INFO', 'preview.pin_names_applied', pin_names=len(pin_names))
+    return applied
+
+
 class SvgPreviewPage(WebViewPage):
     rendered = Signal(int, str, str)
     scanDismissed = Signal()

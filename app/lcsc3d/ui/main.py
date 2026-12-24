@@ -28,8 +28,8 @@ from lcsc3d.core.output_transaction import BatchCancellation
 from lcsc3d.models.model3d import model_reference, read_obj
 from lcsc3d.eda.model_check import check_model
 from lcsc3d.ui.library_preview import (LibraryPreview, VectorPreview, build_library_preview,
-                                       styled_symbol, VectorPreviewView, SYMBOL_BACKGROUND, FOOTPRINT_BACKGROUND)
-from lcsc3d.eda.symbol_split import split_groups_for_component, split_preview_symbols
+                                       apply_split_symbol_preview, styled_symbol, VectorPreviewView,
+                                       SYMBOL_BACKGROUND, FOOTPRINT_BACKGROUND)
 from lcsc3d.ui.symbol_split_ui import SymbolSplitDialog
 from lcsc3d.eda.symbol_style import SYMBOL_STYLES, normalize_symbol_style
 from lcsc3d.eda.altium import MODEL_LAYERS
@@ -325,39 +325,14 @@ class LibraryPreviewWorker(QThread):
             data = api.get_svg_data_of_component(self.part)
             api.check_cancelled()
             preview = build_library_preview(data, self.part)
-            from lcsc3d.eda.symbol_split import (apply_pin_name_overrides, load_pin_names,
-                                                 single_symbol_preview)
-            pin_names = load_pin_names(self.part)
-            if self.split_symbols or pin_names:
-                try:
-                    cad = api.get_cad_data_of_component(self.part)
-                    api.check_cancelled()
-                    component = parse_component(cad, self.part, api.check_cancelled, domains=('symbol',))
-                    groups = split_groups_for_component(self.part, component) if self.split_symbols else []
-                    if pin_names:
-                        component = apply_pin_name_overrides(component, pin_names)
-                    if groups:
-                        units = split_preview_symbols(component, groups)
-                    elif pin_names:
-                        single = single_symbol_preview(component)
-                        units = [(preview.title, single[0], single[1])] if single else []
-                    else:
-                        units = []
-                    if units:
-                        preview = LibraryPreview(preview.title,
-                                                 tuple(VectorPreview(svg, name or preview.title, count)
-                                                       for name, count, svg in units),
-                                                 preview.footprint, preview.source_url,
-                                                 split_applied=bool(groups))
-                        if groups:
-                            log_event('INFO', 'preview.symbol_split_applied', units=len(units),
-                                      pin_names=len(pin_names))
-                        else:
-                            log_event('INFO', 'preview.pin_names_applied', pin_names=len(pin_names))
-                except Cancelled:
-                    raise
-                except Exception as exc:
-                    record_error(exc, 'preview.symbol_split_failed', level='WARNING')
+            try:
+                preview = apply_split_symbol_preview(
+                    preview, self.part, api, api.check_cancelled,
+                    split_symbols=self.split_symbols)
+            except Cancelled:
+                raise
+            except Exception as exc:
+                record_error(exc, 'preview.symbol_split_failed', level='WARNING')
             api.check_cancelled()
             self.loaded.emit(self.part, preview)
             log_event('DEBUG', 'preview.library_load_completed', symbol_count=len(preview.symbols))
@@ -4405,7 +4380,8 @@ class MainWindow(FramelessMainWindow):
         initial_preview = self.library_cache.get(part)
         initial_model = self.web_model if part == self.current_3d and self.web_model is not None else None
         dialog = MergedViewDialog(part, self, profile=self.web_profile,
-                                  initial_preview=initial_preview, initial_model=initial_model)
+                                  initial_preview=initial_preview, initial_model=initial_model,
+                                  split_symbols=self.split_symbol_box.isChecked())
         dialog.finished.connect(lambda result=0, d=dialog: self._merged_view_finished(d))
         self.merge_dialog = dialog
         dialog.show()

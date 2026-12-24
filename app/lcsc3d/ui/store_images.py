@@ -292,6 +292,12 @@ class ImageGallery(QDialog):
     activity_finished = Signal()
     closed = Signal()
 
+    def initialize_page(self, owner):
+        # Original photo browsing stays a standalone popup window.
+        self._page_owner = owner
+        self._page_host = None
+        self._page_finished = False
+
     def __init__(self, parent, product, client, jobs_factory):
         super().__init__(parent)
         self.part = product['part']

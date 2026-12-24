@@ -28,7 +28,8 @@ from lcsc3d.eda.easyeda_import import parse_component
 from lcsc3d.models.model3d import model_reference, read_obj
 from lcsc3d.services.backend import NetworkApi
 from lcsc3d.ui.app_theme import theme_manager
-from lcsc3d.ui.library_preview import LibraryPreview, VectorPreview, build_library_preview
+from lcsc3d.ui.library_preview import (LibraryPreview, VectorPreview, apply_split_symbol_preview,
+                                       build_library_preview)
 from lcsc3d.ui.localized_widgets import QComboBox, QDialog, QLabel, QPushButton
 from lcsc3d.ui.ui_components import StableSplitterHandle, surface
 from lcsc3d.ui.webview_host import WebViewPage, WebViewProfile, WebViewWidget, webview_available
@@ -1109,11 +1110,12 @@ class MergedViewWorker(QThread):
     model_failed = Signal(str, str)
 
     def __init__(self, part, *, need_library=True, need_model=True, parent=None,
-                 api_factory=NetworkApi):
+                 api_factory=NetworkApi, split_symbols=False):
         super().__init__(parent)
         self.part = str(part or '').strip().upper()
         self.need_library = bool(need_library)
         self.need_model = bool(need_model)
+        self.split_symbols = bool(split_symbols)
         self.api_factory = api_factory
         self.cancelled = threading.Event()
         self.log_context = new_context(feature='merged_view', part=safe_part(self.part))
@@ -1130,6 +1132,15 @@ class MergedViewWorker(QThread):
                     data = api.get_svg_data_of_component(self.part)
                     api.check_cancelled()
                     preview = build_library_preview(data, self.part)
+                    api.check_cancelled()
+                    try:
+                        preview = apply_split_symbol_preview(
+                            preview, self.part, api, api.check_cancelled,
+                            split_symbols=self.split_symbols)
+                    except Cancelled:
+                        raise
+                    except Exception as exc:
+                        record_error(exc, 'merged_view.symbol_split_failed', level='WARNING')
                     api.check_cancelled()
                     log_event('DEBUG', 'merged_view.library_completed', symbols=len(preview.symbols))
                     self.library_loaded.emit(self.part, preview)
@@ -1224,12 +1235,14 @@ class MergedViewDialog(QDialog):
         self._page_finished = False
 
     def __init__(self, part, parent=None, *, profile=None, initial_preview=None,
-                 initial_model=None, auto_load=True, api_factory=NetworkApi):
+                 initial_model=None, auto_load=True, api_factory=NetworkApi,
+                 split_symbols=False):
         self._owner_window = parent
         super().__init__(None)
         self.part = str(part or '').strip().upper()
         self.profile = profile
         self.api_factory = api_factory
+        self.split_symbols = bool(split_symbols)
         self.auto_load = bool(auto_load)
         self.worker = None
         self.preview = initial_preview if isinstance(initial_preview, LibraryPreview) else None
@@ -1443,7 +1456,8 @@ class MergedViewDialog(QDialog):
         with log_context(new_context(feature='merged_view', part=safe_part(self.part))):
             worker = MergedViewWorker(self.part, need_library=need_library,
                                       need_model=need_model, parent=self,
-                                      api_factory=self.api_factory)
+                                      api_factory=self.api_factory,
+                                      split_symbols=self.split_symbols)
             self.worker = worker
             worker.library_loaded.connect(self._library_loaded)
             worker.library_failed.connect(self._library_failed)
@@ -1541,6 +1555,8 @@ class MergedViewDialog(QDialog):
 
     def show_symbol_unit(self, index):
         index = max(0, int(index if index is not None else 0))
+        if self.preview is not None and self.preview.symbols:
+            index = min(index, len(self.preview.symbols) - 1)
         if index == self._unit_index and self.symbol_panel.scene is not None:
             return
         self._unit_index = index
@@ -1548,7 +1564,7 @@ class MergedViewDialog(QDialog):
         count = len(self.symbol_panel.hotspot_numbers())
         self.symbol_count.setText(ui_message('{0} 个引脚', count) if count else '')
         if self.selected_pin:
-            self.select_pin(self.selected_pin, 'refresh')
+            self.select_pin(self.selected_pin, 'refresh', switch_unit=False)
 
     def set_component(self, part, component):
         if str(part).strip().upper() != self.part:
@@ -1583,9 +1599,9 @@ class MergedViewDialog(QDialog):
             text = text + ' · ' + ui_message('内孔 {0} mm', f'{drill:.2f}')
         return text
 
-    def select_pin(self, number, source=''):
+    def select_pin(self, number, source='', *, switch_unit=True):
         value = '' if number is None else str(number).strip()
-        if value and self.preview is not None and self.symbol_panel.scene is not None:
+        if switch_unit and value and self.preview is not None and self.symbol_panel.scene is not None:
             if value not in self.symbol_panel.scene.hotspots:
                 # Pins can live on another symbol unit; try selecting that unit.
                 for index, document in enumerate(self.preview.symbols):

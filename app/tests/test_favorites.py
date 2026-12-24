@@ -1371,6 +1371,9 @@ class NativeStoreWindowTests(unittest.TestCase):
         QTest.mouseClick(self.dialog.image_label, Qt.LeftButton)
         self.wait_until(lambda: bool(self.dialog.galleries) and self.dialog.galleries[0].view.photo)
         gallery = self.dialog.galleries[0]
+        self.assertTrue(gallery.isWindow())
+        self.assertIs(gallery.parentWidget(), self.dialog)
+        self.assertIs(self.window._page_host.current_page(), self.dialog)
         self.assertEqual(gallery.thumbnails.count(), 3)
         self.assertEqual((gallery.cache[0].width(), gallery.cache[0].height()), (640, 480))
         gallery.actual.click()

@@ -655,6 +655,55 @@ class MergedViewTests(unittest.TestCase):
         self.assertEqual(dialog.footprint_panel.selected_number, '')
         self.assertIn('封装中无对应焊盘', dialog.status_label.text())
 
+    def test_manual_unit_switch_is_not_reverted_by_pin_on_another_unit(self):
+        second = VectorPreview(
+            SYMBOL_SVG.replace(b'c_spicepin="1"', b'c_spicepin="3"')
+            .replace(b'c_spicepin="2"', b'c_spicepin="4"'),
+            'SYM2', 2)
+        preview = LibraryPreview('TEST', (VectorPreview(SYMBOL_SVG, 'SYM', 2), second),
+                                 VectorPreview(FOOTPRINT_SVG, 'FP', 2))
+        dialog = MergedViewDialog('C1', None, initial_preview=preview, auto_load=False)
+        self.addCleanup(dialog.deleteLater)
+        dialog.set_component('C1', component_fixture())
+        dialog.select_pin('3', 'refresh')
+        self.assertEqual(dialog.unit_box.currentIndex(), 1)
+        self.assertEqual(dialog.symbol_panel.hotspot_numbers(), ('3', '4'))
+        dialog.unit_box.setCurrentIndex(0)
+        self.assertEqual(dialog.unit_box.currentIndex(), 0)
+        self.assertEqual(dialog.symbol_panel.hotspot_numbers(), ('1', '2'))
+        self.assertEqual(dialog.selected_pin, '3')
+        self.assertEqual(dialog.symbol_panel.selected_number, '')
+        dialog.unit_box.setCurrentIndex(1)
+        self.assertEqual(dialog.symbol_panel.hotspot_numbers(), ('3', '4'))
+        self.assertEqual(dialog.symbol_panel.selected_number, '3')
+
+    def test_worker_applies_saved_symbol_split_when_building_preview(self):
+        from lcsc3d.eda.easyeda_import import parse_component
+        from lcsc3d.eda.symbol_split import save_split_config, symbol_pins
+        svg_data = json.loads((FIXTURES / 'C2040_svgs.json').read_text(encoding='utf-8'))
+        cad_data = json.loads((FIXTURES / 'C2040.json').read_text(encoding='utf-8'))
+        component = parse_component(cad_data, 'C2040', lambda: None, domains=('symbol',))
+        numbers = [str(pin.number) for pin in symbol_pins(component.symbol)]
+        groups = [{'name': 'A', 'pins': numbers[:2]}, {'name': 'B', 'pins': numbers[2:]}]
+        with tempfile.TemporaryDirectory() as folder, \
+                patch('lcsc3d.eda.symbol_split.data_directory', return_value=Path(folder)):
+            save_split_config('C2040', groups)
+            api_box = []
+            def factory(cancelled):
+                api = FakeApi(cancelled, svg_data=svg_data, cad_data=cad_data)
+                api_box.append(api)
+                return api
+            worker = MergedViewWorker('C2040', need_model=False, split_symbols=True,
+                                      api_factory=factory)
+            libraries = []
+            worker.library_loaded.connect(lambda part, value: libraries.append(value))
+            worker.run()
+            self.assertEqual(len(libraries), 1)
+            self.assertTrue(libraries[0].split_applied)
+            self.assertEqual(len(libraries[0].symbols), 2)
+            self.assertEqual([unit.count for unit in libraries[0].symbols], [2, len(numbers) - 2])
+            self.assertEqual(api_box[0].calls[:2], [('svg', 'C2040'), ('cad', 'C2040')])
+
     def test_worker_emits_all_stages_and_handles_failures(self):
         svg_data = json.loads((FIXTURES / 'C5879483_svgs.json').read_text(encoding='utf-8'))
         cad_data = json.loads((FIXTURES / 'C5879483.json').read_text(encoding='utf-8'))
