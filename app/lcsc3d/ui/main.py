@@ -1679,8 +1679,10 @@ class MainWindow(FramelessMainWindow):
         self.reset_idle_progress(force=True)
         self.download_selection_changed()
         self.run_status.setText(ui_message('已恢复下载列表，共 {0} 个器件', len(self.ids)))
-        if self.table.currentRow() < 0:
-            self.table.setCurrentCell(0, PART_COLUMN, QItemSelectionModel.NoUpdate)
+        if self.table.currentRow() < 0 and self.ids:
+            checked = self.checked_rows()
+            target = checked[0] if checked else 0
+            self.table.setCurrentCell(target, PART_COLUMN, QItemSelectionModel.NoUpdate)
         log_event('INFO', 'queue.restored', count=len(self.ids), results=len(self.results))
         return True
 

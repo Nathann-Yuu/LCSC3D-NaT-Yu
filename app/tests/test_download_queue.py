@@ -118,3 +118,28 @@ class QueueDeletionTests(unittest.TestCase):
         self.check({0})
         self.window.remove_checked_button.click()
         self.assertEqual(self.window.current_preview, 'C499531')
+
+    def test_restored_queue_previews_first_checked_row_instead_of_first_row(self):
+        import json
+        second = main.MainWindow(settings_enabled=False)
+        self.addCleanup(second.deleteLater)
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                queue_path = Path(folder) / 'download-queue.json'
+                queue_path.write_text(json.dumps({
+                    'ids': ['C2040', 'C20197', 'C163691'],
+                    'checked': ['C163691'],
+                }), encoding='utf-8')
+                with patch.object(main, 'download_queue_path', return_value=queue_path), \
+                        patch.object(main.MainWindow, 'request_component_info'):
+                    second.settings_enabled = True
+                    self.assertTrue(second.restore_download_queue())
+                    second.settings_enabled = False
+                    self.assertEqual(second.checked_rows(), [2])
+                    self.assertEqual(second.table.currentRow(), 2)
+                    self.assertEqual(second.selected_part(), 'C163691')
+                    self.assertEqual(second.current_preview, 'C163691')
+        finally:
+            second.settings_enabled = False
+            second.queue_save_timer.stop()
+            second.close()
